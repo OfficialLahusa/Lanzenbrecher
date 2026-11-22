@@ -239,7 +239,7 @@
 - Keine Fehler in Regeln, Backup, Features, TD- und Gumbel-Targets oder Duell-Statistik, die Ergebnisse breit verfälschen: Feature-Parität C#/Python Index für Index, die 12 Symmetrien gültig, kein Leak im fairen Standard-Agent
 - Bugs (Schwere in Klammern)
 	- (hoch) Andere Siegpunkte oder Abwurfgrenze (OSP `victory_points: 12`) geben dem Net einen Input ×1000, weil Features 0 und 1 in allen Trainingsdaten konstant sind (Skala 1/0,001) => konstante Features mit Skala 1, für bestehende Nets ablehnen oder 7 und 10 einspeisen
-	- (mittel) Root-Noise geht auf Roots ohne Visits verloren (ApplyPriors überschreibt ihn nach dem ersten Batch mit den sauberen Priors): erste Entscheidung jeder Partie, 4,7 % der Positionen, alles `--hidden`-Self-Play und der Target-Check, dessen Offline-Zahlen also ohne Noise auf frischen Bäumen gelten => Noise beim Eintreffen der Root-Bewertung anwenden, Test auf neuem Baum
+	- (behoben) Root-Noise ging auf neuen Bäumen verloren (die Root-Bewertung als erstes Blatt überschrieb ihn mit den sauberen Priors): alle Schleifen bis Schleife 9b ohne Noise in der ersten Entscheidung jeder Partie (4,7 % der Positionen), der verrauschte Arm des Target-Checks war ohne Noise
 	- (mittel) Fehlgeschlagene Evaluation zählt als bestandenes Gate: die Schleife ignoriert den Exit-Code, die Arena endet bei Fehlern in jedem Spiel mit 0 Spielen und Exit 0 => Exit-Code ≠ 0 oder Zeile ohne Intervall als Fehlschlag, Arena-Exit ≠ 0 ohne fertiges Paar, Agents vor den Threads erzeugen
 	- (mittel) SelfPlayCollector hängt bei einem Fehler des Writers (z. B. volle Platte) statt zu enden, die Schleife wartet ohne Limit => Spieler abbrechen, mit Fehler enden
 	- (mittel) Faire Suche: der Weltsampler verwirft jede Verteilung, solange ein Sitz außerhalb seines Zugs auf den Siegpunkten steht (Längste Straße durch Abschneiden), 200 Neuversuche je Iteration => nur für den Spieler am Zug verwerfen
@@ -269,7 +269,7 @@
 	- Validierungsanteil pro Generation von 10 % auf ~2 % (val_loss wählt bei einer Epoche nichts) => ~8 % mehr Trainingspositionen
 	- Framerate des Clients begrenzen (zeichnet ungebremst mit 8x MSAA, auch unfokussiert)
 	- Einzelpositionen nicht als gepolsterte 256er-Batches rechnen (2 MB Kopie je Aufruf, Analyse 2× pro Position, Handelsantwort 6×)
-	- Root-Priors aus der Root-Bewertung selbst (spart eine Anfrage pro Suche, ~2 %, behebt den Root-Noise-Bug gleich mit)
+	- Root-Priors aus der Root-Bewertung selbst (spart eine Anfrage pro Suche, ~2 %)
 	- Faire Suche: Kind-Array pro Hand cachen (pro Visit ein Array und ~1500 Vergleiche im Setup)
 	- Such-Apply ohne Validierung und History, State-Kopie in place (größter verbliebener CPU-Posten, braucht die Aufteilung der Actions)
 	- Optimizer-State über Generationen mitnehmen (AdamW startet jede Generation neu), A/B gegen eine Kontrollschleife

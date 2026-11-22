@@ -131,7 +131,9 @@ namespace Agents.MCTS
             return new SearchLeaf(leafNode, stateAtLeaf);
         }
 
-        bool ISearchTree.HasPolicyPriors(SearchLeaf leaf) => ((MCTSNode)leaf.Node).HasPolicyPriors;
+        // Priors waiting for the node's expansion count too: a new root holds its noised priors there, which its own
+        // evaluation as the first leaf would otherwise replace with the clean ones
+        bool ISearchTree.HasPolicyPriors(SearchLeaf leaf) => (MCTSNode)leaf.Node is var node && (node.HasPolicyPriors || node.PendingPriors != null);
 
         void ISearchTree.ApplyPriors(SearchLeaf leaf, float[] priors, List<Action> moves) => ApplyPriors((MCTSNode)leaf.Node, priors);
 

@@ -227,6 +227,35 @@ namespace Tests
         }
 
         [Fact]
+        public void RootNoiseStaysOnANewTree()
+        {
+            // On a new tree the root is the first leaf of the first batch: its evaluation there must not replace the noised
+            // priors with the clean ones (every game's first decision and every search on a fresh tree)
+            StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
+            TestUtil.Seed(413);
+            GameState state = TestUtil.NewGame();
+            TestUtil.PlayUntil(state, TestUtil.IsFreeTurn);
+            foreach (bool parallel in new[] { false, true })
+            {
+                var search = new MCTSSearch(new DirectEvaluator(net), new StateVectorizer(), 16, parallelSelection: parallel)
+                {
+                    RootNoiseWeight = 0.25,
+                    NoiseRandom = new Random(3)
+                };
+                MCTSTree tree = new(new GameState(state), (sbyte)state.Turn.PlayerIndex, 1.414, model: OpponentModel.MaxN);
+                search.Run(tree, 0, 400);
+
+                float[] clean = search.LastRootPolicy!;
+                float[] root = tree.RootNode.Children.Select(child => child.Prior).ToArray();
+                Assert.Equal(clean.Length, root.Length);
+                Assert.Equal(1f, root.Sum(), 4);
+                // A quarter of each prior is the Dirichlet draw, which moves at least one of them clearly
+                Assert.True(clean.Zip(root).Max(pair => Math.Abs(pair.First - pair.Second)) > 0.01, $"parallel {parallel}: the root holds the clean priors");
+                Assert.All(clean.Zip(root), pair => Assert.True(pair.Second >= 0.75f * pair.First - 1e-5f));
+            }
+        }
+
+        [Fact]
         public void APriorTemperatureSharpensOrFlattensThePriorsOfEveryNode()
         {
             // softmax(logits / T): at T 0.5 each prior goes with the square of its prior at T 1, at T 2 with the square root,
