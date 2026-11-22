@@ -117,6 +117,11 @@ namespace Tests
                 // The players stopped after their games in progress instead of playing every game
                 Assert.True(written < settings.Games, $"{written} games reached the writer");
                 Assert.True(collector.StartedGames <= written + 2 * settings.ConcurrentGames, $"{collector.StartedGames} games were started");
+                // The run directory says the run failed, and why, instead of a run still going
+                using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(collector.RunDirectory, "metadata.json")));
+                Assert.Equal("failed", metadata.RootElement.GetProperty("status").GetString());
+                Assert.Contains("No space left on device", metadata.RootElement.GetProperty("error").GetString());
+                Assert.NotEqual(JsonValueKind.Null, metadata.RootElement.GetProperty("finished").ValueKind);
             }
             finally
             {

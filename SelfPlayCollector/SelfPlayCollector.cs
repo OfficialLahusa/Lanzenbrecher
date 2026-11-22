@@ -78,6 +78,42 @@ namespace SelfPlayCollector
             var stopwatch = Stopwatch.StartNew();
             // Stops the players when the run is cancelled or the writer fails
             using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            try
+            {
+                Play(stop, stopwatch, nets, featureDim);
+            }
+            catch (Exception e)
+            {
+                // A failed run (e.g. a full disk) says so in its directory, not "running" for good; if that can't be
+                // written either (the same full disk), the run's own error is the one thrown
+                try
+                {
+                    WriteMetadata(modelPath, nets[0], started, DateTime.Now, null, e.GetBaseException().Message);
+                }
+                catch (Exception metadataError) when (metadataError is IOException or UnauthorizedAccessException)
+                {
+                }
+                throw;
+            }
+            stopwatch.Stop();
+
+            SelfPlayResult result = new(_games, _finishedGames, _positions, _errors, stopwatch.Elapsed, cancellation.IsCancellationRequested);
+            WriteMetadata(modelPath, nets[0], started, DateTime.Now, result);
+
+            if (_errors > 0)
+            {
+                _log.WriteLine($"\n\nWarning: {_errors} game(s) failed, the first error:");
+                _log.WriteLine(_firstError);
+            }
+            _log.WriteLine(result.Cancelled ? "\nCancelled." : "\nDone!");
+            return result;
+        }
+
+        /// <summary>
+        /// Plays every game and writes them; a failed write ends it with that error
+        /// </summary>
+        private void Play(CancellationTokenSource stop, Stopwatch stopwatch, StateValueNet[] nets, int featureDim)
+        {
             using (BatchingEvaluator evaluator = new(nets, _settings.BatchRows))
             using (SelfPlayWriter writer = new(RunDirectory, featureDim))
             {
@@ -117,18 +153,6 @@ namespace SelfPlayCollector
                 writing.Wait();
                 ReportProgress(stopwatch, evaluator);
             }
-            stopwatch.Stop();
-
-            SelfPlayResult result = new(_games, _finishedGames, _positions, _errors, stopwatch.Elapsed, cancellation.IsCancellationRequested);
-            WriteMetadata(modelPath, nets[0], started, DateTime.Now, result);
-
-            if (_errors > 0)
-            {
-                _log.WriteLine($"\n\nWarning: {_errors} game(s) failed, the first error:");
-                _log.WriteLine(_firstError);
-            }
-            _log.WriteLine(result.Cancelled ? "\nCancelled." : "\nDone!");
-            return result;
         }
 
         private async Task PlayGamesAsync(BatchingEvaluator evaluator, StateValueNet net, ChannelWriter<GameRecord> finished, CancellationToken cancellation)
@@ -165,7 +189,7 @@ namespace SelfPlayCollector
                 + $"{Interlocked.Read(ref _actions) / Math.Max(games, 1):F0} actions/game, batch {(double)evaluator.Rows / Math.Max(evaluator.Batches, 1):F0}, ETA {eta}   ");
         }
 
-        private void WriteMetadata(string modelPath, StateValueNet net, DateTime started, DateTime? finished, SelfPlayResult? result)
+        private void WriteMetadata(string modelPath, StateValueNet net, DateTime started, DateTime? finished, SelfPlayResult? result, string? error = null)
         {
             var metadata = new
             {
@@ -174,7 +198,8 @@ namespace SelfPlayCollector
                 commit = CommitHash(),
                 started = started.ToString("o", CultureInfo.InvariantCulture),
                 finished = finished?.ToString("o", CultureInfo.InvariantCulture),
-                status = result == null ? "running" : result.Cancelled ? "cancelled" : "finished",
+                status = error != null ? "failed" : result == null ? "running" : result.Cancelled ? "cancelled" : "finished",
+                error,
                 model = new
                 {
                     file = Path.GetFileName(modelPath),
