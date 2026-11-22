@@ -36,6 +36,48 @@ namespace Tests
             Assert.Throws<ArgumentException>(() => SelfPlayCollector.CommandLine.Parse(["--unknown"]));
         }
 
+        [Fact]
+        public void AFailingWriterEndsTheRunWithItsError()
+        {
+            // When writing a game fails (a full disk), the run must end with that error: before, nobody read the bounded queue
+            // of finished games any more and the players waited on it for good
+            string root = Path.Combine(Path.GetTempPath(), "lanzenbrecher-selfplay-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                SelfPlaySettings settings = new()
+                {
+                    Games = 40, ConcurrentGames = 2, LeavesPerBatch = 8, FullIterations = 16, FastIterations = 8, FullSearchProbability = 0.5,
+                    MaxActions = 150, ModelPath = TinyModelPath, Nets = 1, BatchRows = 64, Provider = InferenceProvider.CPU,
+                    Seed = 12, OutputDirectory = root, Name = "run",
+                };
+                SelfPlayCollector.SelfPlayCollector collector = new(settings, TextWriter.Null);
+                int written = 0;
+                collector.BeforeWrite = _ =>
+                {
+                    // The failing write takes a while, so the queue fills and both players wait to hand over a game
+                    if (++written == 2)
+                    {
+                        Thread.Sleep(3000);
+                        throw new IOException("No space left on device");
+                    }
+                };
+
+                // Waits for the run or two minutes, without throwing the run's error
+                Task<SelfPlayResult> run = Task.Run(() => collector.Collect());
+                bool ended = Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(120))).GetAwaiter().GetResult() == run;
+                Assert.True(ended, "the run did not end after the writer failed");
+                Assert.True(run.IsFaulted);
+                Assert.Contains(run.Exception!.Flatten().InnerExceptions, e => e is IOException { Message: "No space left on device" });
+                // The players stopped after their games in progress instead of playing every game
+                Assert.True(written < settings.Games, $"{written} games reached the writer");
+                Assert.True(collector.StartedGames <= written + 2 * settings.ConcurrentGames, $"{collector.StartedGames} games were started");
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch (IOException) { }
+            }
+        }
+
         [Theory]
         [InlineData("placements_tiny.onnx")]
         [InlineData("policy_tiny.onnx")]

@@ -41,6 +41,16 @@ namespace SelfPlayCollector
 
         public string RunDirectory { get; }
 
+        /// <summary>
+        /// For tests: runs before each game is written, on the writer's thread (an exception there acts as a failed write)
+        /// </summary>
+        internal Action<GameRecord>? BeforeWrite { get; set; }
+
+        /// <summary>
+        /// For tests: the games the players have started so far
+        /// </summary>
+        internal int StartedGames => Math.Min(Volatile.Read(ref _nextGame) + 1, _settings.Games);
+
         public SelfPlayResult Collect(CancellationToken cancellation = default)
         {
             // Never write into an earlier run (its files would clash)
@@ -62,6 +72,8 @@ namespace SelfPlayCollector
                 + $"(full with p = {_settings.FullSearchProbability}), net {Path.GetFileName(modelPath)} on {nets[0].Provider}");
 
             var stopwatch = Stopwatch.StartNew();
+            // Stops the players when the run is cancelled or the writer fails
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             using (BatchingEvaluator evaluator = new(nets, _settings.BatchRows))
             using (SelfPlayWriter writer = new(RunDirectory, featureDim))
             {
@@ -69,22 +81,35 @@ namespace SelfPlayCollector
                 Channel<GameRecord> finished = Channel.CreateBounded<GameRecord>(_settings.ConcurrentGames);
                 Task writing = Task.Run(async () =>
                 {
-                    await foreach (GameRecord game in finished.Reader.ReadAllAsync())
+                    try
                     {
-                        writer.Write(game);
-                        Interlocked.Increment(ref _games);
-                        if (game.Finished) Interlocked.Increment(ref _finishedGames);
-                        Interlocked.Add(ref _positions, game.Positions.Count);
-                        Interlocked.Add(ref _actions, game.Actions.Count);
+                        await foreach (GameRecord game in finished.Reader.ReadAllAsync())
+                        {
+                            BeforeWrite?.Invoke(game);
+                            writer.Write(game);
+                            Interlocked.Increment(ref _games);
+                            if (game.Finished) Interlocked.Increment(ref _finishedGames);
+                            Interlocked.Add(ref _positions, game.Positions.Count);
+                            Interlocked.Add(ref _actions, game.Actions.Count);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        // A failed write (e.g. a full disk) ends the run with its error: the players stop, and those waiting
+                        // to hand over a game are released instead of waiting on the full queue for good
+                        finished.Writer.TryComplete(e);
+                        stop.Cancel();
+                        throw;
                     }
                 });
 
                 Task[] players = Enumerable.Range(0, Math.Min(_settings.ConcurrentGames, _settings.Games))
-                    .Select(_ => Task.Run(() => PlayGamesAsync(evaluator, nets[0], finished.Writer, cancellation))).ToArray();
+                    .Select(_ => Task.Run(() => PlayGamesAsync(evaluator, nets[0], finished.Writer, stop.Token))).ToArray();
                 while (!Task.WaitAll(players, TimeSpan.FromSeconds(10)))
                     ReportProgress(stopwatch, evaluator);
 
-                finished.Writer.Complete();
+                // Already completed if the writer failed, whose error the wait then throws
+                finished.Writer.TryComplete();
                 writing.Wait();
                 ReportProgress(stopwatch, evaluator);
             }
