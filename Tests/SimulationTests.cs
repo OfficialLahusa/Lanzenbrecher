@@ -387,6 +387,28 @@ namespace Tests
         }
         #endregion
 
+        [Fact]
+        public void ASaveWhoseMovesDoNotReplayLeavesTheMatchAsItWas()
+        {
+            // A damaged save (here a move without the history it needs to be taken back) is refused: before, the record took
+            // the new game and failed halfway, with the trackers, agents and clients still on the old one
+            using Match match = NewMatch(AllHuman, seed: 5);
+            List<(MatchEvent e, string? to)> events = Record(match);
+            GameState before = new GameState(match.Record.State);
+            int version = match.Record.Version;
+            GameState other = new GameState(MapGenerator.GenerateRandomClassic(), 4);
+
+            match.Handle(Admin, new LoadGame(other, [new EndTurnAction(0)], []));
+
+            Assert.Equal(before, match.Record.State);
+            Assert.Equal(version, match.Record.Version);
+            Assert.Empty(match.Record.History);
+            Assert.Contains(events, item => item.e is ErrorEvent error && error.Message.Contains("can't be loaded") && item.to == Admin.Id);
+            // A sound save still loads
+            match.Handle(Admin, new LoadGame(other, [], []));
+            Assert.Equal(other, match.Record.State);
+        }
+
         #region Server
         private static ServerConfig Config() => new()
         {

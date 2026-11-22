@@ -363,8 +363,24 @@ namespace Simulation
                         }
 
                     case LoadGame load:
-                        Record.Reset(new GameState(load.State), load.Played.Select(HistoryEntry.Of), load.Redo.Select(HistoryEntry.Of));
-                        _beliefs = RecordBeliefs.Of(Record);
+                        {
+                            // The moves replay on a copy first: a save whose moves don't is refused and leaves the match as
+                            // it was, instead of a record on the new game beside trackers, agents and clients on the old one
+                            GameRecord loaded = new GameRecord(new GameState(load.State));
+                            loaded.Reset(new GameState(load.State), load.Played.Select(HistoryEntry.Of), load.Redo.Select(HistoryEntry.Of));
+                            RecordBeliefs beliefs;
+                            try
+                            {
+                                beliefs = RecordBeliefs.Of(loaded);
+                            }
+                            catch (Exception e)
+                            {
+                                Publish(new ErrorEvent($"The game can't be loaded, its moves don't replay: {e.Message}"), sender.Id);
+                                return;
+                            }
+                            Record.Reset(new GameState(load.State), load.Played.Select(HistoryEntry.Of), load.Redo.Select(HistoryEntry.Of));
+                            _beliefs = beliefs;
+                        }
                         ResetAgentsLocked();
                         PublishSnapshotsLocked();
                         positionChanged = true;
