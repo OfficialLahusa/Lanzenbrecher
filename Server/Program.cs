@@ -1,5 +1,6 @@
 using Common;
 using Simulation;
+using System.Runtime.InteropServices;
 
 namespace Server
 {
@@ -58,11 +59,28 @@ namespace Server
                 e.Cancel = true;
                 stop.Cancel();
             };
+            // SIGTERM (systemd, docker stop, kill) stops the server the same way
+            using PosixSignalRegistration terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+            {
+                context.Cancel = true;
+                stop.Cancel();
+            });
 
             while (!stop.IsCancellationRequested)
             {
                 string? line = await Task.Run(Console.ReadLine, stop.Token).WaitAsync(stop.Token).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : null);
-                if (line == null || line.Trim().Equals("quit", StringComparison.OrdinalIgnoreCase)) break;
+                if (line == null)
+                {
+                    // Standard input ended (nohup, setsid, systemd, docker without -i): the server goes on without its
+                    // console until it is stopped
+                    if (!stop.IsCancellationRequested)
+                    {
+                        Console.WriteLine("Standard input ended: the console is closed, the server runs until Ctrl+C or SIGTERM.");
+                        await Task.Delay(Timeout.Infinite, stop.Token).ContinueWith(_ => { });
+                    }
+                    break;
+                }
+                if (line.Trim().Equals("quit", StringComparison.OrdinalIgnoreCase)) break;
                 string output = console.Execute(line);
                 if (output.Length > 0) Console.WriteLine(output);
             }
