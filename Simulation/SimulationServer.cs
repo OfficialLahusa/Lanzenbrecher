@@ -270,7 +270,9 @@ namespace Simulation
             int? seat = null;
             if (token != null)
             {
-                bool allowed = hello.Role == token.Role || hello.Role == Role.Spectator;
+                // A token admits its own role, an admin's also a spectator. A seat's token opens no spectator session,
+                // which would follow every hand of the game
+                bool allowed = hello.Role == token.Role || hello.Role == Role.Spectator && token.Role == Role.Admin;
                 if (!allowed)
                 {
                     _throttle.Failed(address);

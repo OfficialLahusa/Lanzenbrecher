@@ -238,7 +238,6 @@
 ## Review (Stand 2155ae1, 2026-11-13)
 - Keine Fehler in Regeln, Backup, Features, TD- und Gumbel-Targets oder Duell-Statistik, die Ergebnisse breit verfälschen: Feature-Parität C#/Python Index für Index, die 12 Symmetrien gültig, kein Leak im fairen Standard-Agent
 - Bugs (Schwere in Klammern)
-	- (kritisch) Netzwerkspiel: jedes Sitz-Token öffnet auch eine Zuschauer-Verbindung, die alle Hände sieht (SimulationServer.cs:273) => Token nur für die eigene Rolle oder Zuschauer mit der Sicht des Sitzes
 	- (hoch) Server nimmt `Unknown` als Rohstoff in Zügen an (CardSet wertet es als Joker): 4:1 mit beliebigen Karten, Year of Plenty mit Jokern, Siedlung halb angewendet => nur Züge annehmen, die einem gelisteten legalen Zug entsprechen
 	- (hoch) EndTurnAction trägt die im Zug gekauften Entwicklungskarten unredigiert in der History an alle Sitze (z. B. die Siegpunktkarte) => auf die Anzahl redigieren, Test mit zwei Partien, die sich nur im verdeckten Ausgang unterscheiden
 	- (hoch) Andere Siegpunkte oder Abwurfgrenze (OSP `victory_points: 12`) geben dem Net einen Input ×1000, weil Features 0 und 1 in allen Trainingsdaten konstant sind (Skala 1/0,001) => konstante Features mit Skala 1, für bestehende Nets ablehnen oder 7 und 10 einspeisen

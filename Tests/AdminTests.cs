@@ -383,6 +383,31 @@ namespace Tests
         }
 
         [Fact]
+        public async Task SeatTokensDoNotOpenASpectatorSession()
+        {
+            using Match match = NewMatch();
+            ServerConfig config = Config();
+            config = config with
+            {
+                Tokens = [.. config.Tokens, new TokenEntry(ServerConfig.HashToken("agent1-secret"), Role.Agent, 1),
+                    new TokenEntry(ServerConfig.HashToken("guest-secret"), Role.Spectator, null)]
+            };
+            await using SimulationServer server = await SimulationServer.StartAsync(match, config);
+
+            // A spectator session follows every hand, so a seat's token must not open one
+            var player = server.Authenticate(new Hello("Ann", "seat2-secret", Role.Spectator, null, null), IPAddress.Loopback);
+            Assert.Null(player.session);
+            Assert.Contains("not a spectator", player.refusal);
+            Assert.Null(server.Authenticate(new Hello("Bot", "agent1-secret", Role.Spectator, null, null), IPAddress.Loopback).session);
+
+            // The tokens still admit their own roles, spectator tokens watch, and an admin may watch
+            Assert.Equal(Role.Player, server.Authenticate(new Hello("Ann", "seat2-secret", Role.Player, 2, null), IPAddress.Loopback).session!.Role);
+            Assert.Equal(Role.Agent, server.Authenticate(new Hello("Bot", "agent1-secret", Role.Agent, 1, null), IPAddress.Loopback).session!.Role);
+            Assert.Equal(Role.Spectator, server.Authenticate(new Hello("Guest", "guest-secret", Role.Spectator, null, null), IPAddress.Loopback).session!.Role);
+            Assert.Equal(Role.Spectator, server.Authenticate(new Hello("Root", "admin-secret", Role.Spectator, null, null), IPAddress.Loopback).session!.Role);
+        }
+
+        [Fact]
         public async Task NamesAreTrimmedAndCleaned()
         {
             using Match match = NewMatch();
