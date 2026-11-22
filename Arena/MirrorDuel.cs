@@ -130,7 +130,11 @@ namespace Arena
                                 Record(game, winner, state, seconds, stop);
                         }
                         catch (OperationCanceledException) { }
-                        catch (Exception e) { Write($"game {game + 1} failed{(e is OpenSeatException failure ? $" ({failure.Code})" : "")}: {e.Message}"); }
+                        catch (Exception e)
+                        {
+                            Interlocked.Increment(ref _failedGames);
+                            Write($"game {game + 1} failed{(e is OpenSeatException failure ? $" ({failure.Code})" : "")}: {e.Message}");
+                        }
                     }
                 })).ToList();
                 threads.ForEach(t => t.Start());
@@ -222,10 +226,14 @@ namespace Arena
         {
             PairStatistics s = Statistics;
             string text = $"{_games} games {_wins}:{_losses} | {s.Pairs} pairs: won twice {s.ChallengerTwice}:{s.BaselineTwice}, split {s.Split}";
-            if (s.Pairs < 2) return text;
+            if (s.Pairs < 2) return text + FailedGames();
             string verdict = s.Verdict switch { 1 => $"H1 accepted (gain >= {settings.Elo1:+0;-0;0} Elo)", -1 => $"H0 accepted (gain <= {settings.Elo0:+0;-0;0} Elo)", _ => "open" };
-            return FormattableString.Invariant($"{text} | {s.Elo:+0;-0;0} Elo [{s.EloLow:+0;-0;0}, {s.EloHigh:+0;-0;0}] | SPRT [{settings.Elo0:+0;-0;0}, {settings.Elo1:+0;-0;0}] LLR {s.LLR:+0.00;-0.00} ({s.LowerBound:0.00}, {s.UpperBound:0.00}) {verdict}");
+            return FormattableString.Invariant($"{text} | {s.Elo:+0;-0;0} Elo [{s.EloLow:+0;-0;0}, {s.EloHigh:+0;-0;0}] | SPRT [{settings.Elo0:+0;-0;0}, {settings.Elo1:+0;-0;0}] LLR {s.LLR:+0.00;-0.00} ({s.LowerBound:0.00}, {s.UpperBound:0.00}) {verdict}") + FailedGames();
         }
+
+        // The games that failed (an error of an agent or the game) count in no pair: the summary names them
+        private string FailedGames() => _failedGames > 0 ? $" | {_failedGames} games failed" : "";
+        private int _failedGames;
 
         private void Write(string line)
         {

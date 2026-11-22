@@ -641,6 +641,29 @@ namespace Tests
             Assert.Equal(0, result.Pairs);
             Assert.Contains("game 1 failed", log.ToString());
             Assert.Equal(2, Arena.Program.ExitCode(result.Verdict, result.Pairs));
+            // The summary counts the games that failed
+            Assert.EndsWith("| 4 games failed", log.ToString().TrimEnd().Split('\n')[^1].TrimEnd());
+        }
+
+        [Fact]
+        public void ATableDuelCountsItsFailedGames()
+        {
+            var settings = new DuelSettings
+            {
+                Challenger = AgentSpec.Parse($"C={PolicyModelPath}=b8=fq0.1=is"),
+                Baseline = AgentSpec.Parse($"B={PlainModelPath}=b8=nooffers"),
+                Iterations = 16,
+                MaxGames = 4,
+                SeedBase = 321,
+                Provider = InferenceProvider.CPU,
+                FreeTrade = true,
+                Elo0 = 0,
+                Elo1 = 3,
+            };
+            var log = new StringWriter();
+            GroupStatistics result = new TableDuel(settings, log).Run();
+            Assert.Equal(0, result.Groups);
+            Assert.EndsWith("| 4 games failed", log.ToString().TrimEnd().Split('\n')[^1].TrimEnd());
         }
 
         // Lanzenbrecher's own Open Seat Agent, built next to the tests, as an external command

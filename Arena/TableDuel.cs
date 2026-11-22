@@ -86,7 +86,11 @@ namespace Arena
                                 Record(game, result, stop);
                         }
                         catch (OperationCanceledException) { }
-                        catch (Exception e) { Write($"game {game + 1} failed{(e is OpenSeatException failure ? $" ({failure.Code})" : "")}: {e.Message}"); }
+                        catch (Exception e)
+                        {
+                            Interlocked.Increment(ref _failedGames);
+                            Write($"game {game + 1} failed{(e is OpenSeatException failure ? $" ({failure.Code})" : "")}: {e.Message}");
+                        }
                     }
                 })).ToList();
                 threads.ForEach(t => t.Start());
@@ -228,10 +232,14 @@ namespace Arena
             string trades = FormattableString.Invariant(
                 $"offers per game C {_challengerOffers / games:F2} ({_challengerTrades / games:F2} traded), B {_baselineOffers / games:F2} ({_baselineTrades / games:F2} traded, {_challengerPartner / games:F2} with C); counters per game C {_challengerCounters / games:F2} B {_baselineCounters / games:F2}");
             string text = $"{_games} games, challenger won {_wins} | {s.Groups} groups";
-            if (s.Groups < 2) return $"{text} | {trades}";
+            if (s.Groups < 2) return $"{text} | {trades}{FailedGames()}";
             string verdict = s.Verdict switch { 1 => $"H1 accepted (win rate >= {S1:P1})", -1 => $"H0 accepted (win rate <= {S0:P1})", _ => "open" };
-            return FormattableString.Invariant($"{text}: win rate {s.Mean:P1} [{s.Low:P1}, {s.High:P1}] | SPRT [{S0:P1}, {S1:P1}] LLR {s.LLR:+0.00;-0.00} ({s.LowerBound:0.00}, {s.UpperBound:0.00}) {verdict} | {trades}");
+            return FormattableString.Invariant($"{text}: win rate {s.Mean:P1} [{s.Low:P1}, {s.High:P1}] | SPRT [{S0:P1}, {S1:P1}] LLR {s.LLR:+0.00;-0.00} ({s.LowerBound:0.00}, {s.UpperBound:0.00}) {verdict} | {trades}") + FailedGames();
         }
+
+        // The games that failed (an error of an agent or the game) count in no group: the summary names them
+        private string FailedGames() => _failedGames > 0 ? $" | {_failedGames} games failed" : "";
+        private int _failedGames;
 
         private void Write(string line)
         {
