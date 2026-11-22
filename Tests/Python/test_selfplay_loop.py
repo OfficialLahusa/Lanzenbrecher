@@ -11,7 +11,7 @@ import unittest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "Agents", "Training"))
 
-from selfplay_loop import clearly_worse, command_arguments, convert_command, gate, pending_evaluation, training_data  # noqa: E402
+from selfplay_loop import checkpoint_loss, clearly_worse, command_arguments, convert_command, gate, pending_evaluation, training_data  # noqa: E402
 
 TEMPLATE = ('"D:/Some Dir/Arena.exe" mirror --challenger "NEW={new}" --baseline "OLD={old}" --name {name} '
             '--iterations 5000 --sprt 0 40')
@@ -97,6 +97,14 @@ class ClearlyWorseTest(unittest.TestCase):
 
 
 LINE = "10:31 all games played: 1200 games 606:594 | 600 pairs: won twice 123:117, split 360 | {elo} Elo [{lo}, {hi}] | SPRT [0, +1] LLR +0.04"
+
+
+class CheckpointLossTest(unittest.TestCase):
+    def test_the_loss_is_read_from_the_checkpoints_name_whichever_loss_training_monitored(self):
+        self.assertEqual(checkpoint_loss("epoch=0-step=977-val_loss=0.240265.ckpt"), "0.240265")
+        # train.py --monitor val_total_loss names the checkpoint after that loss
+        self.assertEqual(checkpoint_loss("epoch=9-step=9770-val_total_loss=2.494347.ckpt"), "2.494347")
+        self.assertIsNone(checkpoint_loss("last.ckpt"))
 
 
 class GateTest(unittest.TestCase):

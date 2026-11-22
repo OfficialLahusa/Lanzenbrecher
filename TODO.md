@@ -251,7 +251,7 @@
 	- (niedrig) Datei, Hash, Provider und Batch-Form des Nets in jedem Programm ausgeben (die Arena nennt den Provider nirgends)
 	- (niedrig) Client: kaputte settings.json lädt Defaults und überschreibt die Datei beim nächsten Besuch der Einstellungen, `--selftest` prüft die Undos nicht, Räuber-Opferdialog ohne Zurück, HUD-Skala fest, Schließen ohne Dispose der Agent-Prozesse
 	- (niedrig) Faire Suche: Diebstähle proportional zum Rest statt nach Wahrscheinlichkeit verteilt, `ob` mit Tree Reuse folgt dem wahren Ausgang, ohne Priors Züge in Listenreihenfolge, PIMC wirft bei Abbruch vor der ersten Welt, kein Resync nach verpasstem Zug
-	- (niedrig) Options-Fallen: `--epoch-samples` bei einer Quelle ignoriert, `--monitor val_total_loss` bricht die Schleife, das Fenster mischt Visit- und Gumbel-Targets ohne Hinweis => Manifest pro prepared-Verzeichnis
+	- (niedrig) Options-Fallen: `--epoch-samples` bei einer Quelle ignoriert, das Fenster mischt Visit- und Gumbel-Targets ohne Hinweis => Manifest pro prepared-Verzeichnis
 	- (niedrig) Seeds: die Karten eines Duells liegen auf einem Gitter (SeedBase + n in den affinen Legacy-Generator), Collector-Seeds auf 31 Bit gefaltet (117 doppelte v2-Partien) => alle Seeds über Seeds.Derive (ändert die Karten je Seed-Basis)
 	- (niedrig) Target Pruning ohne KataGos Deckel entfernt auch ohne Noise 13,6 % der Visits => deckeln oder Doku korrigieren (nur Visit-Targets betroffen)
 	- (niedrig) Handel und Heuristik-Agents: Open-Hand-Agent lehnt nach Gesamtpunkten ab und kontert nach öffentlichen, Angebote vor dem Sofortsieg-Check, BuilderAgent wählt Monopoly nach den wahren Händen (vor dem Einsatz als Rating-Anker einfrieren), die Arena nimmt wirkungslose Optionen an (`Paranoid` mit `is`)

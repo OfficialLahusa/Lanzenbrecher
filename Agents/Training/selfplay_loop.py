@@ -111,6 +111,13 @@ INTERVAL = r"([+-]?\d+) Elo \[([+-]?\d+), ([+-]?\d+)\]"
 EVALUATION_EXIT_CODES = (0, 10, 11)
 
 
+def checkpoint_loss(name):
+    """The validation loss in a checkpoint's name, of whichever loss train.py monitored (val_loss or val_total_loss), or
+    None"""
+    match = re.search(r"val_(?:total_)?loss=([0-9]+\.[0-9]+)", name)
+    return match.group(1) if match else None
+
+
 def clearly_worse(line):
     """Whether an evaluation line ("... +12 Elo [-30, +55] ...") puts the upper end of the interval below 0"""
     match = re.search(INTERVAL, line)
@@ -263,7 +270,7 @@ def run_loop(args, generation_runs):
                 raise RuntimeError(f"train.py wrote no checkpoint into {checkpoint_dir}")
             gen["checkpoint"] = checkpoints[-1]
             gen["train"] = {"minutes": round((time.time() - started) / 60, 1), "window": window,
-                            "val_loss": re.search(r"val_loss=([0-9]+\.[0-9]+)", os.path.basename(checkpoints[-1])).group(1)}
+                            "val_loss": checkpoint_loss(os.path.basename(checkpoints[-1]))}
             save_state(args.loop_dir, state)
 
         if "model" not in gen:
