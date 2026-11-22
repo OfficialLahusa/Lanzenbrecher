@@ -54,7 +54,7 @@ namespace Client
         private static extern void glReadPixels(int x, int y, int width, int height, uint format, uint type, byte[] pixels);
 
         public static readonly string[] Scenes = ["setup", "main", "road", "city", "roll", "discard", "robber", "victim", "trade", "devcards", "plenty",
-            "monopoly", "newgame", "save", "developer", "curtain", "offer", "tradeanswer", "tradepick", "spectate", "edit", "end", "hand", "rolls", "banktrade", "endgame", "midgame"];
+            "monopoly", "newgame", "save", "developer", "curtain", "offer", "tradeanswer", "tradepick", "spectate", "edit", "end", "hand", "rolls", "banktrade", "endgame", "midgame", "hotseatbot"];
 
         /// <summary>
         /// Plays fast agent moves up to a situation and sets the mode for it. Seat 4 (Orange) is the human.
@@ -281,6 +281,18 @@ namespace Client
                 case "end":
                     PlayUntil(() => State.HasEnded, 20000);
                     break;
+
+                case "hotseatbot":
+                    {
+                        // Hot seat with an agent between the humans: Blue and Orange play here, Red (an agent) is to act, so the
+                        // screen shows nobody's hand
+                        Send(new Simulation.SetSeat(0, SeatKind.Human));
+                        PlayUntil(() => ActingPlayer == 1 && State.Turn.RoundCounter >= 4 && State.Turn.TypeOfRound == TurnState.RoundType.Normal);
+                        // Blue took the screen and played its turn before: no curtain while the agent acts
+                        _curtainFor = null;
+                        _lastHumanViewer = 0;
+                        break;
+                    }
 
                 case "tradeanswer":
                     {

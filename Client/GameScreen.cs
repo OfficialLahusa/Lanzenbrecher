@@ -218,8 +218,8 @@ namespace Client
 
         /// <summary>
         /// Whose hidden information the screen shows: in Play mode the human who acts (or the first human seat this client
-        /// plays), nobody's (-1) for a spectator and while the screen is passed between humans, everything (null) in Spectate and
-        /// Edit mode for an admin and once the game is over
+        /// plays), nobody's (-1) for a spectator, while the screen is passed between humans and while an agent acts between
+        /// two humans at this screen, everything (null) in Spectate and Edit mode for an admin and once the game is over
         /// </summary>
         private int? Viewer
         {
@@ -232,6 +232,9 @@ namespace Client
                 if (_curtainFor != null) return -1;
                 int acting = ActingPlayer;
                 if (acting >= 0 && ControlsSeat(acting)) return acting;
+                // An agent acts: with more than one human at this screen nobody's hand, or the next human would read the one
+                // of the human before
+                if (Enumerable.Range(0, PLAYER_COUNT).Count(ControlsSeat) > 1) return -1;
                 if (_lastHumanViewer is int last && ControlsSeat(last)) return last;
                 for (int seat = 0; seat < PLAYER_COUNT; seat++)
                     if (ControlsSeat(seat)) return seat;
