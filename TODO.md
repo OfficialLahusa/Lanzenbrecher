@@ -255,7 +255,7 @@
 	- (niedrig) Seeds: die Karten eines Duells liegen auf einem Gitter (SeedBase + n in den affinen Legacy-Generator), Collector-Seeds auf 31 Bit gefaltet (117 doppelte v2-Partien) => alle Seeds über Seeds.Derive (ändert die Karten je Seed-Basis)
 	- (niedrig) Target Pruning ohne KataGos Deckel entfernt auch ohne Noise 13,6 % der Visits => deckeln oder Doku korrigieren (nur Visit-Targets betroffen)
 	- (niedrig) Handel und Heuristik-Agents: Open-Hand-Agent lehnt nach Gesamtpunkten ab und kontert nach öffentlichen, Angebote vor dem Sofortsieg-Check, BuilderAgent wählt Monopoly nach den wahren Händen (vor dem Einsatz als Rating-Anker einfrieren), die Arena nimmt wirkungslose Optionen an (`Paranoid` mit `is`)
-	- (niedrig) Kleinkram: Sofortsieg-Abkürzung übersieht +3 durch Längste Straße, Replica ignoriert das offene Angebot, nicht-endliche Net-Ausgaben ungeprüft im Baum, zwei Migrationsskripte laufen nicht mehr
+	- (niedrig) Kleinkram: Sofortsieg-Abkürzung übersieht +3 durch Längste Straße, Replica ignoriert das offene Angebot, zwei Migrationsskripte laufen nicht mehr
 	- Design-Risiken: TD 0,75 gibt dem Ergebnis 12 Positionen vor dem Ende nur noch 3 %, die Gumbel-Skala zählt wiederverwendete Visits mit (im Mittel 919 statt 800) und wird dadurch schärfer, val_loss von Schleife 9 und 9b nicht vergleichbar
 - Optimierung (nach Nutzen pro Aufwand)
 	- Laufende Visits nicht als Ergebnis 0 in den Mittelwert der Open-Hand-Suche (nach der Normierung bis ~8× im Setup, ISMCTS nimmt nur aufgelöste) => Hypothese für die 58 Elo der fairen Suche auf dem wahren Zustand und den Vorteil kleiner Batches. Umgesetzt als Option (MCTSTree.ResolvedMean, Arena rm, aus), Duelle bei 800 und 5k mit 16er- und 64er-Batches offen

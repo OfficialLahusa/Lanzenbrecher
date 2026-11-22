@@ -199,6 +199,42 @@ namespace Tests
         }
 
         [Fact]
+        public void ANetOutputThatIsNotFiniteIsAnError()
+        {
+            // A NaN or an infinity from the net (a broken input, an FP16 export out of range) would sit in the tree as a
+            // value or as priors without a word
+            StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
+            TestUtil.Seed(414);
+            DenseTensor<float> batch = new StateVectorizer().Vectorize(TestUtil.NewGame());
+            batch.Buffer.Span[5] = float.NaN;
+            Assert.Contains("finite", Assert.Throws<InvalidOperationException>(() => net.Run(batch)).Message);
+            Assert.Throws<InvalidOperationException>(() => net.RunWithPlacements(batch));
+            Assert.Throws<InvalidOperationException>(() => net.Evaluate(batch, withPlacements: false, withPolicy: false));
+
+            // A finite input far out of the usual range passes
+            batch.Buffer.Span[5] = 1e15f;
+            net.Evaluate(batch, withPlacements: true, withPolicy: true);
+        }
+
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        public void TheFiniteCheckFindsEveryNonFiniteValue(float bad)
+        {
+            // The tiny nets' policy queries never overflow before their logits, so the check itself: every position, in the
+            // vectorized part and in the rest after it
+            Assert.Null(Record.Exception(() => StateValueNet.RequireFinite([float.MaxValue, -float.MaxValue, 0f, float.Epsilon, 1e30f], "test")));
+            for (int length = 1; length <= 41; length += 4)
+                for (int at = 0; at < length; at++)
+                {
+                    float[] values = Enumerable.Range(0, length).Select(i => i * 0.5f - 3f).ToArray();
+                    values[at] = bad;
+                    Assert.Throws<InvalidOperationException>(() => StateValueNet.RequireFinite(values, "test"));
+                }
+        }
+
+        [Fact]
         public void SearchesWithAPolicyHeadPutPriorsOnTheTreeAndPlayValidMoves()
         {
             StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);

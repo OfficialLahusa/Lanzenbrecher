@@ -397,12 +397,32 @@ namespace Agents.Inference
                     }
                     else
                         Floats(_queries).Slice(sourceRow * _queryLength, rows * _queryLength).CopyTo(queries);
+                    RequireFinite(queries, "policy queries");
                 }
             }
 
             private static ReadOnlySpan<float> Floats(DisposableNamedOnnxValue result) => ((DenseTensor<float>)result.AsTensor<float>()).Buffer.Span;
 
             public void Dispose() => _results.Dispose();
+        }
+
+        /// <summary>
+        /// Throws if an output holds a NaN or an infinity (a broken input, an FP16 export out of range): the search would take
+        /// it as a value or as priors without a word. One vectorized pass, small beside the run.
+        /// </summary>
+        internal static void RequireFinite(ReadOnlySpan<float> values, string output)
+        {
+            // x - x is 0 for a finite x and NaN for a NaN or an infinity
+            int i = 0;
+            if (System.Numerics.Vector.IsHardwareAccelerated)
+                for (int width = System.Numerics.Vector<float>.Count; i <= values.Length - width; i += width)
+                {
+                    System.Numerics.Vector<float> v = new(values.Slice(i, width));
+                    if (!System.Numerics.Vector.EqualsAll(v - v, System.Numerics.Vector<float>.Zero)) break;
+                }
+            for (; i < values.Length; i++)
+                if (!float.IsFinite(values[i]))
+                    throw new InvalidOperationException($"The value net's {output} hold a value that isn't finite (NaN or infinity): its input holds one, or the net overflows (e.g. an FP16 export out of range).");
         }
 
         /// <summary>
@@ -424,6 +444,7 @@ namespace Agents.Inference
         /// </summary>
         private static void SoftmaxRows(ReadOnlySpan<float> source, Span<float> destination, int numClasses)
         {
+            RequireFinite(source, "logits");
             for (int offset = 0; offset < source.Length; offset += numClasses)
             {
                 float max = float.NegativeInfinity;
