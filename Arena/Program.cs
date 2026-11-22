@@ -135,7 +135,10 @@ namespace Arena
             {
                 string Value() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
                 int IntValue() => int.Parse(Value(), CultureInfo.InvariantCulture);
-                double DoubleValue() => double.Parse(Value(), CultureInfo.InvariantCulture);
+                // A number with a decimal point: NumberStyles.Float refuses a decimal comma, which would otherwise be read
+                // as a thousands separator (0,05 as 5)
+                double DoubleValue() => Value() is string text && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                    ? value : throw new ArgumentException($"\"{args[i]}\" is not a number (with a decimal point).");
 
                 switch (args[i])
                 {

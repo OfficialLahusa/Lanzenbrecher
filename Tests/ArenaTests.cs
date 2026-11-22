@@ -343,6 +343,11 @@ namespace Tests
         [InlineData("=a.onnx")]
         [InlineData("A=")]
         [InlineData("A=a.onnx=x3")]
+        // A decimal comma, which would otherwise be read as a thousands separator (pt0,7 as temperature 7)
+        [InlineData("A=a.onnx=pt0,7")]
+        [InlineData("A=a.onnx=c1,414")]
+        [InlineData("A=a.onnx=fq0,1")]
+        [InlineData("A=a.onnx=it1,5")]
         public void AnInvalidAgentSpecIsRejected(string spec)
         {
             Assert.ThrowsAny<Exception>(() => AgentSpec.Parse(spec));
@@ -517,6 +522,8 @@ namespace Tests
         [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--sprt", "40", "0")]
         [InlineData("duel", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx")]
         [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--parallel")]
+        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--alpha", "0,05")]
+        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--seconds", "0,5")]
         public void AnInvalidCommandLineIsRejected(params string[] args)
         {
             Assert.Throws<ArgumentException>(() => CommandLine.Parse(args));

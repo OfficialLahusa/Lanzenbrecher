@@ -175,7 +175,7 @@ namespace Arena
             var result = new AgentSpec(parts[0], parts[1], OpponentModel.MaxN, 1.414, null, 0.1, 0, false);
             foreach (string option in parts.Skip(2))
             {
-                double Number() => double.Parse(option[1..], CultureInfo.InvariantCulture);
+                double Number() => double.Parse(option[1..], NumberStyles.Float, CultureInfo.InvariantCulture);
                 result = option switch
                 {
                     "u" => result with { UniformPriors = true },
@@ -200,20 +200,20 @@ namespace Arena
                     ['o', 'c', ..] => int.Parse(option[2..], CultureInfo.InvariantCulture) is int most and (2 or 3) ? result with { MaxCards = most }
                         : throw new ArgumentException($"Option \"{option}\" in agent \"{spec}\" allows 2 or 3 cards a side."),
                     ['o', 'p', ..] => result with { Prune = int.Parse(option[2..], CultureInfo.InvariantCulture) },
-                    ['a', 'f', ..] => result with { AnswerFairness = double.Parse(option[2..], CultureInfo.InvariantCulture) },
-                    ['p', 'f', ..] => result with { PartnerFairness = double.Parse(option[2..], CultureInfo.InvariantCulture) },
-                    ['a', 'm', ..] => result with { AnswerMargin = double.Parse(option[2..], CultureInfo.InvariantCulture) },
-                    ['o', 'm', ..] => result with { OfferMargin = double.Parse(option[2..], CultureInfo.InvariantCulture) },
+                    ['a', 'f', ..] => result with { AnswerFairness = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
+                    ['p', 'f', ..] => result with { PartnerFairness = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
+                    ['a', 'm', ..] => result with { AnswerMargin = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
+                    ['o', 'm', ..] => result with { OfferMargin = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
                     ['o', 'n', ..] => result with { MaxOffers = int.Parse(option[2..], CultureInfo.InvariantCulture) },
                     ['o', 'w', ..] => int.Parse(option[2..], CultureInfo.InvariantCulture) is int worlds and > 0 ? result with { OfferWorlds = worlds }
                         : throw new ArgumentException($"Option \"{option}\" in agent \"{spec}\" needs at least one world."),
-                    ['s', 'u', ..] => double.Parse(option[2..], CultureInfo.InvariantCulture) is double factor and > 0 ? result with { SetupBudget = factor }
+                    ['s', 'u', ..] => double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) is double factor and > 0 ? result with { SetupBudget = factor }
                         : throw new ArgumentException($"The setup budget factor \"{option}\" in agent \"{spec}\" is not above 0."),
-                    ['p', 't', ..] => double.Parse(option[2..], CultureInfo.InvariantCulture) is double temperature and > 0 ? result with { PriorTemperature = temperature }
+                    ['p', 't', ..] => double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) is double temperature and > 0 ? result with { PriorTemperature = temperature }
                         : throw new ArgumentException($"The prior temperature \"{option}\" in agent \"{spec}\" is not above 0."),
-                    ['i', 't', ..] => double.Parse(option[2..], CultureInfo.InvariantCulture) is double budget and > 0 ? result with { BudgetFactor = budget }
+                    ['i', 't', ..] => double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) is double budget and > 0 ? result with { BudgetFactor = budget }
                         : throw new ArgumentException($"The budget factor \"{option}\" in agent \"{spec}\" is not above 0."),
-                    ['f', 'q', ..] => double.Parse(option[2..], CultureInfo.InvariantCulture) is double scale and > 0 ? result with { FinalMoveScale = scale }
+                    ['f', 'q', ..] => double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) is double scale and > 0 ? result with { FinalMoveScale = scale }
                         : throw new ArgumentException($"The final move scale \"{option}\" in agent \"{spec}\" is not above 0."),
                     _ when Enum.TryParse(option, out OpponentModel model) => result with { OpponentModel = model },
                     ['c', ..] => result with { Exploration = Number() },

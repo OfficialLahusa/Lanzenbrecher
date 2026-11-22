@@ -251,7 +251,6 @@
 	- (niedrig) Ein fehlgeschlagenes Spiel stoppt die Schleife (Collector Exit 2, 24 min Sammlung verworfen) => fertige Runs mit wenigen Fehlern annehmen
 	- (niedrig) Die FP16-Exportprüfung lässt fast alles durch (relative Abweichung bis 5 bei den Policy Queries) => FP16 gegen FP32 auf einigen hundert echten Zeilen vergleichen
 	- (niedrig) Ein ausdrücklich verlangter Provider (`--provider cuda`) fällt still auf die CPU zurück => dann werfen, Datei, Hash, Provider und Batch-Form in jedem Programm ausgeben
-	- (niedrig) Ein Dezimalkomma in Arena-Optionen wird als Tausendertrenner gelesen (`pt0,7` => 7) => NumberStyles.Float
 	- (niedrig) Server endet, wenn stdin endet (nohup, systemd, Docker ohne -i) => auf das Cancel-Signal warten, SIGTERM behandeln
 	- (niedrig) Client: kaputte settings.json lädt Defaults und überschreibt die Datei beim nächsten Besuch der Einstellungen, `--selftest` prüft die Undos nicht, Räuber-Opferdialog ohne Zurück, HUD-Skala fest, Schließen ohne Dispose der Agent-Prozesse
 	- (niedrig) Faire Suche: Diebstähle proportional zum Rest statt nach Wahrscheinlichkeit verteilt, `ob` mit Tree Reuse folgt dem wahren Ausgang, ohne Priors Züge in Listenreihenfolge, PIMC wirft bei Abbruch vor der ersten Welt, kein Resync nach verpasstem Zug
