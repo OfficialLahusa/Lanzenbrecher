@@ -37,6 +37,41 @@ namespace Tests
         }
 
         [Fact]
+        public void ANetOfTheViewLayoutNeedsHiddenInformation()
+        {
+            // A net of the view layout encodes one seat's view: self-play without --hidden recorded three quarters of the
+            // positions from seat 1's view without an error, and the target check searches full positions only
+            string viewNet = TestUtil.FixturePath("ValueNet", "view_tiny.onnx");
+            string root = Path.Combine(Path.GetTempPath(), "lanzenbrecher-selfplay-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                SelfPlaySettings settings = new()
+                {
+                    Games = 1, ConcurrentGames = 1, LeavesPerBatch = 8, FullIterations = 16, FastIterations = 8, FullSearchProbability = 1,
+                    MaxActions = 150, ModelPath = viewNet, Nets = 1, BatchRows = 64, Provider = InferenceProvider.CPU, Seed = 13, OutputDirectory = root, Name = "open",
+                };
+                var refused = Assert.Throws<InvalidOperationException>(() => new SelfPlayCollector.SelfPlayCollector(settings, TextWriter.Null).Collect());
+                Assert.Contains("--hidden", refused.Message);
+
+                // Under hidden information it collects
+                SelfPlayCollector.SelfPlayCollector hidden = new(settings with { HiddenInformation = true, Name = "hidden" }, TextWriter.Null);
+                Assert.Equal(0, hidden.Collect().Errors);
+
+                // The target check searches the full positions of an open run, which it refuses to evaluate with it
+                SelfPlayCollector.SelfPlayCollector open = new(settings with { ModelPath = TestUtil.FixturePath("ValueNet", "policy_tiny.onnx"), Name = "full" }, TextWriter.Null);
+                Assert.Equal(0, open.Collect().Errors);
+                TargetCheckSettings check = TargetCheckSettings.Parse([open.RunDirectory, Path.Combine(root, "check.jsonl"), "--shallow", "16", "--deep", "32",
+                    "--leaves", "8", "--model", viewNet, "--provider", "cpu", "--nets", "1", "--batch", "64", "--concurrent", "2", "--seed", "5"]);
+                var unfit = Assert.Throws<InvalidOperationException>(() => TargetCheck.Run(check, TextWriter.Null));
+                Assert.Contains("view layout", unfit.Message);
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch (IOException) { }
+            }
+        }
+
+        [Fact]
         public void ACancelledRunDoesNotExitAsFinished()
         {
             // A run stopped with Ctrl+C has fewer games than asked for: the self-play loop must not train on it as finished

@@ -62,6 +62,10 @@ namespace SelfPlayCollector
             string modelPath = _settings.ModelPath != null ? Path.GetFullPath(_settings.ModelPath) : StateValueNet.DefaultModelPath;
             StateValueNet[] nets = Enumerable.Range(0, _settings.Nets)
                 .Select(_ => new StateValueNet(modelPath, provider: _settings.Provider, fixedBatchSize: _settings.BatchRows)).ToArray();
+            // A net of the view layout encodes one seat's view, which only the hidden information games set per decision:
+            // without them every position would be seen from seat 1's view, without an error
+            if (!_settings.HiddenInformation && Vectorizers.For(nets[0], 0) is ViewVectorizer)
+                throw new InvalidOperationException($"{Path.GetFileName(modelPath)} is a net of the view layout: collect with --hidden.");
             // Under hidden information every position is recorded as its actor's view
             int featureDim = _settings.HiddenInformation ? ViewVectorizer.FeatureDim : Vectorizers.For(nets[0], 0).FeatureDim;
 

@@ -158,6 +158,9 @@ namespace SelfPlayCollector
             StateValueNet[] nets = Enumerable.Range(0, settings.Nets)
                 .Select(_ => new StateValueNet(modelPath, provider: settings.Provider, fixedBatchSize: settings.BatchRows)).ToArray();
             if (nets[0].Policy == null) throw new InvalidOperationException("The target check needs a net with a policy head.");
+            // It searches full positions, which a net of the view layout would see from seat 1's view
+            if (Vectorizers.For(nets[0], 0) is ViewVectorizer)
+                throw new InvalidOperationException("The target check searches full positions: a net of the view layout can't evaluate them.");
 
             string[] lines = new string[positions.Count];
             int next = -1, done = 0;
