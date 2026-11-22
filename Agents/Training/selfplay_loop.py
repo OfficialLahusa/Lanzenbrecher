@@ -191,13 +191,13 @@ def run_loop(args, generation_runs):
         done = [g for g in state["generations"] if key in g]
         return done[-1][key] if done else fallback
 
-    def unfinished(gen):
+    def incomplete(gen):
         """A generation still to be completed: without its net, or with an evaluation due that hasn't come back"""
         return "model" not in gen or pending_evaluation(gen, args)
 
     while (len([g for g in state["generations"] if "model" in g]) < args.generations
            or state["generations"] and pending_evaluation(state["generations"][-1], args)):
-        if state["generations"] and unfinished(state["generations"][-1]):
+        if state["generations"] and incomplete(state["generations"][-1]):
             gen = state["generations"][-1]
         else:
             gen = {"generation": len(state["generations"]) + 1}
