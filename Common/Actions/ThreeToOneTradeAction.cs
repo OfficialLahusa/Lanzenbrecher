@@ -79,6 +79,9 @@ namespace Common.Actions
 
         public bool IsBoardValid(GameState state)
         {
+            // Unknown only stands for a card a view can't see, no move names it
+            if (InputType == ResourceCardType.Unknown || OutputType == ResourceCardType.Unknown) return false;
+
             bool cardTypesDiffer = InputType != OutputType;
             bool playerHasInput = state.Players[PlayerIndex].ResourceCards.Contains(InputType, 3);
             bool bankHasOutput = state.ResourceBank.Contains(OutputType, 1);

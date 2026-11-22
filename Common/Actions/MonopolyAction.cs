@@ -101,6 +101,9 @@ namespace Common.Actions
 
         public bool IsBoardValid(GameState state)
         {
+            // Unknown only stands for a card a view can't see, no move names it
+            if (ChosenType == ResourceCardType.Unknown) return false;
+
             bool hasCard = state.Players[PlayerIndex].DevelopmentCards.Contains(DevelopmentCardType.Monopoly);
 
             // Check for dev card age

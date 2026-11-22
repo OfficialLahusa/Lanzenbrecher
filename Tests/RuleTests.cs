@@ -612,6 +612,50 @@ namespace Tests
             Assert.Equal(0u, state.Players[0].ResourceCards.Count());
         }
 
+        // ---------------------------------------------------------------- Unknown is no choice
+
+        [Fact]
+        public void NoMoveChoosesTheUnknownResource()
+        {
+            // Unknown stands for a card a view can't see: hands may hold it, and there CardSet counts it as any type, but no
+            // move may name it, or a client could pay with any cards or take a card of no type
+            TestUtil.Seed(12);
+            GameState state = TestUtil.EmptyNormalTurn(0);
+            TestUtil.GiveCards(state, 0, ResourceCardType.Ore, 4);
+            state.Players[0].PortPrivileges = PortPrivileges.GenericThreeToOne | PortPrivileges.OreTwoToOne;
+            const ResourceCardType Unknown = ResourceCardType.Unknown, Ore = ResourceCardType.Ore, Wool = ResourceCardType.Wool;
+
+            Assert.False(new FourToOneTradeAction(0, Unknown, Wool).IsValidFor(state));
+            Assert.False(new FourToOneTradeAction(0, Ore, Unknown).IsValidFor(state));
+            Assert.True(new FourToOneTradeAction(0, Ore, Wool).IsValidFor(state));
+            Assert.False(new ThreeToOneTradeAction(0, Unknown, Wool).IsValidFor(state));
+            Assert.False(new ThreeToOneTradeAction(0, Ore, Unknown).IsValidFor(state));
+            Assert.True(new ThreeToOneTradeAction(0, Ore, Wool).IsValidFor(state));
+            Assert.False(new TwoToOneTradeAction(0, Unknown, Wool).IsValidFor(state));
+            Assert.False(new TwoToOneTradeAction(0, Ore, Unknown).IsValidFor(state));
+            Assert.True(new TwoToOneTradeAction(0, Ore, Wool).IsValidFor(state));
+
+            // Development cards bought in an earlier turn
+            state.Players[0].DevelopmentCards.Add(DevelopmentCardType.YearOfPlenty, 1);
+            state.Players[0].DevelopmentCards.Add(DevelopmentCardType.Monopoly, 1);
+            Assert.False(new YearOfPlentyAction(0, Unknown, Wool).IsValidFor(state));
+            Assert.False(new YearOfPlentyAction(0, Wool, Unknown).IsValidFor(state));
+            Assert.False(new YearOfPlentyAction(0, Unknown, Unknown).IsValidFor(state));
+            Assert.True(new YearOfPlentyAction(0, Ore, Wool).IsValidFor(state));
+            Assert.False(new MonopolyAction(0, Unknown).IsValidFor(state));
+            Assert.True(new MonopolyAction(0, Wool).IsValidFor(state));
+
+            // A discard of half the hand that names an unknown card
+            state.Turn.AwaitedPlayerDiscards[1] = true;
+            Assert.True(state.Turn.MustDiscard);
+            TestUtil.GiveCards(state, 1, ResourceCardType.Lumber, 8);
+            CardSet<ResourceCardType> withUnknown = Cards(ResourceCardType.Lumber, 3);
+            withUnknown.Add(Unknown, 1);
+            Assert.False(new DiscardAction(1, withUnknown).IsValidFor(state));
+            Assert.False(new DiscardAction(1, Cards(Unknown, 4)).IsValidFor(state));
+            Assert.True(new DiscardAction(1, Cards(ResourceCardType.Lumber, 4)).IsValidFor(state));
+        }
+
         private static CardSet<ResourceCardType> Cards(ResourceCardType type, uint amount)
         {
             CardSet<ResourceCardType> cards = new();

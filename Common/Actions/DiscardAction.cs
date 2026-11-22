@@ -70,6 +70,9 @@ namespace Common.Actions
 
         public bool IsBoardValid(GameState state)
         {
+            // Unknown only stands for a card a view can't see, no move names it
+            if (SelectedCards.Get(ResourceCardType.Unknown) > 0) return false;
+
             CardSet<ResourceCardType> playerCards = state.Players[PlayerIndex].ResourceCards;
 
             int excessCards = (int)playerCards.Count() - state.Settings.RobberCardLimit;
