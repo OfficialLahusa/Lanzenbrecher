@@ -106,6 +106,11 @@ namespace Common
         private const int MaxDeals = 200;
 
         /// <summary>
+        /// How many deals of the development cards the last determinization took (a diagnostic for tests)
+        /// </summary>
+        public int LastDeals { get; private set; }
+
+        /// <summary>
         /// Starts following a game at the given state, whose hands count as known (a new game starts with empty hands)
         /// </summary>
         public BeliefTracker(int observer, GameState start)
@@ -495,6 +500,7 @@ namespace Common
                 for (int i = 0; i < _hiddenDevelopment.Get(type); i++) deck.Add(type);
             for (int deal = 0; deal < MaxDeals; deal++)
             {
+                LastDeals = deal + 1;
                 Shuffle(deck, random);
                 int next = 0;
                 CardSet<DevelopmentCardType> Take(uint count)
@@ -514,11 +520,15 @@ namespace Common
                     state.NewDevelopmentCards = new CardSet<DevelopmentCardType>();
                     for (int i = 0; i < view.Players[player].NewDevelopmentCards.Count(); i++) state.NewDevelopmentCards.Add(deck[first + i], 1);
                     state.VictoryPoints.DevelopmentCardPoints = (byte)state.DevelopmentCards.Get(DevelopmentCardType.VictoryPoint);
-                    someoneWon |= state.VictoryPoints.Total >= full.Settings.VictoryPoints;
+                    // Victory point cards count at once, so a player at the winning points would have won already: on its
+                    // turn at once, otherwise in its last turn, unless its public points alone got it there since (Longest
+                    // Road can pass to it in another player's turn, and it wins at the start of its own)
+                    int total = state.VictoryPoints.Total, target = full.Settings.VictoryPoints;
+                    if (total >= target && (player == full.Turn.PlayerIndex || total - state.VictoryPoints.DevelopmentCardPoints < target))
+                        someoneWon = true;
                 }
                 full.DevelopmentBank = Take((uint)(deck.Count - next));
 
-                // Victory point cards count at once: a player at the winning points would have won already
                 if (!someoneWon) break;
             }
             return full;

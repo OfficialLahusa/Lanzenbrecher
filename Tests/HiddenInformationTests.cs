@@ -215,7 +215,10 @@ namespace Tests
                 hidden.Add(f.DevelopmentCards);
                 Assert.True(f.DevelopmentCards.Contains(f.NewDevelopmentCards), "The new cards must be among the player's cards");
                 Assert.Equal((int)f.DevelopmentCards.Get(DevelopmentCardType.VictoryPoint), f.VictoryPoints.DevelopmentCardPoints);
-                Assert.True(full.HasEnded || f.VictoryPoints.Total < full.Settings.VictoryPoints, $"Player {player} would have won already");
+                // Nobody at the winning points by hidden victory point cards (a seat off turn may be there by its public points)
+                int target = full.Settings.VictoryPoints;
+                Assert.True(full.HasEnded || f.VictoryPoints.Total < target
+                    || player != full.Turn.PlayerIndex && f.VictoryPoints.Total - f.VictoryPoints.DevelopmentCardPoints >= target, $"Player {player} would have won already");
             }
             Assert.Equal(tracker.HiddenDevelopmentCards, hidden);
         }
@@ -593,6 +596,48 @@ namespace Tests
         }
 
         internal static int DistinctTypesOfDeck(GameState state) => CardSet<DevelopmentCardType>.Values.Count(t => state.DevelopmentBank.Get(t) > 0);
+
+        // A seat (not on turn) with hidden development cards for observer 0, early enough that nobody else is near the
+        // winning points, with its public points set by an edit
+        private static (Followed game, int seat) SeatWithHiddenCards(int publicPoints)
+        {
+            (Followed game, Action _) = FindNext((state, action) => state.Turn.PlayerIndex == 0 && !state.HasEnded
+                && state.Players[1].DevelopmentCards.Count() >= 1 && state.Players.All(p => p.VictoryPoints.Total <= 5));
+            game.Edit(state =>
+            {
+                VictoryPointTracker points = state.Players[1].VictoryPoints;
+                points.SettlementPoints = (byte)(publicPoints - points.CityPoints - points.LongestRoadPoints - points.LargestArmyPoints);
+            });
+            return (game, 1);
+        }
+
+        [Fact]
+        public void ASeatAtTheWinningPointsByItsPublicPointsKeepsEveryDeal()
+        {
+            // Longest Road can pass to a seat in another player's turn and lift it to the winning points by its public points
+            // alone: it wins at the start of its turn, and until then any deal of its hidden cards is possible, the first one
+            (Followed game, int seat) = SeatWithHiddenCards(10);
+            BeliefTracker tracker = game.Trackers[0];
+            GameState view = tracker.View(game.Truth);
+            Assert.True(view.Players[seat].VictoryPoints.Total >= 10);
+            for (int seed = 0; seed < 20; seed++)
+            {
+                tracker.Determinize(view, new Random(seed));
+                Assert.Equal(1, tracker.LastDeals);
+            }
+        }
+
+        [Fact]
+        public void HiddenVictoryPointsDoNotLiftASeatToTheWinningPoints()
+        {
+            // A seat at 9 public points whose hidden cards would include a victory point card would have won in its last turn
+            (Followed game, int seat) = SeatWithHiddenCards(9);
+            BeliefTracker tracker = game.Trackers[0];
+            GameState view = tracker.View(game.Truth);
+            Assert.True(tracker.HiddenDevelopmentCards.Get(DevelopmentCardType.VictoryPoint) > 0);
+            for (int seed = 0; seed < 50; seed++)
+                Assert.True(tracker.Determinize(view, new Random(seed)).Players[seat].VictoryPoints.Total < 10);
+        }
         #endregion
 
         #region Redacted moves
