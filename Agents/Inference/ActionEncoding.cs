@@ -141,6 +141,9 @@ namespace Agents.Inference
                 }
                 logits[a] = logit;
             }
+            // A NaN or an infinity in the queries (an FP16 export out of range) shows here, in the moves it rates: the
+            // priors would be NaNs without a word
+            StateValueNet.RequireFinite(logits[..actions.Count], "policy logits");
         }
 
         /// <summary>

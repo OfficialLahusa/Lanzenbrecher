@@ -397,7 +397,8 @@ namespace Agents.Inference
                     }
                     else
                         Floats(_queries).Slice(sourceRow * _queryLength, rows * _queryLength).CopyTo(queries);
-                    RequireFinite(queries, "policy queries");
+                    // The queries (move types x dim values a row, 1,216 at dim 64) are checked where they rate the moves, in
+                    // ActionEncoding.Logits: a pass over all of them here cost the Arena 1-2.6% of its leaves at 800 iterations
                 }
             }
 
@@ -408,8 +409,7 @@ namespace Agents.Inference
 
         /// <summary>
         /// Throws if an output holds a NaN or an infinity (a broken input, an FP16 export out of range): the search would take
-        /// it as a value or as priors without a word. One vectorized sum, small beside the run (the policy queries hold
-        /// ~1,500 values a row: a plain vectorized pass cost the Arena 2.6% of its leaves at 800 iterations).
+        /// it as a value or as priors without a word. One vectorized sum, small beside the run.
         /// </summary>
         internal static void RequireFinite(ReadOnlySpan<float> values, string output)
         {

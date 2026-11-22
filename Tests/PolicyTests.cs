@@ -96,6 +96,27 @@ namespace Tests
         }
 
         [Fact]
+        public void APolicyQueryThatIsNotFiniteIsAnErrorWhereAMoveUsesIt()
+        {
+            // A NaN or an infinity in the queries (an FP16 export out of range) would turn the priors into NaNs: the logits
+            // of the moves are checked, so a bad query of a type no move has passes, as it rates nothing
+            const int Dim = 2;
+            float[] embeddings = Enumerable.Range(0, ActionEncoding.VocabularySize * Dim).Select(i => i % 5 * 0.25f).ToArray();
+            var cards = new CardSet<ResourceCardType>();
+            cards.Add(ResourceCardType.Wool, 3);
+            Action[] moves = [new Common.Actions.EndTurnAction(0), new Common.Actions.DiscardAction(0, cards)];
+            int discard = (int)ActionEncoding.MoveType.Discard, roll = (int)ActionEncoding.MoveType.Roll;
+            foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                float[] queries = Enumerable.Range(0, ActionEncoding.MoveTypeCount * Dim).Select(i => i % 3 - 1f).ToArray();
+                queries[roll * Dim + 1] = bad;
+                ActionEncoding.Logits(queries, embeddings, Dim, moves, new float[2]);
+                queries[discard * Dim + 1] = bad;
+                Assert.Contains("finite", Assert.Throws<InvalidOperationException>(() => ActionEncoding.Logits(queries, embeddings, Dim, moves, new float[2])).Message);
+            }
+        }
+
+        [Fact]
         public void PriorsGoToTheChildrenBeforeOrAfterTheExpansion()
         {
             TestUtil.Seed(410);
