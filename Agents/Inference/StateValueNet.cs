@@ -408,20 +408,16 @@ namespace Agents.Inference
 
         /// <summary>
         /// Throws if an output holds a NaN or an infinity (a broken input, an FP16 export out of range): the search would take
-        /// it as a value or as priors without a word. One vectorized pass, small beside the run.
+        /// it as a value or as priors without a word. One vectorized sum, small beside the run (the policy queries hold
+        /// ~1,500 values a row: a plain vectorized pass cost the Arena 2.6% of its leaves at 800 iterations).
         /// </summary>
         internal static void RequireFinite(ReadOnlySpan<float> values, string output)
         {
-            // x - x is 0 for a finite x and NaN for a NaN or an infinity
-            int i = 0;
-            if (System.Numerics.Vector.IsHardwareAccelerated)
-                for (int width = System.Numerics.Vector<float>.Count; i <= values.Length - width; i += width)
-                {
-                    System.Numerics.Vector<float> v = new(values.Slice(i, width));
-                    if (!System.Numerics.Vector.EqualsAll(v - v, System.Numerics.Vector<float>.Zero)) break;
-                }
-            for (; i < values.Length; i++)
-                if (!float.IsFinite(values[i]))
+            // A NaN or an infinity makes the sum a NaN or an infinity; only then each value is looked at, since finite values
+            // far up can add up to an infinity too
+            if (float.IsFinite(System.Numerics.Tensors.TensorPrimitives.Sum(values))) return;
+            foreach (float value in values)
+                if (!float.IsFinite(value))
                     throw new InvalidOperationException($"The value net's {output} hold a value that isn't finite (NaN or infinity): its input holds one, or the net overflows (e.g. an FP16 export out of range).");
         }
 

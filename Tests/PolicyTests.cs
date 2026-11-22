@@ -235,6 +235,29 @@ namespace Tests
         }
 
         [Fact]
+        public void FiniteValuesWhoseSumOverflowsPassTheFiniteCheck()
+        {
+            // The check sums the values first and looks at each one only if the sum isn't finite: finite values far up add
+            // up to an infinity and pass, while a NaN or an infinity among them is still found, at every position
+            foreach (int length in new[] { 2, 9, 41, 1000 })
+            {
+                float[] large = Enumerable.Range(0, length).Select(i => i % 3 == 2 ? 1f : float.MaxValue).ToArray();
+                Assert.Null(Record.Exception(() => StateValueNet.RequireFinite(large, "test")));
+                foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+                    for (int at = 0; at < length; at += length > 41 ? 37 : 1)
+                    {
+                        float[] values = (float[])large.Clone();
+                        values[at] = bad;
+                        Assert.Throws<InvalidOperationException>(() => StateValueNet.RequireFinite(values, "test"));
+                    }
+                Assert.Throws<InvalidOperationException>(() => StateValueNet.RequireFinite([.. large[..^1], float.NaN], "test"));
+            }
+
+            // An infinity of each sign, whose sum is a NaN
+            Assert.Throws<InvalidOperationException>(() => StateValueNet.RequireFinite([1f, float.PositiveInfinity, 2f, float.NegativeInfinity, 3f], "test"));
+        }
+
+        [Fact]
         public void SearchesWithAPolicyHeadPutPriorsOnTheTreeAndPlayValidMoves()
         {
             StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
