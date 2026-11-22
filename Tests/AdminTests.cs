@@ -350,6 +350,56 @@ namespace Tests
             await Assert.ThrowsAnyAsync<WebSocketException>(() => socket.ConnectAsync(server.Uri, CancellationToken.None));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SilentRefusedSocketsDoNotFillTheServer(bool oversized)
+        {
+            // Three peers send an invalid hello (or one larger than a hello may be) and never answer the server's close: before,
+            // the server waited for their answer for good, and with every slot taken nobody else got in
+            using Match match = NewMatch();
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config() with { MaxConnections = 3 });
+            List<ClientWebSocket> silent = [];
+            try
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    ClientWebSocket socket = new ClientWebSocket();
+                    silent.Add(socket);
+                    await socket.ConnectAsync(server.Uri, CancellationToken.None);
+                    string text = oversized ? new string('x', 40 * 1024) : "not a hello";
+                    try
+                    {
+                        await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
+                    }
+                    catch (WebSocketException)
+                    {
+                        // The server may close while the oversized message is still on its way
+                    }
+                }
+
+                // The server gives up on their close after a few seconds, so a fourth client gets a slot
+                RemoteSimulation? guest = null;
+                for (int attempt = 0; attempt < 40 && guest == null; attempt++)
+                {
+                    try
+                    {
+                        guest = await RemoteSimulation.ConnectAsync(server.Uri, new Hello("Sam", null, Role.Spectator, null, null));
+                    }
+                    catch (Exception)
+                    {
+                        await Task.Delay(500);
+                    }
+                }
+                Assert.NotNull(guest);
+                guest!.Dispose();
+            }
+            finally
+            {
+                foreach (ClientWebSocket socket in silent) socket.Dispose();
+            }
+        }
+
         [Fact]
         public async Task OversizedMessagesCloseTheConnection()
         {

@@ -438,15 +438,22 @@ namespace Simulation
 
         private static async Task RefuseAsync(WebSocket socket, string reason)
         {
+            // A peer that never answers the close must not keep its connection's slot: after a few seconds the socket is
+            // dropped, or a handful of silent peers would fill the server
+            using CancellationTokenSource timeout = new(CloseTimeout);
             try
             {
-                await socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(new ErrorEvent(reason))), WebSocketMessageType.Text, true, CancellationToken.None);
-                await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Refused", CancellationToken.None);
+                await socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(new ErrorEvent(reason))), WebSocketMessageType.Text, true, timeout.Token);
+                await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Refused", timeout.Token);
             }
-            catch (WebSocketException)
+            catch (Exception e) when (e is WebSocketException or OperationCanceledException)
             {
+                socket.Abort();
             }
         }
+
+        // How long closing a socket waits for the peer's answer
+        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
 
         /// <summary>
         /// One whole text message, or null once the socket closes. A message over the limit closes the socket.
@@ -461,12 +468,15 @@ namespace Simulation
                 if (result.MessageType == WebSocketMessageType.Close) return null;
                 if (message.Length + result.Count > maxBytes)
                 {
+                    // As in RefuseAsync: a peer that never answers the close is dropped after a few seconds
+                    using CancellationTokenSource timeout = new(CloseTimeout);
                     try
                     {
-                        await socket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too big", CancellationToken.None);
+                        await socket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too big", timeout.Token);
                     }
-                    catch (WebSocketException)
+                    catch (Exception e) when (e is WebSocketException or OperationCanceledException)
                     {
+                        socket.Abort();
                     }
                     return null;
                 }
