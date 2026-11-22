@@ -650,6 +650,37 @@ namespace Tests
             }
         }
 
+        [Theory]
+        [InlineData("view")]
+        [InlineData("world")]
+        [InlineData("truth")]
+        public void AResetMidGameTellsTheAgentNoHiddenPoints(string needs)
+        {
+            // The game a reset cuts short goes on: its after gives the other seats' points as the view does (null), not
+            // with their victory point cards; an agent that gets the truth sees them anyway
+            ScriptedAgent agent = new(needs: needs);
+            TestUtil.Seed(16);
+            GameState state = TestUtil.NewGame();
+            // The game the reset cuts short: its own seat and another hold victory point cards, a third public points
+            foreach (int seat in new[] { 0, 2 })
+            {
+                state.Players[seat].DevelopmentCards.Add(DevelopmentCardType.VictoryPoint, (uint)seat + 1);
+                state.Players[seat].VictoryPoints.DevelopmentCardPoints += (byte)(seat + 1);
+            }
+            state.Players[3].VictoryPoints.SettlementPoints = 3;
+            using OpenSeatAgentProxy proxy = new(0, state, agent, "g16");
+            proxy.ResetToState(TestUtil.NewGame());
+
+            JsonNode after = agent.OfType("after").Single();
+            Assert.True(after["truncated"]!.GetValue<bool>());
+            JsonArray vp = after["vp"]!.AsArray();
+            for (int seat = 0; seat < 4; seat++)
+            {
+                if (seat == 0 || needs == "truth") Assert.Equal(state.Players[seat].VictoryPoints.Total, Int(vp[seat]));
+                else Assert.Null(vp[seat]);
+            }
+        }
+
         /// <summary>
         /// An agent that answers only when told: its answers wait in a queue, and Receive blocks until one is there or the
         /// wait is cancelled

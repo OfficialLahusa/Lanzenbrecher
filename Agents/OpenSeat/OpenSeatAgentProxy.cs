@@ -157,7 +157,10 @@ namespace Agents.OpenSeat
             ["type"] = "after",
             ["game_id"] = _gameId,
             ["winner"] = _mirror.HasEnded ? _mirror.Turn.PlayerIndex : null,
-            ["vp"] = new JsonArray(_mirror.Players.Select(p => (JsonNode)p.VictoryPoints.Total).ToArray()),
+            // A game that hasn't ended (an undo or an edit cut it short and it goes on) shows the other seats' points as the
+            // state does: their victory point cards are hidden unless the agent gets the truth
+            ["vp"] = new JsonArray(_mirror.Players.Select((p, seat) => _mirror.HasEnded || seat == PlayerIndex || Handshake.Needs == OpenSeatNeeds.Truth
+                ? (JsonNode)p.VictoryPoints.Total : null).ToArray()),
             ["truncated"] = !_mirror.HasEnded,
             ["result"] = Result?.DeepClone() ?? OpenSeatSeatRecord.Result(Seed, _moves, _turns,
                 Enumerable.Range(0, _mirror.Players.Length).Select(s => s == PlayerIndex ? Record : new OpenSeatSeatRecord(s))),

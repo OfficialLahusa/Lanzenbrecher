@@ -158,6 +158,8 @@ record into its log, the one result line of every referee:
 ```
 
 - `agent` is null for a seat the referee's own players play; their counts are the referee's own, where it has them.
+- `vp` counts the victory point cards. In a game that hasn't ended, the other seats' points are null unless the agent
+  gets the truth, as in the state: a game an undo or an edit cut short goes on.
 - `turns`: the player turns after the setup, also those the server ended on its own.
 - `time_ms` and `max_ms`: the total and the longest time of the seat's decisions, as the referee measured them.
 - `fallbacks`: moves the referee chose for the seat after a failure, where it keeps a seat going.
