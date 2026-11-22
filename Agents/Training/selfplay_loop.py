@@ -13,8 +13,9 @@ Every generation:
 Every --eval-every generations an evaluation command (e.g. an SPRT mirror duel) compares the newest net with the one
 evaluated last, and every --anchor-every generations also with a fixed anchor (by default the start net), so small steps
 that each look even cannot add up to a loss unnoticed; the last output line of each is logged. The loop stops if one
-reports the newest net as clearly worse (the upper end of the Elo interval below 0), and otherwise keeps going until
---generations are done or it is stopped.
+reports the newest net as clearly worse (the upper end of the Elo interval below 0, exit code 2), or if an evaluation
+fails (an exit code other than the Arena's 0, 10 or 11, or no Elo interval in its last line, exit code 3: a restart runs
+it again before the next generation), and otherwise keeps going until --generations are done or it is stopped.
 The state is kept in loop_state.json in the loop directory, so a stopped loop continues where it left off.
 
 Usage (from Agents/Training, with the Agents/env interpreter):
@@ -105,10 +106,33 @@ def training_data(prepared, prefill, window, extra_data):
     return [f"{path}@{share}" for path in reversed(newest)] + list(extra_data)
 
 
+INTERVAL = r"([+-]?\d+) Elo \[([+-]?\d+), ([+-]?\d+)\]"
+# The Arena's exit codes of a duel that ran: 0 the test stayed open, 10 H1 accepted, 11 H0 accepted
+EVALUATION_EXIT_CODES = (0, 10, 11)
+
+
 def clearly_worse(line):
     """Whether an evaluation line ("... +12 Elo [-30, +55] ...") puts the upper end of the interval below 0"""
-    match = re.search(r"([+-]?\d+) Elo \[([+-]?\d+), ([+-]?\d+)\]", line)
+    match = re.search(INTERVAL, line)
     return match is not None and int(match.group(3)) < 0
+
+
+def gate(exit_code, line):
+    """The loop's verdict on an evaluation: "failed" if the command failed (an exit code other than the Arena's of a duel
+    that ran, e.g. 2 when no pair of games counted) or its last line has no Elo interval, so nothing was measured,
+    "worse" if the interval lies below 0, "passed" otherwise"""
+    if exit_code not in EVALUATION_EXIT_CODES or re.search(INTERVAL, line) is None:
+        return "failed"
+    return "worse" if clearly_worse(line) else "passed"
+
+
+def pending_evaluation(gen, args):
+    """Whether a generation with its net is due for an evaluation (or an anchor duel) that hasn't come back yet, e.g. one
+    that failed or ran when the loop was stopped: the loop runs it before the next generation"""
+    if "model" not in gen or not args.eval_command:
+        return False
+    g = gen["generation"]
+    return (g % args.eval_every == 0 and "eval" not in gen) or (args.anchor_every > 0 and g % args.anchor_every == 0 and "anchor" not in gen)
 
 
 def main(argv=None):
@@ -167,8 +191,13 @@ def run_loop(args, generation_runs):
         done = [g for g in state["generations"] if key in g]
         return done[-1][key] if done else fallback
 
-    while len([g for g in state["generations"] if "model" in g]) < args.generations:
-        if state["generations"] and "model" not in state["generations"][-1]:
+    def unfinished(gen):
+        """A generation still to be completed: without its net, or with an evaluation due that hasn't come back"""
+        return "model" not in gen or pending_evaluation(gen, args)
+
+    while (len([g for g in state["generations"] if "model" in g]) < args.generations
+           or state["generations"] and pending_evaluation(state["generations"][-1], args)):
+        if state["generations"] and unfinished(state["generations"][-1]):
             gen = state["generations"][-1]
         else:
             gen = {"generation": len(state["generations"]) + 1}
@@ -183,9 +212,9 @@ def run_loop(args, generation_runs):
                                       inputs={"model": model, "checkpoint": checkpoint}, outputs={"gen_dir": gen_dir})
         generation_runs.append(generation_run)
 
-        def finish_generation():
+        def finish_generation(code=0):
             generation_run.result(**{key: gen[key] for key in ("collect", "train", "model", "eval", "anchor") if key in gen})
-            generation_run.end(0)
+            generation_run.end(code)
 
         if "run" not in gen:
             # A collection stopped before it finished left its directory behind; the collector won't reuse it
@@ -247,34 +276,46 @@ def run_loop(args, generation_runs):
                                f"val_loss {gen['train']['val_loss']}, net {os.path.basename(onnx)}")
 
         def evaluate(key, reference, name):
-            """Runs the evaluation command, keeps its last line under gen[key]; whether the newest net came out clearly worse"""
+            """Runs the evaluation command and returns the gate's verdict (passed, worse or failed). A duel that ran keeps its
+            last line under gen[key], a failed one leaves gen[key] unset, so it runs again when the loop is restarted"""
             command = command_arguments(args.eval_command, new=gen["model"], old=reference, name=name)
             output = os.path.join(gen_dir, f"{key}.log")
             with runlog.track("duel", command, output, name=name) as finish:
                 with open(output, "w", encoding="utf-8") as file:
-                    finish(subprocess.call(command, stdout=file, stderr=subprocess.STDOUT))
+                    code = subprocess.call(command, stdout=file, stderr=subprocess.STDOUT)
+                finish(code)
             with open(output, encoding="utf-8", errors="replace") as file:
                 lines = [line.strip() for line in file if line.strip()]
-            gen[key] = {"against": reference, "result": lines[-1] if lines else "no output"}
+            result = lines[-1] if lines else "no output"
+            verdict = gate(code, result)
+            if verdict == "failed":
+                log(args.loop_dir, f"gen {g} against {os.path.basename(reference)} failed (exit code {code}): {result}. The loop stops, "
+                                   f"a restart runs it again")
+                return verdict
+            gen[key] = {"against": reference, "result": result}
             save_state(args.loop_dir, state)
-            log(args.loop_dir, f"gen {g} against {os.path.basename(reference)}: {gen[key]['result']}")
-            if clearly_worse(gen[key]["result"]):
+            log(args.loop_dir, f"gen {g} against {os.path.basename(reference)}: {result}")
+            if verdict == "worse":
                 log(args.loop_dir, f"gen {g} is clearly worse than {os.path.basename(reference)}, the loop stops")
-                return True
-            return False
+            return verdict
 
         if args.eval_command and g % args.eval_every == 0 and "eval" not in gen:
             reference = state.get("evaluated", args.start_model)
-            worse = evaluate("eval", reference, f"loop_g{g:03d}")
+            verdict = evaluate("eval", reference, f"loop_g{g:03d}")
+            # A failed evaluation measured nothing: the reference stays for its rerun
+            if verdict == "failed":
+                finish_generation(3)
+                return 3
             state["evaluated"] = gen["model"]
             save_state(args.loop_dir, state)
-            if worse:
+            if verdict == "worse":
                 finish_generation()
                 return 2
         if args.eval_command and args.anchor_every > 0 and g % args.anchor_every == 0 and "anchor" not in gen:
-            if evaluate("anchor", args.anchor_model or args.start_model, f"loop_g{g:03d}_anchor"):
-                finish_generation()
-                return 2
+            verdict = evaluate("anchor", args.anchor_model or args.start_model, f"loop_g{g:03d}_anchor")
+            if verdict != "passed":
+                finish_generation(3 if verdict == "failed" else 0)
+                return 3 if verdict == "failed" else 2
         finish_generation()
     return 0
 

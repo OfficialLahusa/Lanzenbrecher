@@ -11,7 +11,7 @@ import unittest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "Agents", "Training"))
 
-from selfplay_loop import clearly_worse, command_arguments, convert_command, training_data  # noqa: E402
+from selfplay_loop import clearly_worse, command_arguments, convert_command, gate, pending_evaluation, training_data  # noqa: E402
 
 TEMPLATE = ('"D:/Some Dir/Arena.exe" mirror --challenger "NEW={new}" --baseline "OLD={old}" --name {name} '
             '--iterations 5000 --sprt 0 40')
@@ -94,6 +94,57 @@ class ClearlyWorseTest(unittest.TestCase):
         self.assertTrue(clearly_worse("... -147 Elo [-273, -50] ..."))
         self.assertFalse(clearly_worse("... -14 Elo [-56, +28] ..."))
         self.assertFalse(clearly_worse("no output"))
+
+
+LINE = "10:31 all games played: 1200 games 606:594 | 600 pairs: won twice 123:117, split 360 | {elo} Elo [{lo}, {hi}] | SPRT [0, +1] LLR +0.04"
+
+
+class GateTest(unittest.TestCase):
+    def test_a_finished_duel_passes_unless_clearly_worse(self):
+        # The Arena's exit codes: 0 open, 10 H1 accepted, 11 H0 accepted
+        for code in (0, 10, 11):
+            self.assertEqual(gate(code, LINE.format(elo="+3", lo="-14", hi="+21")), "passed")
+            self.assertEqual(gate(code, LINE.format(elo="-45", lo="-84", hi="-8")), "worse")
+
+    def test_a_failed_or_empty_evaluation_fails_the_gate(self):
+        # A crash, no completed pair (exit code 2) or a last line without an interval measured nothing
+        self.assertEqual(gate(2, LINE.format(elo="+3", lo="-14", hi="+21")), "failed")
+        self.assertEqual(gate(1, LINE.format(elo="-45", lo="-84", hi="-8")), "failed")
+        self.assertEqual(gate(-9, "Killed"), "failed")
+        self.assertEqual(gate(0, "all games played: 0 games 0:0"), "failed")
+        self.assertEqual(gate(0, "no output"), "failed")
+
+
+class Args:
+    def __init__(self, eval_command="arena {new} {old} {name}", eval_every=3, anchor_every=3):
+        self.eval_command, self.eval_every, self.anchor_every = eval_command, eval_every, anchor_every
+
+
+class PendingEvaluationTest(unittest.TestCase):
+    def test_a_generation_due_for_evaluation_without_its_results_is_pending(self):
+        args = Args()
+        self.assertTrue(pending_evaluation({"generation": 3, "model": "g3.onnx"}, args))
+        self.assertTrue(pending_evaluation({"generation": 3, "model": "g3.onnx", "eval": {}}, args))
+        self.assertTrue(pending_evaluation({"generation": 6, "model": "g6.onnx", "anchor": {}}, args))
+        self.assertFalse(pending_evaluation({"generation": 3, "model": "g3.onnx", "eval": {}, "anchor": {}}, args))
+
+    def test_nothing_is_pending_before_the_net_or_off_the_schedule(self):
+        args = Args()
+        self.assertFalse(pending_evaluation({"generation": 3}, args))
+        self.assertFalse(pending_evaluation({"generation": 4, "model": "g4.onnx"}, args))
+        self.assertFalse(pending_evaluation({"generation": 3, "model": "g3.onnx"}, Args(eval_command=None)))
+        # Without anchors only the evaluation is due
+        self.assertFalse(pending_evaluation({"generation": 3, "model": "g3.onnx", "eval": {}}, Args(anchor_every=0)))
+        self.assertTrue(pending_evaluation({"generation": 4, "model": "g4.onnx"}, Args(eval_every=2, anchor_every=0)))
+
+    def test_evaluations_and_anchors_keep_their_own_schedules(self):
+        args = Args(eval_every=2, anchor_every=3)
+        # Generation 3 only owes its anchor duel, generation 4 only its evaluation
+        self.assertTrue(pending_evaluation({"generation": 3, "model": "g3.onnx"}, args))
+        self.assertTrue(pending_evaluation({"generation": 3, "model": "g3.onnx", "eval": {}}, args))
+        self.assertFalse(pending_evaluation({"generation": 3, "model": "g3.onnx", "anchor": {}}, args))
+        self.assertFalse(pending_evaluation({"generation": 4, "model": "g4.onnx", "eval": {}}, args))
+        self.assertTrue(pending_evaluation({"generation": 4, "model": "g4.onnx", "anchor": {}}, args))
 
 
 if __name__ == "__main__":

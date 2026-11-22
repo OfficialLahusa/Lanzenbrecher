@@ -603,6 +603,39 @@ namespace Tests
             Assert.Matches(@"[+-]?\d+ Elo \[[+-]?\d+, [+-]?\d+\]", text.TrimEnd().Split('\n')[^1]);
         }
 
+        [Fact]
+        public void TheExitCodeSaysWhetherTheDuelMeasuredAnything()
+        {
+            Assert.Equal(10, Arena.Program.ExitCode(1, 300));
+            Assert.Equal(11, Arena.Program.ExitCode(-1, 300));
+            Assert.Equal(0, Arena.Program.ExitCode(0, 300));
+            Assert.Equal(0, Arena.Program.ExitCode(0, 1));
+            // Not one pair (or table group) counted: every game failed, or none was played
+            Assert.Equal(2, Arena.Program.ExitCode(0, 0));
+        }
+
+        [Fact]
+        public void ADuelWhoseAgentFailsInEveryGameCountsNoPair()
+        {
+            // An option the agent refuses only when it is created (the final move under information sets) fails every game,
+            // which a self-play loop's gate must not read as a duel that ran
+            var settings = new DuelSettings
+            {
+                Challenger = AgentSpec.Parse($"P={PolicyModelPath}=b8=fq0.1=is"),
+                Baseline = AgentSpec.Parse($"V={PlainModelPath}=b8"),
+                Iterations = 16,
+                MaxGames = 4,
+                SeedBase = 123,
+                Provider = InferenceProvider.CPU,
+            };
+            var log = new StringWriter();
+            PairStatistics result = new MirrorDuel(settings, log).Run();
+
+            Assert.Equal(0, result.Pairs);
+            Assert.Contains("game 1 failed", log.ToString());
+            Assert.Equal(2, Arena.Program.ExitCode(result.Verdict, result.Pairs));
+        }
+
         // Lanzenbrecher's own Open Seat Agent, built next to the tests, as an external command
         private static string OpenSeatAgentCommand => $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --net \"{PlainModelPath}\" --iterations 16 --leaves-per-batch 16 --provider cpu";
 

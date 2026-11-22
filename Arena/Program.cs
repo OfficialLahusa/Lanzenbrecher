@@ -34,12 +34,26 @@ namespace Arena
                 cancellation.Cancel();
             };
 
-            int verdict = commandLine.Table
-                ? new TableDuel(commandLine.Settings, Console.Out).Run(cancellation.Token).Verdict
-                : new MirrorDuel(commandLine.Settings, Console.Out).Run(cancellation.Token).Verdict;
-            // 10 if H1 is accepted, 11 if H0 is accepted, 0 if the test stayed open
-            return verdict switch { 1 => 10, -1 => 11, _ => 0 };
+            int verdict, counted;
+            if (commandLine.Table)
+            {
+                GroupStatistics groups = new TableDuel(commandLine.Settings, Console.Out).Run(cancellation.Token);
+                (verdict, counted) = (groups.Verdict, groups.Groups);
+            }
+            else
+            {
+                PairStatistics pairs = new MirrorDuel(commandLine.Settings, Console.Out).Run(cancellation.Token);
+                (verdict, counted) = (pairs.Verdict, pairs.Pairs);
+            }
+            if (counted == 0) Console.Error.WriteLine("Not one pair or group of games counted: nothing was measured.");
+            return ExitCode(verdict, counted);
         }
+
+        /// <summary>
+        /// 10 if H1 is accepted, 11 if H0 is accepted, 0 if the test stayed open, 2 if not one pair (table: group) of games
+        /// counted, so the duel measured nothing (every game failed, or none was played)
+        /// </summary>
+        internal static int ExitCode(int verdict, int counted) => counted == 0 ? 2 : verdict switch { 1 => 10, -1 => 11, _ => 0 };
     }
 
     /// <summary>
@@ -53,7 +67,8 @@ namespace Arena
 
             mirror: duel of two MCTS agents with two seats each: every map is played twice with the sides swapped. Stops when
             the SPRT on the map pairs decides, after --max-games or after --max-minutes. Exit code 10 if H1 is accepted (the
-            challenger is stronger by about ELO1), 11 if H0 is accepted, 0 if the test is still open.
+            challenger is stronger by about ELO1), 11 if H0 is accepted, 0 if the test is still open, 2 if not one pair of games
+            counted (every game failed, or none was played).
 
             table: the challenger against three copies of the baseline with trades between players, every map four times with
             the challenger in each seat once; the SPRT tests its win rate 25% + ELO0 against 25% + ELO1 percentage points
