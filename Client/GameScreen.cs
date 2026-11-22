@@ -176,6 +176,9 @@ namespace Client
             _window.MouseWheelScrolled += Window_MouseWheelScrolled;
             _window.Resized += Window_Resized;
             _window.KeyPressed += Window_KeyPressed;
+            // Keys held down (see Window_KeyPressed), forgotten when the window loses the focus and misses their release
+            _window.KeyReleased += (_, e) => _heldKeys.Remove(e.Code);
+            _window.LostFocus += (_, _) => _heldKeys.Clear();
             _window.MouseButtonPressed += Window_MouseButtonPressed;
             _window.MouseButtonReleased += Window_MouseButtonReleased;
         }

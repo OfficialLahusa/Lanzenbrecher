@@ -264,8 +264,14 @@ namespace Client
             }
         }
 
+        // Keys pressed and not released yet: the system repeats a held key as more presses
+        private readonly HashSet<Keyboard.Key> _heldKeys = [];
+
         private void Window_KeyPressed(object? sender, KeyEventArgs e)
         {
+            // A repeat of a held key, which plays no move: holding Space a moment too long rolled and then ended the turn,
+            // holding 4 bought a card per repeat. Stepping through a spectated game or undoing may repeat.
+            bool repeat = !_heldKeys.Add(e.Code);
             if (ImGui.GetIO().WantCaptureKeyboard) return;
 
             if (_menuOpen)
@@ -296,6 +302,7 @@ namespace Client
             switch (_mode)
             {
                 case InteractionMode.Play:
+                    if (repeat) break;
                     switch (e.Code)
                     {
                         case Keyboard.Key.Space: RollOrEndTurn(); break;

@@ -8,6 +8,8 @@
 	 <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The MCTS agent and the parallel rollouts allocate on all cores; with the workstation GC the search runs ~30% slower -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- Without the default heap count adaptation (DATAS), as in the Arena: the bots' search trees live on many heaps -->
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
   </PropertyGroup>
 
   <ItemGroup>

@@ -244,7 +244,6 @@
 	- (mittel) Cross-Engine-Tallies verlieren Partien still: JSettlers-Partien ohne Handshake zählen als reine Robot-Partien, Partien ohne Sieger stehen in keinem Nenner (Catanatron zählt sie als Niederlagen), die Arena verwirft fehlgeschlagene Paare ohne Zählung => Ergebniszeile pro Partie, ein Tally-Modul, Fehlerzahl in der Duell-Zusammenfassung
 	- (mittel) Würfel und Kartenziehungen des Servers kommen aus seeded System.Random hinter einem 32-Bit-Seed, aus beobachteten Würfen in Minuten zu berechnen => Match zieht aus einem kryptographischen Generator, Suche und Self-Play behalten die Seeds
 	- (mittel) Server durch schlechten Input blockier- oder halb änderbar: 8 MB YAML vor der Rollenprüfung, Schließen ohne Timeout (64 stumme Sockets füllen ihn), LoadGame setzt den Record vor dem Replay zurück, das werfen kann => Nachrichtentyp zuerst lesen, Timeout, Laden auf einer Kopie prüfen
-	- (mittel) Client: gehaltene Tasten wiederholen Züge (Leertaste würfelt und beendet dann den Zug, 4 kauft je Wiederholung eine Karte) => Key Repeat aus
 	- (mittel) Client Hot Seat: während ein Bot zieht, sieht der nächste Mensch die Hand des vorigen => bei mehreren lokalen Menschen dann keine Hand zeigen
 	- (mittel) Client: wer einen Server als Spieler verlässt, spielt lokal auf der Sicht seines Sitzes weiter (Bots mit `Unknown`-Jokern) und kann sie als vollen Spielstand speichern => neues lokales Spiel, Speichern sperren
 	- (mittel) Nets mit View-Layout: der Beobachter wird nur im `--hidden`-Zweig gesetzt (ohne `--hidden` 3/4 der Positionen vom falschen Sitz, kein Fehler), auf Views ist die Kaufbarkeit von Entwicklungskarten immer 0 und die Handgröße zählt nur bekannte Karten => Beobachter pro Aufruf, Kombination ablehnen, abgeleitete Features aus öffentlichen Zahlen, vor ISMCTS-Self-Play mit Views
@@ -270,7 +269,6 @@
 	- Faire Suche: Kind-Array pro Hand cachen (pro Visit ein Array und ~1500 Vergleiche im Setup)
 	- Such-Apply ohne Validierung und History, State-Kopie in place (größter verbliebener CPU-Posten, braucht die Aufteilung der Actions)
 	- Optimizer-State über Generationen mitnehmen (AdamW startet jede Generation neu), A/B gegen eine Kontrollschleife
-	- GarbageCollectionAdaptationMode 0 auch in Client und Server
 	- Kleinkram: Reanalyse baut je Replay-Batch 1024 Suchen neu (~260 MB), Client baut die Geometrie pro Eintrag neu, eine Closure pro Blatt in EncodePorts, Adjazenz in jedem YAML-State (1056 von 1980 Zeilen)
 - Refactoring
 	- Ein Tor für Züge von außen (nur gelistete Züge) und ein Redaktionsvertrag mit Test über alle History-Felder => Voraussetzung für einen Server mit Fremden und den Web-Client

@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <!-- Bots searching with MCTS allocate on all cores; the workstation GC slows the search down about 3x -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- Without the default heap count adaptation (DATAS), as in the Arena: the bots' search trees live on many heaps -->
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
   </PropertyGroup>
 
   <ItemGroup>
