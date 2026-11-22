@@ -632,6 +632,48 @@ namespace Tests
         }
 
         [Fact]
+        public void NoMoveTellsTheOthersTheDrawnDevelopmentCard()
+        {
+            // Two games that differ only in the drawn card, then the buyer ends the turn (whose history keeps the turn's new
+            // cards for undo): every move as another seat receives it goes over the wire the same in both games
+            (Followed game, Action next) = FindNext((state, action) => action is BuyDevelopmentCardAction && DistinctTypesOfDeck(state) >= 2);
+            (Followed a, Followed b) = TwoOutcomes(game, next, move => ((BuyDevelopmentCardAction)move).History!.DrawnType);
+            int buyer = next.PlayerIndex;
+            a.Play(new EndTurnAction((sbyte)buyer));
+            b.Play(new EndTurnAction((sbyte)buyer));
+            Assert.Equal(a.Played.Count, b.Played.Count);
+            foreach (int observer in Observers.Where(o => o != buyer))
+            {
+                for (int i = 0; i < a.Played.Count; i++)
+                    Assert.Equal(Wire(a.Played[i], observer), Wire(b.Played[i], observer));
+            }
+
+            // The buyer keeps its own card in the end of its turn
+            Assert.NotEqual(Wire(a.Played[^1], buyer), Wire(b.Played[^1], buyer));
+            EndTurnAction own = (EndTurnAction)a.Played[^1].RedactedFor(buyer);
+            Assert.Equal(1u, own.History!.PrevNewDevelopmentCards.Get(((BuyDevelopmentCardAction)a.Played[^2]).History!.DrawnType));
+
+            // Another seat sees as many new cards, all unknown, and the original keeps them
+            EndTurnAction other = (EndTurnAction)a.Played[^1].RedactedFor((buyer + 1) % 4);
+            Assert.Equal(((EndTurnAction)a.Played[^1]).History!.PrevNewDevelopmentCards.Count(), other.History!.PrevNewDevelopmentCards.Count());
+            Assert.Equal(other.History.PrevNewDevelopmentCards.Count(), other.History.PrevNewDevelopmentCards.Get(DevelopmentCardType.Unknown));
+            Assert.Equal(0u, ((EndTurnAction)a.Played[^1]).History!.PrevNewDevelopmentCards.Get(DevelopmentCardType.Unknown));
+
+            // A turn with a second purchase: the others see both cards, as unknown ones
+            (Followed twice, Action second) = FindNext((state, action) => action is BuyDevelopmentCardAction && state.Players[action.PlayerIndex].NewDevelopmentCards.Count() >= 1);
+            twice.Play(second);
+            twice.Play(new EndTurnAction(second.PlayerIndex));
+            EndTurnAction end = (EndTurnAction)twice.Played[^1];
+            uint bought = end.History!.PrevNewDevelopmentCards.Count();
+            Assert.True(bought >= 2);
+            Assert.Equal(bought, ((EndTurnAction)end.RedactedFor((second.PlayerIndex + 1) % 4)).History!.PrevNewDevelopmentCards.Get(DevelopmentCardType.Unknown));
+        }
+
+        // A move as an observer receives it: redacted for it and serialized as the match sends it
+        private static string Wire(Action action, int observer)
+            => Simulation.Protocol.Serialize(new Simulation.AppliedEvent(Simulation.HistoryEntry.Of(action.RedactedFor(observer)), false));
+
+        [Fact]
         public void RedactedMovesReplayOnTheViews()
         {
             // A client that follows a seat's view rebuilds its log by replaying the redacted moves from the view of the start:

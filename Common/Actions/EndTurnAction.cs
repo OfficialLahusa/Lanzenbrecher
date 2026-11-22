@@ -74,6 +74,20 @@ namespace Common.Actions
             state.CheckForCompletion();
         }
 
+        public override Action RedactedFor(int observer)
+        {
+            // Only the player sees which development cards it bought this turn: for the others the history keeps their
+            // number as unknown cards, as their views hold them
+            EndTurnAction copy = (EndTurnAction)Clone();
+            if (History != null && observer != PlayerIndex)
+            {
+                CardSet<DevelopmentCardType> unknown = new();
+                unknown.Add(DevelopmentCardType.Unknown, History.PrevNewDevelopmentCards.Count());
+                copy.History = History with { PrevNewDevelopmentCards = unknown };
+            }
+            return copy;
+        }
+
         public override void Revert(GameState state)
         {
             // Ensure action was applied before
