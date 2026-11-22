@@ -89,6 +89,14 @@ namespace OpenSeat
                             break;
                         }
                         if (_started) events.Add(new Ended(new Part(_id, _number, _first, _start, end, _actions, difference)));
+                        // A decision without its legal moves (JSettlers' trade answers) doesn't say which development cards
+                        // the player on turn may play: the next part starts at the next decision that lists them
+                        if (message["legal"] is not JsonArray)
+                        {
+                            if (_started) Log.Add($"{_id} move {n}: {difference}; the decision lists no legal moves, part {_number + 1} starts at the next one that does");
+                            (_broken, _started) = (difference, false);
+                            break;
+                        }
                         Log.Add($"{_id} move {n}: {difference}; part {_number + 1} starts from the referee's state");
                         _replica.Rebuild(message["state"]!, message["legal"]!.AsArray());
                         (_start, _first, _actions, _broken, _started) = (new GameState(_replica.State), n, [], null, true);

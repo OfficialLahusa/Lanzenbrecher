@@ -146,6 +146,35 @@ namespace Tests
         }
 
         [Fact]
+        public void ADecisionWithoutLegalMovesStartsTheNextPartAtTheNextOneWithThem()
+        {
+            // As the seven above, but the decision after it lists no legal moves (JSettlers' trade answers): the state can't
+            // be built from it, which before threw
+            List<JsonNode> messages = FirstGame();
+            JsonNode roll = messages.First(m => m["type"]!.GetValue<string>() == "step" && Int(m["n"]) >= 40
+                && m["action"]![0]!.GetValue<string>() == "roll" && m["result"]!["dice"]!.AsArray().Sum(d => Int(d)) != 7);
+            int n = Int(roll["n"]);
+            roll["result"]!["dice"] = new JsonArray(3, 4);
+            messages.First(m => At(m, "decide", n + 1))["legal"] = null;
+            Relay relay = new();
+            List<Relay.Part> parts = relay.Run(messages).ToList();
+
+            Assert.Equal(2, parts.Count);
+            Assert.StartsWith("state", parts[0].Cut);
+            Assert.Equal((0, n + 1), (parts[0].FirstMove, parts[0].Actions.Count));
+            // The second part starts at the decision after, from the referee's state there
+            Assert.Equal(n + 2, parts[1].FirstMove);
+            JsonNode decide = messages.First(m => At(m, "decide", n + 2));
+            SamePlayers(decide["state"]!, parts[1].Start);
+            // The last part still ends as the referee's game
+            Assert.Null(parts[1].Cut);
+            Assert.Equal(messages.Last()["vp"]!.AsArray().Select(Int), parts[1].End.Players.Select(p => (int)p.VictoryPoints.Total));
+            Assert.Equal(2, relay.Log.Count);
+            Assert.Contains($"move {n + 1}", relay.Log[0]);
+            Assert.Contains("no legal moves", relay.Log[0]);
+        }
+
+        [Fact]
         public void AMoveLanzenbrecherDoesntAllowEndsThePartBeforeIt()
         {
             List<JsonNode> messages = FirstGame();
