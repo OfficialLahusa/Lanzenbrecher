@@ -258,7 +258,7 @@
 	- (niedrig) Kleinkram: Sofortsieg-Abkürzung übersieht +3 durch Längste Straße, Replica ignoriert das offene Angebot, zwei Migrationsskripte laufen nicht mehr
 	- Design-Risiken: TD 0,75 gibt dem Ergebnis 12 Positionen vor dem Ende nur noch 3 %, die Gumbel-Skala zählt wiederverwendete Visits mit (im Mittel 919 statt 800) und wird dadurch schärfer, val_loss von Schleife 9 und 9b nicht vergleichbar
 - Optimierung (nach Nutzen pro Aufwand)
-	- Laufende Visits nicht als Ergebnis 0 in den Mittelwert der Open-Hand-Suche (nach der Normierung bis ~8× im Setup, ISMCTS nimmt nur aufgelöste) => Hypothese für die 58 Elo der fairen Suche auf dem wahren Zustand und den Vorteil kleiner Batches. Umgesetzt als Option (MCTSTree.ResolvedMean, Arena rm, aus), Duelle bei 800 und 5k mit 16er- und 64er-Batches offen
+	- Resolved Mean (MCTSTree.ResolvedMean, Arena rm, aus: laufende Visits nicht als Ergebnis 0 im Mittelwert der Open-Hand-Suche): bei den Batches der Budgetregel ohne Wirkung (800 mit b16 +5 [−8, +18], 5k mit b32 +1 [−16, +18]), bei b64 +37 [+24, +50] und damit so stark wie b16 (−5 [−18, +8]) => erklärt den Nachteil großer Batches, nicht die 58 Elo der fairen Suche. Nur nützlich, wo große Batches nötig sind (Zeitbudget, viele Suchen auf einer GPU)
 	- Roll-Vorschau aus den Outcome-Varianten streichen (liest niemand, 3 % der Open-Hand- und 12 % der fairen Suche)
 	- Validierungsanteil pro Generation von 10 % auf ~2 % (val_loss wählt bei einer Epoche nichts) => ~8 % mehr Trainingspositionen
 	- Framerate des Clients begrenzen (zeichnet ungebremst mit 8x MSAA, auch unfokussiert)
