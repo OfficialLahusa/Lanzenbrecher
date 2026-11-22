@@ -232,7 +232,7 @@ namespace Arena
         }
 
         // The games that failed (an error of an agent or the game) count in no pair: the summary names them
-        private string FailedGames() => _failedGames > 0 ? $" | {_failedGames} games failed" : "";
+        private string FailedGames() => _failedGames > 0 ? $" | {_failedGames} game{(_failedGames == 1 ? "" : "s")} failed" : "";
         private int _failedGames;
 
         private void Write(string line)

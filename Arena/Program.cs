@@ -78,7 +78,9 @@ namespace Arena
             or NAME=MODEL.onnx[=OPTION...] with the options MaxN, Paranoid or Random (opponent model, default MaxN),
             cX (exploration constant, default 1.414), bN (leaves per batch; default with --iterations the largest power of
             two that leaves 100 tree updates per decision, 16 to 256, e.g. 16 at 800 and 32 at 5000; 256 with --seconds), fX (first play reduction, default 0.1), pX (placement weight, default 0), u (uniform priors instead of the policy head's), ptX (the priors at temperature X, softmax of the logits / X, default 1), itX (X times the
-            duel's iterations or seconds per decision, default 1), dN (hidden information:
+            duel's iterations or seconds per decision, default 1), fqX (plays the top of the improved policy at scale X instead
+            of the most visited move), rm (a move's mean under PUCT from its resolved visits only; fqX and rm open-hand only),
+            dN (hidden information:
             only its seat's view, searched as N determinizations), is (hidden information searched as one tree over the seat's
             information sets) and isfull (that search on the true position, an ablation); without dN or is the agent sees
             every hand. Ablations of the search: norm/nonorm (values scaled to the range seen in the tree or not; MCTS
