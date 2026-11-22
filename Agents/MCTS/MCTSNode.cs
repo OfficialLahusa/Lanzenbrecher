@@ -170,9 +170,12 @@ namespace Agents.MCTS
 
         /// <summary>
         /// PUCT of a child on one player's result (normalized like GetUCT): the mean plus exploration times the prior, scaled
-        /// by the square root of the parent's visits over the child's. An unvisited child counts with firstPlayValue.
+        /// by the square root of the parent's visits over the child's. An unvisited child counts with firstPlayValue. With
+        /// resolvedMean the mean takes the resolved visits only (a child whose visits are all pending counts with
+        /// firstPlayValue), and the pending ones count in the exploration term only, as in ISMCTSTree.
         /// </summary>
-        internal double GetPUCT(double explorationParameter, double sqrtParentVisits, MinMaxStats.Range? valueRange, int player, bool invert, double firstPlayValue)
+        internal double GetPUCT(double explorationParameter, double sqrtParentVisits, MinMaxStats.Range? valueRange, int player, bool invert, double firstPlayValue,
+            bool resolvedMean = false)
         {
             uint visitCountSnapshot = VisitCount;
             double meanValue;
@@ -180,14 +183,30 @@ namespace Agents.MCTS
             {
                 meanValue = firstPlayValue;
             }
+            else if (resolvedMean)
+            {
+                // The results that came back, normalized, turned around for a player who wants them low
+                uint resolved = Math.Min(ResolvedVisitCount, visitCountSnapshot);
+                if (resolved == 0)
+                {
+                    meanValue = firstPlayValue;
+                }
+                else
+                {
+                    meanValue = PlayerScore(player) / resolved;
+                    if (valueRange != null)
+                        meanValue = valueRange.Value.Normalize(meanValue);
+                    if (invert) meanValue = 1 - meanValue;
+                }
+            }
             else if (invert)
             {
                 // As in GetUCT: pending visits count as 0 after inverting
                 uint resolved = Math.Min(ResolvedVisitCount, visitCountSnapshot);
-                double resolvedMean = resolved == 0 ? 0 : PlayerScore(player) / resolved;
+                double resolvedAverage = resolved == 0 ? 0 : PlayerScore(player) / resolved;
                 if (valueRange != null)
-                    resolvedMean = valueRange.Value.Normalize(resolvedMean);
-                meanValue = resolved == 0 ? 0 : (1 - resolvedMean) * resolved / visitCountSnapshot;
+                    resolvedAverage = valueRange.Value.Normalize(resolvedAverage);
+                meanValue = resolved == 0 ? 0 : (1 - resolvedAverage) * resolved / visitCountSnapshot;
             }
             else
             {

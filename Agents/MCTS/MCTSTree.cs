@@ -168,6 +168,13 @@ namespace Agents.MCTS
         /// tree's range (see ImprovedPolicyChoice; the policy targets' gumbel_targets with c_scale this). 0, the default,
         /// plays the most visited move.
         /// </summary>
+        /// <summary>
+        /// Under PUCT, whether a move's mean takes its resolved visits only (see MCTSNode.GetPUCT): the leaves of a batch in
+        /// flight then count in the exploration term only, not as results of 0, which the normalization to the tree's value
+        /// range turns into a large penalty where the values sit in a narrow band. Off by default.
+        /// </summary>
+        public bool ResolvedMean { get; set; }
+
         public double FinalMoveScale
         {
             get => _finalMoveScale;
@@ -777,7 +784,7 @@ namespace Agents.MCTS
             foreach (MCTSNode child in children)
             {
                 // Tie-break jitter as above: unvisited children share firstPlayValue, so it decides which of them goes first
-                double value = child.GetPUCT(_explorationParameter, sqrtVisits, range, valuePlayer, invert, firstPlayValue) + _random.NextDouble() * 1e-5;
+                double value = child.GetPUCT(_explorationParameter, sqrtVisits, range, valuePlayer, invert, firstPlayValue, ResolvedMean) + _random.NextDouble() * 1e-5;
                 if (value > chosenValue)
                 {
                     chosen = child;

@@ -262,7 +262,7 @@
 	- (niedrig) Kleinkram: Sofortsieg-Abkürzung übersieht +3 durch Längste Straße, nach Undo bekommt ein externer Agent alle Siegpunkte, Replica ignoriert das offene Angebot, `OpenSeat relay` stürzt bei `legal: null`, eine zerrissene Zeile macht runs.jsonl unlesbar, nicht-endliche Net-Ausgaben ungeprüft im Baum, zwei Migrationsskripte laufen nicht mehr
 	- Design-Risiken: TD 0,75 gibt dem Ergebnis 12 Positionen vor dem Ende nur noch 3 %, die Gumbel-Skala zählt wiederverwendete Visits mit (im Mittel 919 statt 800) und wird dadurch schärfer, val_loss von Schleife 9 und 9b nicht vergleichbar
 - Optimierung (nach Nutzen pro Aufwand)
-	- Laufende Visits nicht als Ergebnis 0 in den Mittelwert der Open-Hand-Suche (nach der Normierung bis ~8× im Setup, ISMCTS nimmt nur aufgelöste) => Hypothese für die 58 Elo der fairen Suche auf dem wahren Zustand und den Vorteil kleiner Batches, wenige Zeilen, Duelle bei 800 und 5k mit 16er- und 64er-Batches
+	- Laufende Visits nicht als Ergebnis 0 in den Mittelwert der Open-Hand-Suche (nach der Normierung bis ~8× im Setup, ISMCTS nimmt nur aufgelöste) => Hypothese für die 58 Elo der fairen Suche auf dem wahren Zustand und den Vorteil kleiner Batches. Umgesetzt als Option (MCTSTree.ResolvedMean, Arena rm, aus), Duelle bei 800 und 5k mit 16er- und 64er-Batches offen
 	- Roll-Vorschau aus den Outcome-Varianten streichen (liest niemand, 3 % der Open-Hand- und 12 % der fairen Suche)
 	- Validierungsanteil pro Generation von 10 % auf ~2 % (val_loss wählt bei einer Epoche nichts) => ~8 % mehr Trainingspositionen
 	- Framerate des Clients begrenzen (zeichnet ungebremst mit 8x MSAA, auch unfokussiert)

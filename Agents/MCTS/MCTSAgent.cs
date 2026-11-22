@@ -182,6 +182,11 @@ namespace Agents.MCTS
         }
         private double _finalMoveScale;
 
+        /// <summary>
+        /// Whether a move's mean under PUCT takes its resolved visits only (see MCTSTree.ResolvedMean); off by default
+        /// </summary>
+        public bool ResolvedMean { get; set; }
+
         // The tree of the last decision, for tests
         internal MCTSTree? CurrentTree => _tree;
 
@@ -351,6 +356,7 @@ namespace Agents.MCTS
             _tree.FirstPlayReduction = FirstPlayReduction;
             _tree.EvaluateNewLeaves = EvaluateNewLeaves;
             _tree.FinalMoveScale = FinalMoveScale;
+            _tree.ResolvedMean = ResolvedMean;
 
             // The budget of this decision (more for the initial placements, see SetupBudgetFactor)
             (double seconds, long iterations) = BudgetFor(state);
