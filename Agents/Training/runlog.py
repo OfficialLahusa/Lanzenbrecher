@@ -400,11 +400,19 @@ def load(root=None):
     runs = {}
     if not os.path.exists(path):
         return []
-    with open(path, encoding="utf-8") as file:
+    skipped = 0
+    with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
             if not line.strip():
                 continue
-            event = json.loads(line)
+            # A write cut off by a crash or a full disk leaves half a line: it is skipped, not the whole registry
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                event = None
+            if not isinstance(event, dict) or not isinstance(event.get("id"), str) or "event" not in event:
+                skipped += 1
+                continue
             run = runs.setdefault(event["id"], {"id": event["id"], "results": []})
             kind = event.pop("event")
             if kind == "start":
@@ -413,6 +421,9 @@ def load(root=None):
                 run["results"].append(event)
             elif kind == "end":
                 run["end"] = event
+    if skipped:
+        print(f"runlog: skipped {skipped} unreadable line(s) in {path}", file=sys.stderr)
+
     def started(run):
         try:
             return datetime.datetime.fromisoformat(run["time"].replace("Z", "+00:00")).timestamp()

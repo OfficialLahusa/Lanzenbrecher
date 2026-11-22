@@ -314,6 +314,24 @@ class RunlogTest(unittest.TestCase):
         self.assertEqual(runs["collect"]["end"]["last_line"], "done: 4200 positions")
         self.assertEqual(runs["convert"]["end"]["exit"], 5)
 
+    def test_a_torn_line_does_not_make_the_registry_unreadable(self):
+        # A write cut off by a crash or a full disk leaves half a line: the other runs still load, with a warning
+        first = runlog.start("duel", name="first", argv=["arena"])
+        first.end(0)
+        path = os.path.join(self.root, runlog.REGISTRY_FILE)
+        with open(path, "a", encoding="utf-8") as file:
+            file.write('{"event": "start", "id": "torn", "kind": "du')
+            # Then a line that isn't an event and an event without its run's id
+            file.write("\n[1, 2]\n{\"event\": \"end\", \"exit\": 0}\n")
+        second = runlog.start("train", name="second", argv=["train"])
+        second.end(0)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            runs = runlog.load()
+        self.assertEqual([r["name"] for r in runs], ["first", "second"])
+        self.assertTrue(all("end" in r for r in runs))
+        self.assertIn("skipped 3 unreadable line(s)", stderr.getvalue())
+
     def test_events_merge_per_run_and_sync_adds_no_duplicates(self):
         run = runlog.start("duel", name="d", argv=["arena"])
         run.result(games=10)
