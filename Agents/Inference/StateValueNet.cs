@@ -101,6 +101,9 @@ namespace Agents.Inference
             if (!File.Exists(resolvedPath))
                 throw new FileNotFoundException($"Value net not found at \"{resolvedPath}\". Place it in Agents/Artifacts (see StateValueNetModel in Agents.csproj) and rebuild.", resolvedPath);
 
+            // A provider asked for by name (or by the environment) that can't load is an error, or a run would go on on the
+            // CPU without a word; the automatic choice falls back to the CPU
+            bool named = provider != InferenceProvider.Auto;
             provider = ResolveProvider(provider);
             if (provider == InferenceProvider.DirectML)
             {
@@ -112,8 +115,8 @@ namespace Agents.Inference
                 }
                 catch (Exception e) when (e is OnnxRuntimeException or EntryPointNotFoundException or DllNotFoundException)
                 {
-                    // No DirectX 12 GPU, or the CPU-only runtime (e.g. on Linux): fall back to the CPU
-                    if (InferenceSetting == "dml") throw;
+                    // No DirectX 12 GPU, or the CPU-only runtime (e.g. on Linux)
+                    if (named || InferenceSetting == "dml") throw;
                     provider = InferenceProvider.CPU;
                 }
             }
@@ -126,8 +129,8 @@ namespace Agents.Inference
                 }
                 catch (Exception e) when (e is OnnxRuntimeException or EntryPointNotFoundException or DllNotFoundException)
                 {
-                    // No NVIDIA GPU, or the CUDA or cuDNN libraries are missing: fall back to the CPU
-                    if (InferenceSetting == "cuda") throw;
+                    // No NVIDIA GPU, or the CUDA or cuDNN libraries are missing
+                    if (named || InferenceSetting == "cuda") throw;
                     provider = InferenceProvider.CPU;
                 }
             }

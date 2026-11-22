@@ -1,6 +1,7 @@
 using Agents;
 using Agents.Inference;
 using Common;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Tests
@@ -36,9 +37,33 @@ namespace Tests
         private static StateValueNet DirectMLOrSkip(string modelPath)
         {
             Skip.IfNot(OperatingSystem.IsWindows(), "DirectML runs on Windows only.");
-            StateValueNet net = new(modelPath, provider: InferenceProvider.DirectML);
-            Skip.If(net.Provider != InferenceProvider.DirectML, "No DirectML device available.");
-            return net;
+            return NamedOrSkip(modelPath, InferenceProvider.DirectML);
+        }
+
+        // A net on a provider asked for by name, which is an error where the provider can't load: then the test is skipped
+        private static StateValueNet NamedOrSkip(string modelPath, InferenceProvider provider)
+        {
+            try
+            {
+                return new StateValueNet(modelPath, provider: provider);
+            }
+            catch (Exception e) when (e is OnnxRuntimeException or EntryPointNotFoundException or DllNotFoundException)
+            {
+                Skip.If(true, $"No {provider} device available: {e.Message}");
+                throw;
+            }
+        }
+
+        [Fact]
+        public void AProviderAskedForByNameThatCannotLoadIsAnError()
+        {
+            // --provider cuda where CUDA can't load used to run on the CPU without a word, so a time budget searched a
+            // fraction of its iterations and the log didn't say why. The provider this machine's runtime lacks:
+            InferenceProvider missing = OperatingSystem.IsWindows() ? InferenceProvider.CUDA : InferenceProvider.DirectML;
+            Assert.ThrowsAny<Exception>(() => new StateValueNet(TinyModelPath, provider: missing));
+            // The CPU and the automatic choice still load
+            Assert.Equal(InferenceProvider.CPU, new StateValueNet(TinyModelPath, provider: InferenceProvider.CPU).Provider);
+            Assert.NotNull(new StateValueNet(TinyModelPath));
         }
 
         [Fact]
@@ -101,8 +126,7 @@ namespace Tests
             // runs the session however many threads call it (here 64 fresh ones, 8 at a time, as a thread pool's come and go)
             TestUtil.SkipWithoutModel();
             Skip.IfNot(OperatingSystem.IsLinux(), "CUDA runs on Linux here.");
-            StateValueNet gpu = new(TestUtil.ModelPath, provider: InferenceProvider.CUDA);
-            Skip.If(gpu.Provider != InferenceProvider.CUDA, "No CUDA device available.");
+            StateValueNet gpu = NamedOrSkip(TestUtil.ModelPath, InferenceProvider.CUDA);
             StateValueNet cpu = new(TestUtil.ModelPath, provider: InferenceProvider.CPU);
             Assert.Equal(0, cpu.SessionThreads);
 
