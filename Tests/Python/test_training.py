@@ -328,6 +328,9 @@ class TrainingTest(unittest.TestCase):
             mixed = StateDataset(os.path.join(directory, "states.npy"), os.path.join(directory, "win_rates.npy"), directory, target_lambda=0.5)
             root_q = np.load(os.path.join(directory, "root_q.npy"))
             np.testing.assert_allclose(mixed.__getitems__([1])["y"].numpy(), 0.5 * root_q[[1]] + 0.5 * np.eye(4)[[3]], rtol=1e-6)
+            # A TD λ without a target λ would train on the stored labels without a word: refused
+            with self.assertRaises(ValueError):
+                StateDataset(os.path.join(directory, "states.npy"), os.path.join(directory, "win_rates.npy"), directory, td_lambda=0.8)
             os.remove(os.path.join(directory, "groups.npy"))
             with self.assertRaises(ValueError):
                 StateDataset(os.path.join(directory, "states.npy"), os.path.join(directory, "win_rates.npy"), directory, target_lambda=0.5, td_lambda=0.8)

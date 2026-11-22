@@ -98,6 +98,9 @@ class StateDataset(Dataset):
         # nicht mehr nötig)
         self.policy_max_moves = policy_max_moves
         self.target_paths = {}
+        # TD-Targets ersetzen den λ-Mix: ohne Target-λ würde ein TD-λ stillschweigend ignoriert
+        if td_lambda is not None and target_lambda is None:
+            raise ValueError("td_lambda needs target_lambda: the TD targets replace the mix of result and root value")
         if target_lambda is not None and aux_dir is not None:
             paths = {name: os.path.join(aux_dir, f"{name}.npy") for name in ("root_q", "winners")}
             if all(os.path.exists(path) for path in paths.values()):
