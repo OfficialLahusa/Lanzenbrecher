@@ -215,14 +215,25 @@ namespace Client
         }
 
         /// <summary>
-        /// Leaves the server; the game goes on locally from where it was, with its moves
+        /// Leaves the server: the game goes on locally from where it was, with its moves, for a session that saw the whole
+        /// game. A player's session saw only its seat's view, so a new game starts here with the same seats and rules.
         /// </summary>
         private void Disconnect()
         {
             if (_sim is not RemoteSimulation) return;
+            SeatKind[] seats = (SeatKind[])Seats.Clone();
+            if (_sim.Session is SessionInfo session && Match.SeesView(session))
+            {
+                // The view holds unknown cards in the other hands and an unknown deck: going on with it would let the agents
+                // play with unknown cards as wildcards, and a save would pass it off as the whole game
+                GameState fresh = new GameState(MapGenerator.GenerateRandomClassic(_centerDesert), PLAYER_COUNT) { Settings = new GameSettings(State.Settings) };
+                ReplaceSimulation(StartLocal(fresh, seats));
+                _disconnectReason = null;
+                _eventLog.WriteLine(new ColoredStrEntry("Left the server; as a player you saw only your seat's view, so a new game starts here", Color.Yellow));
+                return;
+            }
             GameState state = new GameState(State);
             List<HistoryEntry> history = History.ToList(), redo = Redo.ToList();
-            SeatKind[] seats = (SeatKind[])Seats.Clone();
             ReplaceSimulation(StartLocal(state, seats, history, redo));
             _disconnectReason = null;
             _eventLog.WriteLine(new ColoredStrEntry("Left the server; the game continues here", Color.Yellow));
