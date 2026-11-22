@@ -37,6 +37,17 @@ namespace Tests
         }
 
         [Fact]
+        public void ACancelledRunDoesNotExitAsFinished()
+        {
+            // A run stopped with Ctrl+C has fewer games than asked for: the self-play loop must not train on it as finished
+            static SelfPlayResult Result(int errors, bool cancelled) => new(100, 100, 4000, errors, TimeSpan.FromMinutes(1), cancelled);
+            Assert.Equal(0, SelfPlayCollector.Program.ExitCode(Result(0, false)));
+            Assert.Equal(2, SelfPlayCollector.Program.ExitCode(Result(3, false)));
+            Assert.Equal(130, SelfPlayCollector.Program.ExitCode(Result(0, true)));
+            Assert.Equal(130, SelfPlayCollector.Program.ExitCode(Result(3, true)));
+        }
+
+        [Fact]
         public void AFailingWriterEndsTheRunWithItsError()
         {
             // When writing a game fails (a full disk), the run must end with that error: before, nobody read the bounded queue

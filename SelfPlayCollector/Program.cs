@@ -97,7 +97,7 @@ namespace SelfPlayCollector
             try
             {
                 SelfPlayResult result = new SelfPlayCollector(commandLine.Settings).Collect(cancellation.Token);
-                return result.Errors > 0 ? 2 : 0;
+                return ExitCode(result);
             }
             catch (InvalidOperationException e)
             {
@@ -105,5 +105,11 @@ namespace SelfPlayCollector
                 return 1;
             }
         }
+
+        /// <summary>
+        /// 0 for a run that played all its games, 2 if any game failed, 130 (as for Ctrl+C) for a cancelled run, which has
+        /// fewer games than asked for and must not pass as finished
+        /// </summary>
+        internal static int ExitCode(SelfPlayResult result) => result.Cancelled ? 130 : result.Errors > 0 ? 2 : 0;
     }
 }
