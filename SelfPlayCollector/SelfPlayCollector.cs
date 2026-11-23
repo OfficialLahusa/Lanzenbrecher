@@ -223,6 +223,9 @@ namespace SelfPlayCollector
                     root_noise = _settings.RootNoise,
                     noise_concentration = _settings.RootNoiseConcentration,
                     target_pruning = _settings.PruneTargets,
+                    // The root search: PUCT (0) or the Gumbel root's most candidates and its value scale
+                    gumbel_root = _settings.GumbelConsidered,
+                    gumbel_scale = _settings.GumbelValueScale,
                     policy = net.Policy != null,
                     max_actions = _settings.MaxActions,
                     opponent_model = "MaxN",

@@ -64,6 +64,20 @@ namespace SelfPlayCollector
         public bool PruneTargets { get; init; } = true;
 
         /// <summary>
+        /// Above 0, every search spreads its budget at the root by the Gumbel root over at most this many candidates
+        /// (MCTSSearch.GumbelConsidered, PUCT below it) instead of PUCT with Dirichlet noise: full searches and the sampled
+        /// decisions at the start of a game draw the candidates with Gumbel noise, which replaces the Dirichlet noise, the
+        /// target pruning and the temperature (the first TemperatureMoves searched decisions play the noisy best move, the
+        /// others the best the search found); the recorded visits are the search's own. 0, the default, is PUCT.
+        /// </summary>
+        public int GumbelConsidered { get; init; }
+
+        /// <summary>
+        /// Scale of the values in the Gumbel root's scores (MCTSSearch.GumbelValueScale)
+        /// </summary>
+        public double GumbelValueScale { get; init; } = 0.05;
+
+        /// <summary>
         /// Play under hidden information: each seat searches a world drawn from what it can know (BeliefTracker), the move it
         /// picks is played in the real game, and its position is recorded as its view (ViewVectorizer), whatever the net's layout
         /// </summary>
@@ -114,6 +128,8 @@ namespace SelfPlayCollector
             if (Exploration < 0) throw new ArgumentException("--exploration must not be negative.");
             if (RootNoise is < 0 or > 1) throw new ArgumentException("--root-noise must be between 0 and 1.");
             if (RootNoiseConcentration <= 0) throw new ArgumentException("--noise-concentration must be positive.");
+            if (GumbelConsidered < 0) throw new ArgumentException("--gumbel-root must not be negative.");
+            if (!(GumbelValueScale > 0)) throw new ArgumentException("--gumbel-scale must be above 0.");
             if (MaxActions < 1) throw new ArgumentException("--max-actions must be at least 1.");
             if (Nets < 1) throw new ArgumentException("--nets must be at least 1.");
             if (BatchRows < LeavesPerBatch) throw new ArgumentException("--batch must be at least --leaves.");
@@ -150,6 +166,10 @@ namespace SelfPlayCollector
                                        head (default 0.25, 0 for none)
               --noise-concentration A  Total concentration of the root noise, alpha per move = A / moves (default 10)
               --no-target-pruning      Record all root visits, also those only the root noise caused
+              --gumbel-root K          Search the root by the Gumbel root over at most K candidates (16 as in Gumbel
+                                       MuZero), PUCT below it: Gumbel noise instead of the Dirichlet noise, the target
+                                       pruning and the temperature, the search's own visits recorded (default 0, PUCT)
+              --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.05)
               --hidden                 Hidden information: each seat searches a world drawn from its view and every
                                        position is recorded as that view (the belief-aware layout, ViewVectorizer)
               --max-actions N          Stop games after N actions, written without a result (default 3000)
@@ -190,6 +210,8 @@ namespace SelfPlayCollector
                     case "--root-noise": settings = settings with { RootNoise = DoubleValue() }; break;
                     case "--noise-concentration": settings = settings with { RootNoiseConcentration = DoubleValue() }; break;
                     case "--no-target-pruning": settings = settings with { PruneTargets = false }; break;
+                    case "--gumbel-root": settings = settings with { GumbelConsidered = IntValue() }; break;
+                    case "--gumbel-scale": settings = settings with { GumbelValueScale = DoubleValue() }; break;
                     case "--hidden": settings = settings with { HiddenInformation = true }; break;
                     case "--max-actions": settings = settings with { MaxActions = IntValue() }; break;
                     case "--model": settings = settings with { ModelPath = Value() }; break;

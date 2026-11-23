@@ -467,6 +467,136 @@ namespace Tests
             }
         }
 
+        [Fact]
+        public void CommandLineReadsTheGumbelRoot()
+        {
+            SelfPlaySettings settings = SelfPlayCollector.CommandLine.Parse(["--gumbel-root", "16", "--gumbel-scale", "0.1"]).Settings;
+            Assert.Equal(16, settings.GumbelConsidered);
+            Assert.Equal(0.1, settings.GumbelValueScale);
+            Assert.Equal(0, SelfPlayCollector.CommandLine.Parse([]).Settings.GumbelConsidered);
+            Assert.Equal(0.05, SelfPlayCollector.CommandLine.Parse([]).Settings.GumbelValueScale);
+            Assert.Throws<ArgumentException>(() => SelfPlayCollector.CommandLine.Parse(["--gumbel-root", "-1"]));
+            Assert.Throws<ArgumentException>(() => SelfPlayCollector.CommandLine.Parse(["--gumbel-scale", "0"]));
+            Assert.Contains("--gumbel-root", SelfPlayCollector.CommandLine.Usage);
+        }
+
+        [Fact]
+        public void AGumbelRootRunRecordsItsOwnVisitsAndTheRootPriorsOfEverySearch()
+        {
+            // Self-play with the Gumbel root: every full search records the clean root priors (also on a reused tree, whose
+            // root had its priors already), the visits of its own choices as both the raw visits and the visit target (no
+            // pruning), spread as the table says, and a value for every move it visited
+            string modelPath = TestUtil.FixturePath("ValueNet", "policy_tiny.onnx");
+            string root = Path.Combine(Path.GetTempPath(), "lanzenbrecher-selfplay-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                SelfPlaySettings settings = new()
+                {
+                    Games = 2, ConcurrentGames = 2, LeavesPerBatch = 8, FullIterations = 64, FastIterations = 16, FullSearchProbability = 0.5,
+                    TemperatureMoves = 10, MaxActions = 200, ModelPath = modelPath, Nets = 1, BatchRows = 64, Provider = InferenceProvider.CPU,
+                    Seed = 21, OutputDirectory = root, Name = "run", GumbelConsidered = 4,
+                };
+                SelfPlayCollector.SelfPlayCollector collector = new(settings, TextWriter.Null);
+                Assert.Equal(0, collector.Collect().Errors);
+
+                string directory = collector.RunDirectory;
+                var samples = ReadCSV(Path.Combine(directory, "samples.csv"));
+                int[] counts = ReadInts(Path.Combine(directory, PolicyTargetWriter.CountsFile));
+                float[] values = ReadFloats(Path.Combine(directory, PolicyValueWriter.ValuesFile));
+                Assert.True(samples.Count > 10);
+                int offset = 0, reused = 0;
+                for (int s = 0; s < samples.Count; s++)
+                {
+                    int moves = counts[s];
+                    uint[] raw = Enumerable.Range(0, moves).Select(m => (uint)values[(offset + m) * 3]).ToArray();
+                    float[] priors = Enumerable.Range(0, moves).Select(m => values[(offset + m) * 3 + 2]).ToArray();
+                    Assert.All(priors, p => Assert.False(float.IsNaN(p)));
+                    Assert.Equal(1.0, priors.Sum(p => (double)p), 3);
+                    for (int m = 0; m < moves; m++)
+                        if (raw[m] > 0) Assert.False(float.IsNaN(values[(offset + m) * 3 + 1]), $"position {s}, move {m}: visited without a value");
+
+                    long rawSum = raw.Sum(v => (long)v);
+                    Assert.InRange(rawSum, 64 - 8, 64 + 8 * MCTSSearch.MaxBatchesForRoot);
+                    // A winning move is searched alone; otherwise the visits are the table's
+                    if (raw.Count(v => v > 0) > 1)
+                        Assert.Equal(GumbelRootTests.ExpectedCounts(4, 64, rawSum, moves), raw.OrderDescending());
+                    var recorded = samples[s]["visits"].Split(' ').Select(pair => pair.Split(':')).ToDictionary(pair => int.Parse(pair[0]), pair => uint.Parse(pair[1]));
+                    for (int m = 0; m < moves; m++) Assert.Equal(raw[m], recorded.TryGetValue(m, out uint v) ? v : 0);
+
+                    // A reused tree's root has visits from the search before, which the raw visits leave out
+                    long rootVisits = long.Parse(samples[s]["root_visits"]);
+                    Assert.True(rawSum <= rootVisits);
+                    if (rootVisits > rawSum + 1) reused++;
+                    offset += moves;
+                }
+                Assert.True(reused > 0, "no position searched a reused tree, so the search's own visits go untested");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void TargetCheckSearchesShallowWithTheGumbelRoot()
+        {
+            // With --gumbel-root the shallow searches use the Gumbel root (with noise, and without for clean) and record its
+            // own visits unpruned; the deep search stays PUCT, the reference
+            string modelPath = TestUtil.FixturePath("ValueNet", "policy_tiny.onnx");
+            string root = Path.Combine(Path.GetTempPath(), "lanzenbrecher-targetcheck-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                SelfPlaySettings settings = new()
+                {
+                    Games = 2, ConcurrentGames = 2, LeavesPerBatch = 8, FullIterations = 32, FastIterations = 16, FullSearchProbability = 0.5,
+                    TemperatureMoves = 10, MaxActions = 200, ModelPath = modelPath, Nets = 1, BatchRows = 64, Provider = InferenceProvider.CPU,
+                    Seed = 22, OutputDirectory = root, Name = "run",
+                };
+                SelfPlayCollector.SelfPlayCollector collector = new(settings, TextWriter.Null);
+                Assert.Equal(0, collector.Collect().Errors);
+
+                string output = Path.Combine(root, "check.jsonl");
+                TargetCheckSettings check = TargetCheckSettings.Parse([collector.RunDirectory, output, "--positions", "40", "--shallow", "64", "--deep", "96", "--leaves", "8",
+                    "--model", modelPath, "--provider", "cpu", "--nets", "1", "--batch", "64", "--concurrent", "4", "--seed", "6", "--gumbel-root", "4", "--gumbel-scale", "0.05"]);
+                Assert.Equal(4, check.GumbelConsidered);
+                Assert.True(TargetCheck.Run(check, TextWriter.Null) > 0);
+                bool deepOffTable = false, noiseMoved = false;
+                foreach (string line in File.ReadAllLines(output))
+                {
+                    using JsonDocument document = JsonDocument.Parse(line);
+                    JsonElement record = document.RootElement;
+                    int moves = record.GetProperty("moves").GetInt32();
+                    double[] prior = record.GetProperty("prior").EnumerateArray().Select(p => p.GetDouble()).ToArray();
+                    uint[] Visits(string name, string field) => record.GetProperty("searches").GetProperty(name).GetProperty(field).EnumerateArray().Select(v => (uint)v.GetInt64()).ToArray();
+                    foreach (string name in new[] { "shallow", "clean" })
+                    {
+                        uint[] visits = Visits(name, "visits");
+                        Assert.Equal(visits, Visits(name, "pruned"));
+                        if (visits.Count(v => v > 0) < 2) continue;
+                        long sum = visits.Sum(v => (long)v);
+                        Assert.Equal(GumbelRootTests.ExpectedCounts(4, 64, sum, moves), visits.OrderDescending());
+                        // Without noise the candidates are the top priors
+                        double lowestVisited = Enumerable.Range(0, moves).Where(m => visits[m] > 0).Min(m => prior[m]);
+                        double highestUnvisited = Enumerable.Range(0, moves).Where(m => visits[m] == 0).Select(m => prior[m]).DefaultIfEmpty(0).Max();
+                        if (name == "clean") Assert.True(lowestVisited >= highestUnvisited);
+                        else noiseMoved |= lowestVisited < highestUnvisited;
+                    }
+                    uint[] deep = Visits("deep", "visits");
+                    if (deep.Count(v => v > 0) > 1)
+                        deepOffTable |= !GumbelRootTests.ExpectedCounts(4, 96, deep.Sum(v => (long)v), moves).SequenceEqual(deep.OrderDescending());
+                }
+                Assert.True(noiseMoved, "the noisy shallow search never left the top priors");
+                Assert.True(deepOffTable, "the deep search looks like a Gumbel root search");
+
+                // The settings are checked
+                Assert.Throws<ArgumentException>(() => TargetCheckSettings.Parse([collector.RunDirectory, output, "--gumbel-root", "-2"]));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
         /// <summary>
         /// A recorded position matches the replayed state: its features, round and moves
         /// </summary>

@@ -93,18 +93,29 @@ namespace SelfPlayCollector
 
                     bool full = random.NextDouble() < settings.FullSearchProbability;
                     int iterations = full ? settings.FullIterations : settings.FastIterations;
-                    // Root noise for the full searches only, whose visits become policy targets (as in KataGo)
-                    search.RootNoiseWeight = full ? settings.RootNoise : 0;
+                    bool gumbel = settings.GumbelConsidered > 0;
+                    bool sampled = searchedMoves < settings.TemperatureMoves && settings.Temperature > 0;
+                    // Root noise for the full searches only, whose visits become policy targets (as in KataGo); with the Gumbel
+                    // root its noise instead, on the full searches (to explore for the targets) and on the sampled decisions at
+                    // the start of a game (where the noisy best move replaces the temperature)
+                    search.RootNoiseWeight = full && !gumbel ? settings.RootNoise : 0;
                     search.RootNoiseConcentration = settings.RootNoiseConcentration;
+                    search.GumbelConsidered = settings.GumbelConsidered;
+                    search.GumbelValueScale = settings.GumbelValueScale;
+                    search.GumbelNoiseScale = gumbel && (full || sampled) ? 1 : 0;
+                    search.GumbelFinalNoise = gumbel && sampled;
                     search.NoiseRandom = random;
                     await search.RunAsync(tree, double.PositiveInfinity, iterations).ConfigureAwait(false);
                     countIterations(search.LastSearch!.Iterations);
 
+                    // The Gumbel root's own visits (no pruning: it has no Dirichlet noise to undo), else the tree's
                     if (full)
                         positions.Add(Record(state, actions.Count, tree, search.LastSearch.Iterations, vectorizer, features,
-                            settings.PruneTargets ? search.LastRootPolicy : null, trackers?[actor], search.LastRootPolicy));
+                            settings.PruneTargets && !gumbel ? search.LastRootPolicy : null, trackers?[actor], search.LastRootPolicy,
+                            gumbel ? tree.GumbelVisits : null));
 
-                    action = searchedMoves < settings.TemperatureMoves ? tree.SampleMove(settings.Temperature, random) : tree.GetMostPromisingMove();
+                    // The Gumbel root plays its own final move, with the noise where the move is sampled
+                    action = gumbel || !sampled ? tree.GetMostPromisingMove() : tree.SampleMove(settings.Temperature, random);
                     searchedMoves++;
 
                     // A move of a drawn world: its outcome (a stolen or drawn card) is the real game's to decide
@@ -134,8 +145,10 @@ namespace SelfPlayCollector
         /// <param name="tracker">Under hidden information the actor's tracker: the position is recorded as its view</param>
         /// <param name="rootPolicy">The root's priors before the noise over the legal moves (MCTSSearch.LastRootPolicy), recorded
         /// for Gumbel targets; null, or of another length, records none</param>
+        /// <param name="ownVisits">A Gumbel root search's own visits per root child (MCTSTree.GumbelVisits): recorded as both the
+        /// visits and the raw visits, without those a reused subtree brought; null takes the tree's</param>
         internal static RecordedPosition Record(GameState state, int actionIndex, MCTSTree tree, long iterations, IStateVectorizer vectorizer, float[] features,
-            float[]? cleanPriors, BeliefTracker? tracker = null, float[]? rootPolicy = null)
+            float[]? cleanPriors, BeliefTracker? tracker = null, float[]? rootPolicy = null, uint[]? ownVisits = null)
         {
             if (tracker != null) ViewVectorizer.VectorizeView(state, tracker, features);
             else vectorizer.VectorizeInto(state, features);
@@ -144,14 +157,14 @@ namespace SelfPlayCollector
                 row[i] = (Half)features[i];
 
             // All legal moves, also where the tree searched only a winning move (it gets the visits, the others 0)
-            (Action[] moves, uint[] counts) = tree.LegalMoveVisits(cleanPriors != null ? tree.PrunedRootVisits(cleanPriors) : null);
+            (Action[] moves, uint[] counts) = tree.LegalMoveVisits(ownVisits ?? (cleanPriors != null ? tree.PrunedRootVisits(cleanPriors) : null));
             var visits = new List<(int, uint)>();
             for (int i = 0; i < moves.Length; i++)
                 if (counts[i] > 0) visits.Add((i, counts[i]));
 
             // The inputs of Gumbel targets over the same legal moves: raw visits, the decider's values, the priors, its value range
             int decider = tree.RootNode.DeciderIndex;
-            uint[] raw = tree.LegalMoveVisits().visits;
+            uint[] raw = tree.LegalMoveVisits(ownVisits).visits;
             double[] values = tree.LegalMoveValues(decider).values;
             float[]? priors = rootPolicy != null && rootPolicy.Length == moves.Length ? (float[])rootPolicy.Clone() : null;
             MinMaxStats.Range? bounds = tree.PlayerBounds?[decider].GetRange();

@@ -43,6 +43,15 @@ namespace SelfPlayCollector
         public double Exploration { get; init; } = 1.414;
         public double RootNoise { get; init; } = 0.25;
         public double RootNoiseConcentration { get; init; } = 10;
+
+        /// <summary>
+        /// Above 0, the shallow searches use the Gumbel root over at most this many candidates (MCTSSearch.GumbelConsidered):
+        /// the noisy one with Gumbel noise instead of the Dirichlet noise, the clean one without, both recording their own
+        /// visits unpruned. The deep search stays PUCT, the reference. 0, the default, is PUCT for all three.
+        /// </summary>
+        public int GumbelConsidered { get; init; }
+        public double GumbelValueScale { get; init; } = 0.05;
+
         public string? ModelPath { get; init; }
         public InferenceProvider Provider { get; init; } = InferenceProvider.Auto;
         public int Nets { get; init; } = 2;
@@ -70,6 +79,9 @@ namespace SelfPlayCollector
               --exploration C          PUCT exploration constant (default 1.414)
               --root-noise W           Weight of the shallow noisy search's root noise (default 0.25)
               --noise-concentration A  Total concentration of the root noise (default 10)
+              --gumbel-root K          The shallow searches use the Gumbel root over at most K candidates, the noisy
+                                       one with Gumbel noise, the deep one stays PUCT (default 0, PUCT)
+              --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.05)
               --model PATH             Net with a policy head (default: the deployed model)
               --nets N                 Net sessions evaluating batches in turn (default 2)
               --batch N                Most rows per net batch (default 1024)
@@ -97,6 +109,8 @@ namespace SelfPlayCollector
                     "--exploration" => settings with { Exploration = DoubleValue() },
                     "--root-noise" => settings with { RootNoise = DoubleValue() },
                     "--noise-concentration" => settings with { RootNoiseConcentration = DoubleValue() },
+                    "--gumbel-root" => settings with { GumbelConsidered = IntValue() },
+                    "--gumbel-scale" => settings with { GumbelValueScale = DoubleValue() },
                     "--model" => settings with { ModelPath = Value() },
                     "--nets" => settings with { Nets = IntValue() },
                     "--batch" => settings with { BatchRows = IntValue() },
@@ -127,6 +141,8 @@ namespace SelfPlayCollector
             if (Exploration < 0) throw new ArgumentException("--exploration must not be negative.");
             if (RootNoise is < 0 or > 1) throw new ArgumentException("--root-noise must be between 0 and 1.");
             if (RootNoiseConcentration <= 0) throw new ArgumentException("--noise-concentration must be positive.");
+            if (GumbelConsidered < 0) throw new ArgumentException("--gumbel-root must not be negative.");
+            if (!(GumbelValueScale > 0)) throw new ArgumentException("--gumbel-scale must be above 0.");
             if (Nets < 1) throw new ArgumentException("--nets must be at least 1.");
             if (BatchRows < Math.Max(LeavesPerBatch, MCTSAgent.LeavesFor(DeepIterations))) throw new ArgumentException("--batch must hold a search's batch.");
         }
@@ -297,7 +313,12 @@ namespace SelfPlayCollector
                     ("deep", deep, 0.0, settings.DeepIterations) })
                 {
                     MCTSTree tree = new(new GameState(position.State), (sbyte)position.State.Turn.PlayerIndex, settings.Exploration, model: OpponentModel.MaxN);
-                    search.RootNoiseWeight = noise;
+                    // With the Gumbel root the shallow searches take its noise (the noisy one) or none (clean), the deep one PUCT
+                    bool gumbel = settings.GumbelConsidered > 0 && name != "deep";
+                    search.GumbelConsidered = gumbel ? settings.GumbelConsidered : 0;
+                    search.GumbelValueScale = settings.GumbelValueScale;
+                    search.GumbelNoiseScale = gumbel && name == "shallow" ? 1 : 0;
+                    search.RootNoiseWeight = gumbel ? 0 : noise;
                     search.RootNoiseConcentration = settings.RootNoiseConcentration;
                     // Noise of its own per position, whichever worker searches it
                     search.NoiseRandom = new Random(Seeds.ToInt32(Seeds.Derive(settings.Seed, (ulong)index + 1)));
@@ -310,9 +331,11 @@ namespace SelfPlayCollector
                     float[] rootPolicy = search.LastRootPolicy ?? throw new InvalidOperationException("The search left no root priors.");
                     prior ??= rootPolicy;
 
-                    (_, uint[] visits) = tree.LegalMoveVisits();
-                    // Self-play's recorded visits: without those only the root noise caused (the same as the visits without noise)
-                    uint[] pruned = noise > 0 ? tree.LegalMoveVisits(tree.PrunedRootVisits(rootPolicy)).visits : visits;
+                    // The Gumbel root's own visits (a new tree: all it has), else the tree's
+                    (_, uint[] visits) = tree.LegalMoveVisits(gumbel ? tree.GumbelVisits : null);
+                    // Self-play's recorded visits: without those only the root noise caused (the same as the visits without noise;
+                    // the Gumbel root has no Dirichlet noise to undo)
+                    uint[] pruned = noise > 0 && !gumbel ? tree.LegalMoveVisits(tree.PrunedRootVisits(rootPolicy)).visits : visits;
                     (_, double[] values) = tree.LegalMoveValues(position.Actor);
                     // The tree's range of the decider's values (PUCT normalizes with it), none before two distinct values
                     MinMaxStats.Range? range = tree.PlayerBounds?[position.Actor].GetRange();
@@ -364,6 +387,7 @@ namespace SelfPlayCollector
                     positions = settings.Positions, shallow_iterations = settings.ShallowIterations, deep_iterations = settings.DeepIterations,
                     leaves_per_batch = settings.LeavesPerBatch, deep_leaves_per_batch = MCTSAgent.LeavesFor(settings.DeepIterations),
                     exploration = settings.Exploration, root_noise = settings.RootNoise, noise_concentration = settings.RootNoiseConcentration,
+                    gumbel_root = settings.GumbelConsidered, gumbel_scale = settings.GumbelValueScale,
                     seed = settings.Seed.ToString(CultureInfo.InvariantCulture),
                 },
                 result = new { positions, seconds = Math.Round(elapsed.TotalSeconds, 1) },
