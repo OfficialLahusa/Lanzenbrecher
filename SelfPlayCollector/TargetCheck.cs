@@ -53,6 +53,12 @@ namespace SelfPlayCollector
         public double GumbelValueScale { get; init; } = 0.1;
         public bool GumbelTreeRange { get; init; }
 
+        /// <summary>
+        /// Whether the shallow searches decide below the root by Gumbel MuZero's interior selection instead of PUCT
+        /// (MCTSSearch.GumbelInterior); the deep search stays PUCT throughout
+        /// </summary>
+        public bool GumbelInterior { get; init; }
+
         public string? ModelPath { get; init; }
         public InferenceProvider Provider { get; init; } = InferenceProvider.Auto;
         public int Nets { get; init; } = 2;
@@ -85,6 +91,8 @@ namespace SelfPlayCollector
               --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.1, as in mctx)
               --gumbel-tree-range      Normalize the root moves' values to the decider's range in the tree instead of
                                        rescaling them to their own band (mctx)
+              --gumbel-interior        The shallow searches decide below the root by Gumbel MuZero's interior selection
+                                       instead of PUCT, the deep one stays PUCT
               --model PATH             Net with a policy head (default: the deployed model)
               --nets N                 Net sessions evaluating batches in turn (default 2)
               --batch N                Most rows per net batch (default 1024)
@@ -115,6 +123,7 @@ namespace SelfPlayCollector
                     "--gumbel-root" => settings with { GumbelConsidered = IntValue() },
                     "--gumbel-scale" => settings with { GumbelValueScale = DoubleValue() },
                     "--gumbel-tree-range" => settings with { GumbelTreeRange = true },
+                    "--gumbel-interior" => settings with { GumbelInterior = true },
                     "--model" => settings with { ModelPath = Value() },
                     "--nets" => settings with { Nets = IntValue() },
                     "--batch" => settings with { BatchRows = IntValue() },
@@ -307,6 +316,7 @@ namespace SelfPlayCollector
             search.GumbelConsidered = gumbel ? settings.GumbelConsidered : 0;
             search.GumbelValueScale = settings.GumbelValueScale;
             search.GumbelRescaleValues = !settings.GumbelTreeRange;
+            search.GumbelInterior = settings.GumbelInterior && name != "deep";
             search.GumbelNoiseScale = gumbel && name == "shallow" ? 1 : 0;
             search.RootNoiseWeight = gumbel ? 0 : noise;
             search.RootNoiseConcentration = settings.RootNoiseConcentration;
@@ -402,7 +412,7 @@ namespace SelfPlayCollector
                     leaves_per_batch = settings.LeavesPerBatch, deep_leaves_per_batch = MCTSAgent.LeavesFor(settings.DeepIterations),
                     exploration = settings.Exploration, root_noise = settings.RootNoise, noise_concentration = settings.RootNoiseConcentration,
                     gumbel_root = settings.GumbelConsidered, gumbel_scale = settings.GumbelValueScale, gumbel_tree_range = settings.GumbelTreeRange,
-                    seed = settings.Seed.ToString(CultureInfo.InvariantCulture),
+                    gumbel_interior = settings.GumbelInterior, seed = settings.Seed.ToString(CultureInfo.InvariantCulture),
                 },
                 result = new { positions, seconds = Math.Round(elapsed.TotalSeconds, 1) },
             };

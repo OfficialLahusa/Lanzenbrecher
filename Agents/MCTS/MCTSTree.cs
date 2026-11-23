@@ -918,7 +918,12 @@ namespace Agents.MCTS
             bool invert = Model == OpponentModel.Paranoid && decider != _ownerIdx;
             MinMaxStats.Range? range = PlayerBounds?[valuePlayer].GetRange();
             if (node.HasPriors)
+            {
+                // Below the root Gumbel MuZero's rule if it is on (it implies MaxN, so the value player is the decider)
+                if (_gumbelInteriorScale > 0 && node != RootNode)
+                    return SelectByGumbelInterior(node, children, decider);
                 return SelectByPUCT(node, children, valuePlayer, invert, range);
+            }
 
             double logVisits = Math.Log(node.VisitCount);
             MCTSNode chosen = children[0];
@@ -963,6 +968,127 @@ namespace Agents.MCTS
                 }
             }
             return chosen;
+        }
+
+        /// <summary>
+        /// Above 0, a decision below the root takes Gumbel MuZero's interior selection instead of PUCT (mctx's
+        /// gumbel_muzero_interior_action_selection, see GumbelInteriorChoice) on the decider's own values, with this the scale
+        /// of the values (mctx's value_scale, 0.1). The root keeps its own rule, PUCT or the Gumbel root. Set by MCTSSearch at
+        /// the start of every search (MCTSSearch.GumbelInterior); needs the MaxN opponent model, the only one that records
+        /// every player's values. 0, the default, is PUCT below the root.
+        /// </summary>
+        public double GumbelInteriorScale
+        {
+            get => _gumbelInteriorScale;
+            set
+            {
+                if (!(value >= 0)) throw new ArgumentOutOfRangeException(nameof(value), "The scale of Gumbel's selection below the root must not be negative.");
+                if (value > 0 && Model != OpponentModel.MaxN)
+                    throw new InvalidOperationException($"Gumbel's selection below the root ranks the moves by the decider's own values, which needs the MaxN opponent model, not {Model}.");
+                _gumbelInteriorScale = value;
+            }
+        }
+        private double _gumbelInteriorScale;
+
+        public void SetGumbelInterior(double valueScale) => GumbelInteriorScale = valueScale;
+
+        // The interior rule's buffers, one set per selecting thread (grown to the most moves seen), so no choice allocates
+        [ThreadStatic] private static InteriorBuffers? t_interiorBuffers;
+
+        private sealed class InteriorBuffers
+        {
+            public float[] Priors = [];
+            public uint[] Resolved = [], Visits = [];
+            public double[] Values = [], Logits = [];
+
+            public void Ensure(int moves)
+            {
+                if (Priors.Length >= moves) return;
+                int size = Math.Max(moves, 2 * Priors.Length);
+                Priors = new float[size];
+                Resolved = new uint[size];
+                Visits = new uint[size];
+                Values = new double[size];
+                Logits = new double[size];
+            }
+        }
+
+        /// <summary>
+        /// The child Gumbel MuZero's interior rule picks (GumbelInteriorChoice) from the children's priors, their visits with
+        /// results and the decider's mean values over those, all their visits (in flight too, so a batch spreads) and the
+        /// node's own mean value (a fair share before its first result is in). As at the Gumbel root, the node's value is its
+        /// running mean, not the net's raw value mctx mixes in.
+        /// </summary>
+        private MCTSNode SelectByGumbelInterior(MCTSNode node, MCTSNode[] children, int decider)
+        {
+            int n = children.Length;
+            if (n == 1) return children[0];
+            InteriorBuffers buffers = t_interiorBuffers ??= new();
+            buffers.Ensure(n);
+            Span<float> priors = buffers.Priors.AsSpan(0, n);
+            Span<uint> resolved = buffers.Resolved.AsSpan(0, n), visits = buffers.Visits.AsSpan(0, n);
+            Span<double> values = buffers.Values.AsSpan(0, n);
+            for (int c = 0; c < n; c++)
+            {
+                MCTSNode child = children[c];
+                priors[c] = child.Prior;
+                // All visits first, so the resolved ones read after them never exceed them
+                visits[c] = child.VisitCount;
+                resolved[c] = Math.Min(child.ResolvedVisitCount, visits[c]);
+                values[c] = resolved[c] == 0 ? double.NaN : child.PlayerScore(decider) / resolved[c];
+            }
+            uint nodeResolved = node.ResolvedVisitCount;
+            double nodeValue = nodeResolved == 0 ? 1.0 / MCTSNode.PlayerCount : node.PlayerScore(decider) / nodeResolved;
+            return children[GumbelInteriorChoice(priors, resolved, values, visits, nodeValue, _gumbelInteriorScale, buffers.Logits.AsSpan(0, n))];
+        }
+
+        /// <summary>
+        /// Gumbel MuZero's choice below the root (mctx's gumbel_muzero_interior_action_selection with
+        /// qtransform_completed_by_mix_value): the move with the highest π′(a) − N(a) / (1 + ΣN). π′ is the softmax of the
+        /// improved policy's logits (ImprovedPolicyLogits: log prior + (50 + most visits) * scale * completed Q, the completed
+        /// values rescaled to their own band as mctx does), on the visits with results (resolvedVisits) and their mean values
+        /// (values, NaN without a result), the node's value mixed in for unvisited moves. N counts all visits, those in flight
+        /// too. Deterministic: of equal moves the first.
+        /// </summary>
+        public static int GumbelInteriorChoice(ReadOnlySpan<float> priors, ReadOnlySpan<uint> resolvedVisits, ReadOnlySpan<double> values, ReadOnlySpan<uint> visits,
+            double nodeValue, double scale)
+        {
+            return GumbelInteriorChoice(priors, resolvedVisits, values, visits, nodeValue, scale, new double[priors.Length]);
+        }
+
+        /// <summary>
+        /// GumbelInteriorChoice with a buffer of the moves' length for the logits, for the tree's every choice
+        /// </summary>
+        public static int GumbelInteriorChoice(ReadOnlySpan<float> priors, ReadOnlySpan<uint> resolvedVisits, ReadOnlySpan<double> values, ReadOnlySpan<uint> visits,
+            double nodeValue, double scale, Span<double> buffer)
+        {
+            int n = priors.Length;
+            if (visits.Length != n || buffer.Length != n)
+                throw new ArgumentException($"{n} priors, {visits.Length} visit counts and a buffer of {buffer.Length}.", nameof(visits));
+            if (n == 1) return 0;
+
+            // The improved policy's logits, then their softmax in place (shifted by the largest, so nothing overflows)
+            ImprovedPolicyLogits(priors, resolvedVisits, values, nodeValue, scale, null, GumbelRoot.VisitOffset, buffer, rescaleToMoves: true);
+            double top = double.NegativeInfinity;
+            foreach (double logit in buffer) top = Math.Max(top, logit);
+            double sum = 0;
+            for (int i = 0; i < n; i++) sum += buffer[i] = Math.Exp(buffer[i] - top);
+
+            // π′ minus each move's share of one more than all visits
+            double total = 0;
+            foreach (uint v in visits) total += v;
+            int best = 0;
+            double bestScore = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double score = buffer[i] / sum - visits[i] / (1 + total);
+                if (score > bestScore)
+                {
+                    best = i;
+                    bestScore = score;
+                }
+            }
+            return best;
         }
 
         private MCTSNode SampleOutcome(MCTSNode[] outcomes)

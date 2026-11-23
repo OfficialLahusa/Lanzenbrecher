@@ -227,6 +227,8 @@ namespace SelfPlayCollector
                     gumbel_root = _settings.GumbelConsidered,
                     gumbel_scale = _settings.GumbelValueScale,
                     gumbel_tree_range = _settings.GumbelTreeRange,
+                    // Below the root: PUCT (false) or Gumbel's interior selection
+                    gumbel_interior = _settings.GumbelInterior,
                     policy = net.Policy != null,
                     max_actions = _settings.MaxActions,
                     opponent_model = "MaxN",

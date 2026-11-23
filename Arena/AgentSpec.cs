@@ -17,10 +17,11 @@ namespace Arena
     /// instead of the most visited move (above 0, open-hand MCTS only, see MCTSTree.FinalMoveScale), rm a move's mean under PUCT
     /// from its resolved visits only (open-hand MCTS only, see MCTSTree.ResolvedMean), grK the Gumbel root over at most K
     /// candidates instead of PUCT at the root (open-hand MCTS with MaxN and an iteration budget only, see MCTSSearch.GumbelConsidered;
-    /// without noise, the move played the best the search found), dN hidden information: only its seat's view, searched as N
-    /// determinizations (PIMC, see DeterminizedMCTSAgent), is hidden information searched as one tree over the seat's
-    /// information sets (see InformationSetMCTSAgent), isfull the same search on the true position (an ablation); without
-    /// these the agent sees every hand. Ablations of the search: norm or nonorm selects with or without values scaled to
+    /// without noise, the move played the best the search found), gi Gumbel MuZero's selection below the root instead of PUCT
+    /// (open-hand MCTS with MaxN only, see MCTSSearch.GumbelInterior; with grK or PUCT at the root), dN hidden information:
+    /// only its seat's view, searched as N determinizations (PIMC, see DeterminizedMCTSAgent), is hidden information searched
+    /// as one tree over the seat's information sets (see InformationSetMCTSAgent), isfull the same search on the true position
+    /// (an ablation); without these the agent sees every hand. Ablations of the search: norm or nonorm selects with or without values scaled to
     /// the range seen in the tree (MCTS normalizes, ISMCTS not), ob lets ISMCTS branch on outcomes its seat can't see,
     /// noreuse starts MCTS and ISMCTS on a new tree every decision, noleaf lets MCTS evaluate one of a new leaf's
     /// moves instead of the leaf itself (the old search; leaf is the default), searchforced lets MCTS and PIMC search a
@@ -44,7 +45,7 @@ namespace Arena
         double OfferMargin = 0.005, int MaxOffers = 3, int OfferWorlds = 8, bool TwoForTwo = false, double AnswerMargin = 0.002, bool Counters = true,
         bool ThreeForOne = false, double AnswerFairness = 1, bool LearnsFromTrades = true, int MaxCards = 3, int Prune = 16, double PartnerFairness = 0,
         double SetupBudget = 1, string? Command = null, double PriorTemperature = 1, double BudgetFactor = 1, double FinalMoveScale = 0,
-        bool ResolvedMean = false, int GumbelConsidered = 0)
+        bool ResolvedMean = false, int GumbelConsidered = 0, bool GumbelInterior = false)
     {
         /// <summary>
         /// Whether an Open Seat Agent plays the side: a process started from Command (see OpenSeatAgentProxy), given as
@@ -198,6 +199,8 @@ namespace Arena
                     "o31" => result with { ThreeForOne = true },
                     "nolearn" => result with { LearnsFromTrades = false },
                     "rm" => result with { ResolvedMean = true },
+                    // Before the one-letter g (the reuse decay)
+                    "gi" => result with { GumbelInterior = true },
                     // Options with a number after a two-letter prefix, before the one-letter ones (pf would otherwise be read as p)
                     ['o', 'c', ..] => int.Parse(option[2..], CultureInfo.InvariantCulture) is int most and (2 or 3) ? result with { MaxCards = most }
                         : throw new ArgumentException($"Option \"{option}\" in agent \"{spec}\" allows 2 or 3 cards a side."),
@@ -246,6 +249,7 @@ namespace Arena
             if (FinalMoveScale != 0) options.Add($"fq{FinalMoveScale.ToString(CultureInfo.InvariantCulture)}");
             if (ResolvedMean) options.Add("rm");
             if (GumbelConsidered != 0) options.Add($"gr{GumbelConsidered}");
+            if (GumbelInterior) options.Add("gi");
             if (PlacementWeight != 0) options.Add($"p{PlacementWeight.ToString(CultureInfo.InvariantCulture)}");
             if (UniformPriors) options.Add("u");
             if (PriorTemperature != 1) options.Add($"pt{PriorTemperature.ToString(CultureInfo.InvariantCulture)}");
@@ -297,7 +301,8 @@ namespace Arena
             {
                 UniformPriors = UniformPriors, FirstPlayReduction = FirstPlayReduction, NormalizeValues = NormalizeValues ?? true, ReuseTree = ReuseTree,
                 EvaluateNewLeaves = EvaluateNewLeaves, PlayForcedMovesAtOnce = PlayForcedMovesAtOnce, SetupBudgetFactor = SetupBudget,
-                PriorTemperature = PriorTemperature, FinalMoveScale = FinalMoveScale, ResolvedMean = ResolvedMean, GumbelConsidered = GumbelConsidered
+                PriorTemperature = PriorTemperature, FinalMoveScale = FinalMoveScale, ResolvedMean = ResolvedMean, GumbelConsidered = GumbelConsidered,
+                GumbelInterior = GumbelInterior
             };
             // Offers and counteroffers (TradeOffers), then the answers (MCTSAgent)
             search.Offers.Enabled = MakeOffers;
@@ -326,6 +331,11 @@ namespace Arena
                 throw new ArgumentException($"Agent {Name}: the Gumbel root (gr) needs the MaxN opponent model, not {OpponentModel}.");
             if (GumbelConsidered > 0 && Budget(iterations) <= 0)
                 throw new ArgumentException($"Agent {Name}: the Gumbel root (gr) needs an iteration budget, its table is sized for it.");
+            // So is Gumbel's selection below the root, and it ranks by the decider's own values too; it needs no budget
+            if (GumbelInterior && (InformationSets || Determinizations > 0))
+                throw new ArgumentException($"Agent {Name}: Gumbel's selection below the root (gi) applies to open-hand MCTS only, not under hidden information.");
+            if (GumbelInterior && OpponentModel != OpponentModel.MaxN)
+                throw new ArgumentException($"Agent {Name}: Gumbel's selection below the root (gi) needs the MaxN opponent model, not {OpponentModel}.");
 
             // Under hidden information the agent sees only its seat's view: one tree over its information sets, or the
             // iterations split between its determinizations

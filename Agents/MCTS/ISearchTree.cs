@@ -76,5 +76,14 @@ namespace Agents.MCTS
         {
             if (settings != null) throw new NotSupportedException($"The Gumbel root is only in the open-hand MCTSTree so far, not in {GetType().Name}.");
         }
+
+        /// <summary>
+        /// Sets the scale of Gumbel MuZero's selection below the root (see MCTSTree.GumbelInteriorScale), 0 for PUCT there;
+        /// only the open-hand MCTSTree has it so far
+        /// </summary>
+        void SetGumbelInterior(double valueScale)
+        {
+            if (valueScale > 0) throw new NotSupportedException($"Gumbel's selection below the root is only in the open-hand MCTSTree so far, not in {GetType().Name}.");
+        }
     }
 }

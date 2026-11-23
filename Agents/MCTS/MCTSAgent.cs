@@ -198,6 +198,16 @@ namespace Agents.MCTS
             set => _search.GumbelConsidered = value;
         }
 
+        /// <summary>
+        /// Whether the search's decisions below the root take Gumbel MuZero's interior selection instead of PUCT (see
+        /// MCTSSearch.GumbelInterior); needs MaxN. Off by default.
+        /// </summary>
+        public bool GumbelInterior
+        {
+            get => _search.GumbelInterior;
+            set => _search.GumbelInterior = value;
+        }
+
         // The tree of the last decision, for tests
         internal MCTSTree? CurrentTree => _tree;
 

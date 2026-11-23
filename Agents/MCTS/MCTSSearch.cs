@@ -114,7 +114,17 @@ namespace Agents.MCTS
         public bool GumbelFinalNoise { get; set; }
 
         /// <summary>
-        /// Scale of the values in the Gumbel root's scores (mctx's value_scale, 0.1 by default as there)
+        /// Whether decisions below the root take Gumbel MuZero's interior selection instead of PUCT (mctx's
+        /// gumbel_muzero_interior_action_selection, see MCTSTree.GumbelInteriorScale), with the values at GumbelValueScale;
+        /// the root keeps its own rule (PUCT, or the Gumbel root with GumbelConsidered). Needs the MaxN opponent model and the
+        /// open-hand tree; nodes without priors (a value net without a policy head, unless UniformPriors) keep UCT. Off by
+        /// default.
+        /// </summary>
+        public bool GumbelInterior { get; set; }
+
+        /// <summary>
+        /// Scale of the values in the Gumbel root's scores and in the interior selection (mctx's value_scale, 0.1 by default
+        /// as there)
         /// </summary>
         public double GumbelValueScale
         {
@@ -207,6 +217,8 @@ namespace Agents.MCTS
                 throw new InvalidOperationException("The Gumbel root needs an iteration budget: its table of Sequential Halving is sized for it.");
             if (gumbel && RootNoiseWeight > 0)
                 throw new InvalidOperationException("The Gumbel root takes its noise from GumbelNoiseScale, not from the Dirichlet root noise.");
+            // Below the root PUCT or Gumbel's rule, told to the tree every search (it may be reused from one without it)
+            tree.SetGumbelInterior(GumbelInterior ? GumbelValueScale : 0);
 
             tree.UsesPolicy = UsesPolicy || UniformPriors;
             LastRootPolicy = null;

@@ -80,6 +80,12 @@ namespace SelfPlayCollector
         public bool GumbelTreeRange { get; init; }
 
         /// <summary>
+        /// Whether every search's decisions below the root take Gumbel MuZero's interior selection instead of PUCT
+        /// (MCTSSearch.GumbelInterior, at GumbelValueScale), with the Gumbel root or PUCT at the root. Off by default.
+        /// </summary>
+        public bool GumbelInterior { get; init; }
+
+        /// <summary>
         /// Play under hidden information: each seat searches a world drawn from what it can know (BeliefTracker), the move it
         /// picks is played in the real game, and its position is recorded as its view (ViewVectorizer), whatever the net's layout
         /// </summary>
@@ -174,6 +180,8 @@ namespace SelfPlayCollector
               --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.1, as in mctx)
               --gumbel-tree-range      Normalize the root moves' values to the decider's range in the tree instead of
                                        rescaling them to their own band (mctx)
+              --gumbel-interior        Decide below the root by Gumbel MuZero's interior selection instead of PUCT,
+                                       the values at the Gumbel scale (with --gumbel-root or PUCT at the root)
               --hidden                 Hidden information: each seat searches a world drawn from its view and every
                                        position is recorded as that view (the belief-aware layout, ViewVectorizer)
               --max-actions N          Stop games after N actions, written without a result (default 3000)
@@ -217,6 +225,7 @@ namespace SelfPlayCollector
                     case "--gumbel-root": settings = settings with { GumbelConsidered = IntValue() }; break;
                     case "--gumbel-scale": settings = settings with { GumbelValueScale = DoubleValue() }; break;
                     case "--gumbel-tree-range": settings = settings with { GumbelTreeRange = true }; break;
+                    case "--gumbel-interior": settings = settings with { GumbelInterior = true }; break;
                     case "--hidden": settings = settings with { HiddenInformation = true }; break;
                     case "--max-actions": settings = settings with { MaxActions = IntValue() }; break;
                     case "--model": settings = settings with { ModelPath = Value() }; break;

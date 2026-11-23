@@ -145,6 +145,7 @@ namespace SelfPlayCollector
             search.GumbelConsidered = settings.GumbelConsidered;
             search.GumbelValueScale = settings.GumbelValueScale;
             search.GumbelRescaleValues = !settings.GumbelTreeRange;
+            search.GumbelInterior = settings.GumbelInterior;
             search.GumbelNoiseScale = gumbel && (full || sampled) ? 1 : 0;
             search.GumbelFinalNoise = gumbel && sampled;
             search.NoiseRandom = random;
