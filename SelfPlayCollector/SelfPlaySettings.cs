@@ -73,9 +73,11 @@ namespace SelfPlayCollector
         public int GumbelConsidered { get; init; }
 
         /// <summary>
-        /// Scale of the values in the Gumbel root's scores (MCTSSearch.GumbelValueScale)
+        /// Scale of the values in the Gumbel root's scores (MCTSSearch.GumbelValueScale), and whether they are normalized to
+        /// the decider's range in the tree instead of rescaled to the root moves' own band (MCTSSearch.GumbelRescaleValues)
         /// </summary>
-        public double GumbelValueScale { get; init; } = 0.05;
+        public double GumbelValueScale { get; init; } = 0.1;
+        public bool GumbelTreeRange { get; init; }
 
         /// <summary>
         /// Play under hidden information: each seat searches a world drawn from what it can know (BeliefTracker), the move it
@@ -169,7 +171,9 @@ namespace SelfPlayCollector
               --gumbel-root K          Search the root by the Gumbel root over at most K candidates (16 as in Gumbel
                                        MuZero), PUCT below it: Gumbel noise instead of the Dirichlet noise, the target
                                        pruning and the temperature, the search's own visits recorded (default 0, PUCT)
-              --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.05)
+              --gumbel-scale C         Scale of the values in the Gumbel root's scores (default 0.1, as in mctx)
+              --gumbel-tree-range      Normalize the root moves' values to the decider's range in the tree instead of
+                                       rescaling them to their own band (mctx)
               --hidden                 Hidden information: each seat searches a world drawn from its view and every
                                        position is recorded as that view (the belief-aware layout, ViewVectorizer)
               --max-actions N          Stop games after N actions, written without a result (default 3000)
@@ -212,6 +216,7 @@ namespace SelfPlayCollector
                     case "--no-target-pruning": settings = settings with { PruneTargets = false }; break;
                     case "--gumbel-root": settings = settings with { GumbelConsidered = IntValue() }; break;
                     case "--gumbel-scale": settings = settings with { GumbelValueScale = DoubleValue() }; break;
+                    case "--gumbel-tree-range": settings = settings with { GumbelTreeRange = true }; break;
                     case "--hidden": settings = settings with { HiddenInformation = true }; break;
                     case "--max-actions": settings = settings with { MaxActions = IntValue() }; break;
                     case "--model": settings = settings with { ModelPath = Value() }; break;

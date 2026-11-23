@@ -3,10 +3,11 @@ namespace Agents.MCTS
     /// <summary>
     /// What a search with the Gumbel root needs (see MCTSSearch.GumbelConsidered): the most candidates, the budget its
     /// table is sized for, the table's length (the budget plus what a batched search may run past it), the noise per legal
-    /// move of the root state (zeros without noise), the scale of the values in the scores and whether the final move takes
-    /// the noise too (a sampled move) or only the scores (the best move the search found)
+    /// move of the root state (zeros without noise), the scale of the values in the scores, whether the final move takes
+    /// the noise too (a sampled move) or only the scores (the best move the search found), and whether the root moves'
+    /// values are rescaled to their own band (mctx) or normalized to the decider's range in the tree
     /// </summary>
-    public sealed record GumbelRootSettings(int Considered, long Budget, int Length, double[] Noise, double ValueScale, bool FinalWithNoise);
+    public sealed record GumbelRootSettings(int Considered, long Budget, int Length, double[] Noise, double ValueScale, bool FinalWithNoise, bool Rescale = true);
 
     /// <summary>
     /// The Gumbel root of Gumbel MuZero (Danihelka et al., 2022, "Policy improvement by planning with Gumbel"), as mctx's
@@ -62,13 +63,14 @@ namespace Agents.MCTS
         /// <summary>
         /// Every move's score: its noise plus the improved policy's logit (MCTSTree.ImprovedPolicyLogits: log prior +
         /// (VisitOffset + most visits) * scale * completed Q). A move counts as visited with visits and a value; one whose
-        /// visits are all still in flight (NaN) counts as unvisited.
+        /// visits are all still in flight (NaN) counts as unvisited. With rescale the completed values are mapped to their
+        /// own min and max over the moves, as mctx does in the search (the range then unused); otherwise to the range.
         /// </summary>
         public static double[] Scores(ReadOnlySpan<float> priors, ReadOnlySpan<uint> visits, ReadOnlySpan<double> values, double rootValue, double scale,
-            MinMaxStats.Range? range, ReadOnlySpan<double> noise)
+            MinMaxStats.Range? range, ReadOnlySpan<double> noise, bool rescale = false)
         {
             double[] scores = new double[priors.Length];
-            Scores(priors, visits, values, rootValue, scale, range, noise, scores);
+            Scores(priors, visits, values, rootValue, scale, range, noise, scores, rescale);
             return scores;
         }
 
@@ -76,10 +78,10 @@ namespace Agents.MCTS
         /// Scores into a buffer of the moves' length, for the tree's every root choice
         /// </summary>
         public static void Scores(ReadOnlySpan<float> priors, ReadOnlySpan<uint> visits, ReadOnlySpan<double> values, double rootValue, double scale,
-            MinMaxStats.Range? range, ReadOnlySpan<double> noise, Span<double> scores)
+            MinMaxStats.Range? range, ReadOnlySpan<double> noise, Span<double> scores, bool rescale = false)
         {
             if (noise.Length != priors.Length) throw new ArgumentException($"{noise.Length} noise values for {priors.Length} moves.", nameof(noise));
-            MCTSTree.ImprovedPolicyLogits(priors, visits, values, rootValue, scale, range, VisitOffset, scores);
+            MCTSTree.ImprovedPolicyLogits(priors, visits, values, rootValue, scale, range, VisitOffset, scores, rescale);
             for (int i = 0; i < scores.Length; i++) scores[i] += noise[i];
         }
 

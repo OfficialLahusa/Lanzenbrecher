@@ -97,6 +97,38 @@ namespace Tests
         }
 
         [Fact]
+        public void TheSearchRescalesTheRootMovesValuesAsMctx()
+        {
+            // mctx's rescale_values: the root moves' completed values mapped to their own min and max, so the best counts as
+            // 1 and the worst as 0 however narrow their band. Completed [0.40, 0.50, v_mix 9.2 / 21] => [0, 1, 0.381]
+            double[] rescaled = GumbelRoot.Scores([0.5f, 0.3f, 0.2f], [10, 10, 0], [0.40, 0.50, double.NaN], 0.45, 0.1, null, [0, 0, 0], rescale: true);
+            Assert.Equal(Math.Log(0.5) + 6 * 0.0, rescaled[0], 6);
+            Assert.Equal(Math.Log(0.3) + 6 * 1.0, rescaled[1], 6);
+            Assert.Equal(Math.Log(0.2) + 6 * ((9.2 / 21 - 0.40) / 0.10), rescaled[2], 6);
+
+            // The unvisited move's v_mix counts in the min and max: here it lies above the visited ones and is the 1.
+            // v_mix = (0.9 + 2 * 0.41) / 3 with the visited at 0.40 and 0.42 (prior-weighted mean 0.41), scale (50 + 1) * 0.1
+            double[] above = GumbelRoot.Scores([0.25f, 0.25f, 0.5f], [1, 1, 0], [0.40, 0.42, double.NaN], 0.9, 0.1, null, [0, 0, 0], rescale: true);
+            double vmix = (0.9 + 2 * 0.41) / 3;
+            Assert.Equal(Math.Log(0.25), above[0], 6);
+            Assert.Equal(Math.Log(0.25) + 5.1 * (0.02 / (vmix - 0.40)), above[1], 6);
+            Assert.Equal(Math.Log(0.5) + 5.1 * 1.0, above[2], 6);
+
+            // All values equal (nothing visited yet): every move gets 0 without dividing by zero, so prior and noise rank them
+            double[] flat = GumbelRoot.Scores([0.5f, 0.3f, 0.2f], [0, 0, 0], [double.NaN, double.NaN, double.NaN], 0.4, 0.1, null, [0, 0.7, 0], rescale: true);
+            Assert.Equal(Math.Log(0.5), flat[0], 6);
+            Assert.Equal(Math.Log(0.3) + 0.7, flat[1], 6);
+            Assert.Equal(Math.Log(0.2), flat[2], 6);
+
+            // A range given beside it changes nothing: the rescaling takes the moves' own band
+            Assert.Equal(rescaled, GumbelRoot.Scores([0.5f, 0.3f, 0.2f], [10, 10, 0], [0.40, 0.50, double.NaN], 0.45, 0.1, new MinMaxStats.Range(0.2, 0.4), [0, 0, 0], rescale: true));
+            // The search does it by default, at mctx's value scale
+            var search = new MCTSSearch(new DirectEvaluator(new StateValueNet(PolicyModelPath, provider: InferenceProvider.CPU)), new StateVectorizer(), 16, parallelSelection: false);
+            Assert.True(search.GumbelRescaleValues);
+            Assert.Equal(0.1, search.GumbelValueScale);
+        }
+
+        [Fact]
         public void HalvingKeepsTheBestCandidatesByScore()
         {
             // 8 moves with equal priors, 4 candidates, 16 simulations, fixed values per move: the first round visits the 4
@@ -238,7 +270,7 @@ namespace Tests
         public void TheFinalMoveIsTheBestOfTheLastCandidates()
         {
             // After the search the tree plays the best of the most visited moves by noise (if the final move takes it) +
-            // log prior + scaled completed value of the root's decider, normalized to the decider's range
+            // log prior + scaled completed value of the root's decider, rescaled to the root moves' own band (mctx)
             (GameState state, StateValueNet net) = FirstPlacement(4133);
             int decider = state.Turn.PlayerIndex;
             bool noiseChangedTheCandidates = false, noiseDecidedTheFinal = false;
@@ -266,14 +298,14 @@ namespace Tests
                 float[] priors = children.Select(child => child.Prior).ToArray();
                 double[] values = children.Select(child => child.ResolvedVisitCount == 0 ? double.NaN : child.PlayerScore(decider) / child.ResolvedVisitCount).ToArray();
                 double root = tree.RootNode.PlayerScore(decider) / tree.RootNode.ResolvedVisitCount;
-                double[] scores = GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, tree.PlayerBounds![decider].GetRange(),
-                    finalNoise ? noise : new double[noise.Length]);
+                double[] scores = GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, null,
+                    finalNoise ? noise : new double[noise.Length], rescale: true);
                 int expected = GumbelRoot.Final(visits, scores);
                 Assert.True(tree.GetMostPromisingMove().IsSameDecision(children[expected].LastAction!), $"noise {noiseScale}, final noise {finalNoise}");
                 // Where the noise picks another of the last candidates than the scores alone, a final move without it fails above
                 if (finalNoise)
                 {
-                    double[] plain = GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, tree.PlayerBounds![decider].GetRange(), new double[noise.Length]);
+                    double[] plain = GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, null, new double[noise.Length], rescale: true);
                     noiseDecidedTheFinal |= GumbelRoot.Final(visits, plain) != expected;
                 }
 
@@ -293,43 +325,50 @@ namespace Tests
         public void TheRootRanksByTheDecidersNormalizedValuesAndTheNoise()
         {
             // The scores the tree ranks its root moves by, during and after the search: noise + log prior + scaled completed
-            // value of the root's decider, normalized to the decider's range, on the search's own visits. Another seat's
-            // values, raw values or a missing noise give other scores, so each of those would fail here
+            // value of the root's decider on the search's own visits, rescaled to the root moves' own band by default
+            // (mctx) or normalized to the decider's range in the tree. Another seat's values, the other scaling, raw values or
+            // a missing noise give other scores, so each of those would fail here
             (GameState state, StateValueNet net) = FirstPlacement(4137);
             int decider = state.Turn.PlayerIndex;
-            bool seatDiffers = false, rawDiffers = false;
-            foreach (int iterations in new[] { 48, 400 })
-            {
-                var search = new MCTSSearch(new DirectEvaluator(net), new StateVectorizer(), 16, parallelSelection: false)
+            bool seatDiffers = false, otherScalingDiffers = false, rawDiffers = false;
+            foreach (bool rescale in new[] { true, false })
+                foreach (int iterations in new[] { 48, 400 })
                 {
-                    GumbelConsidered = 16, GumbelNoiseScale = 1, NoiseRandom = new Random(iterations),
-                };
-                MCTSTree tree = new(new GameState(state), (sbyte)decider, 1.414, model: OpponentModel.MaxN);
-                search.Run(tree, 0, iterations);
+                    var search = new MCTSSearch(new DirectEvaluator(net), new StateVectorizer(), 16, parallelSelection: false)
+                    {
+                        GumbelConsidered = 16, GumbelNoiseScale = 1, NoiseRandom = new Random(iterations), GumbelRescaleValues = rescale,
+                    };
+                    MCTSTree tree = new(new GameState(state), (sbyte)decider, 1.414, model: OpponentModel.MaxN);
+                    search.Run(tree, 0, iterations);
 
-                MCTSNode[] children = [.. tree.RootNode.Children];
-                uint[] visits = tree.GumbelVisits!;
-                float[] priors = children.Select(child => child.Prior).ToArray();
-                double[] noise = tree.GumbelSettings!.Noise;
-                Assert.Contains(noise, g => g != 0);
-                double[] Expected(int player, bool normalize, bool withNoise)
-                {
-                    double[] values = children.Select(child => child.ResolvedVisitCount == 0 ? double.NaN : child.PlayerScore(player) / child.ResolvedVisitCount).ToArray();
-                    double root = tree.RootNode.PlayerScore(player) / tree.RootNode.ResolvedVisitCount;
-                    return GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, normalize ? tree.PlayerBounds![player].GetRange() : null,
-                        withNoise ? noise : new double[noise.Length]);
+                    MCTSNode[] children = [.. tree.RootNode.Children];
+                    uint[] visits = tree.GumbelVisits!;
+                    float[] priors = children.Select(child => child.Prior).ToArray();
+                    double[] noise = tree.GumbelSettings!.Noise;
+                    Assert.Contains(noise, g => g != 0);
+                    // scaling: "moves" (rescaled to the root moves' band), "tree" (the decider's range in the tree) or "raw"
+                    double[] Expected(int player, string scaling, bool withNoise)
+                    {
+                        double[] values = children.Select(child => child.ResolvedVisitCount == 0 ? double.NaN : child.PlayerScore(player) / child.ResolvedVisitCount).ToArray();
+                        double root = tree.RootNode.PlayerScore(player) / tree.RootNode.ResolvedVisitCount;
+                        return GumbelRoot.Scores(priors, visits, values, root, search.GumbelValueScale, scaling == "tree" ? tree.PlayerBounds![player].GetRange() : null,
+                            withNoise ? noise : new double[noise.Length], rescale: scaling == "moves");
+                    }
+                    static bool Differ(double[] a, double[] b) => a.Zip(b).Any(pair => Math.Abs(pair.First - pair.Second) > 1e-6);
+                    string own = rescale ? "moves" : "tree";
+                    foreach (bool withNoise in new[] { true, false })
+                    {
+                        double[] actual = tree.CurrentGumbelScores(withNoise)!;
+                        double[] expected = Expected(decider, own, withNoise);
+                        for (int c = 0; c < children.Length; c++) Assert.Equal(expected[c], actual[c], 9);
+                        seatDiffers |= Differ(Expected((decider + 1) % 4, own, withNoise), actual);
+                        otherScalingDiffers |= Differ(Expected(decider, rescale ? "tree" : "moves", withNoise), actual);
+                        rawDiffers |= Differ(Expected(decider, "raw", withNoise), actual);
+                    }
+                    Assert.Contains(Enumerable.Range(0, children.Length), c => Math.Abs(tree.CurrentGumbelScores(true)![c] - tree.CurrentGumbelScores(false)![c]) > 1e-6);
                 }
-                foreach (bool withNoise in new[] { true, false })
-                {
-                    double[] actual = tree.CurrentGumbelScores(withNoise)!;
-                    double[] expected = Expected(decider, normalize: true, withNoise);
-                    for (int c = 0; c < children.Length; c++) Assert.Equal(expected[c], actual[c], 9);
-                    seatDiffers |= Expected((decider + 1) % 4, normalize: true, withNoise).Zip(actual).Any(pair => Math.Abs(pair.First - pair.Second) > 1e-6);
-                    rawDiffers |= Expected(decider, normalize: false, withNoise).Zip(actual).Any(pair => Math.Abs(pair.First - pair.Second) > 1e-6);
-                }
-                Assert.Contains(Enumerable.Range(0, children.Length), c => Math.Abs(tree.CurrentGumbelScores(true)![c] - tree.CurrentGumbelScores(false)![c]) > 1e-6);
-            }
             Assert.True(seatDiffers);
+            Assert.True(otherScalingDiffers);
             Assert.True(rawDiffers);
 
             // A PUCT search has none

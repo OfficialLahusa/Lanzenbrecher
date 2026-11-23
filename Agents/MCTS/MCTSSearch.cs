@@ -114,15 +114,22 @@ namespace Agents.MCTS
         public bool GumbelFinalNoise { get; set; }
 
         /// <summary>
-        /// Scale of the values in the Gumbel root's scores, on the decider's values normalized to the tree's range (the
-        /// policy targets' c_scale; 0.05 as theirs)
+        /// Scale of the values in the Gumbel root's scores (mctx's value_scale, 0.1 by default as there)
         /// </summary>
         public double GumbelValueScale
         {
             get => _gumbelValueScale;
             set => _gumbelValueScale = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The Gumbel value scale must be above 0.");
         }
-        private double _gumbelValueScale = 0.05;
+        private double _gumbelValueScale = 0.1;
+
+        /// <summary>
+        /// Whether the Gumbel root's scores rescale the root moves' completed values to their own min and max, as mctx does
+        /// (the default: the best move 1, the worst 0), or normalize them to the decider's range in the tree, where the root's
+        /// moves span only about a fifth of it (median 17% at 800 iterations): with the scale 0.05 of the first version the
+        /// values weighed about ten times less than in mctx
+        /// </summary>
+        public bool GumbelRescaleValues { get; set; } = true;
 
         /// <summary>
         /// Search by PUCT with uniform priors instead of the policy head's (also for a value-only net): separates the effect
@@ -209,7 +216,8 @@ namespace Agents.MCTS
             // The table runs past the budget by what whole batches and the root's expansion may add
             tree.BeginGumbelRoot(gumbel && !tree.RootState.HasEnded
                 ? new GumbelRootSettings(GumbelConsidered, iterationLimit, checked((int)(iterationLimit + (MaxBatchesForRoot + 2L) * LeavesPerBatch)),
-                    GumbelRoot.Noise(MCTSTree.GetValidActions(tree.RootState).Count, GumbelNoiseScale, NoiseRandom), GumbelValueScale, GumbelFinalNoise)
+                    GumbelRoot.Noise(MCTSTree.GetValidActions(tree.RootState).Count, GumbelNoiseScale, NoiseRandom), GumbelValueScale, GumbelFinalNoise,
+                    GumbelRescaleValues)
                 : null);
 
             LeafBatch? evaluatedBatch = null;

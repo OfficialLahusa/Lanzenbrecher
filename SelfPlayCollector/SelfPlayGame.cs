@@ -95,16 +95,7 @@ namespace SelfPlayCollector
                     int iterations = full ? settings.FullIterations : settings.FastIterations;
                     bool gumbel = settings.GumbelConsidered > 0;
                     bool sampled = searchedMoves < settings.TemperatureMoves && settings.Temperature > 0;
-                    // Root noise for the full searches only, whose visits become policy targets (as in KataGo); with the Gumbel
-                    // root its noise instead, on the full searches (to explore for the targets) and on the sampled decisions at
-                    // the start of a game (where the noisy best move replaces the temperature)
-                    search.RootNoiseWeight = full && !gumbel ? settings.RootNoise : 0;
-                    search.RootNoiseConcentration = settings.RootNoiseConcentration;
-                    search.GumbelConsidered = settings.GumbelConsidered;
-                    search.GumbelValueScale = settings.GumbelValueScale;
-                    search.GumbelNoiseScale = gumbel && (full || sampled) ? 1 : 0;
-                    search.GumbelFinalNoise = gumbel && sampled;
-                    search.NoiseRandom = random;
+                    ConfigureSearch(search, settings, full, sampled, random);
                     await search.RunAsync(tree, double.PositiveInfinity, iterations).ConfigureAwait(false);
                     countIterations(search.LastSearch!.Iterations);
 
@@ -138,6 +129,25 @@ namespace SelfPlayCollector
             }
 
             return new GameRecord(game, seed, state, actions, positions, searchedMoves, stopwatch.Elapsed.TotalSeconds);
+        }
+
+        /// <summary>
+        /// A decision's search settings: Dirichlet root noise on the full searches only, whose visits become policy targets
+        /// (as in KataGo); with the Gumbel root its noise instead, on the full searches (to explore for the targets) and on
+        /// the sampled decisions at the start of a game (where the noisy best move replaces the temperature), the final move
+        /// noisy only where it is sampled
+        /// </summary>
+        internal static void ConfigureSearch(MCTSSearch search, SelfPlaySettings settings, bool full, bool sampled, Random random)
+        {
+            bool gumbel = settings.GumbelConsidered > 0;
+            search.RootNoiseWeight = full && !gumbel ? settings.RootNoise : 0;
+            search.RootNoiseConcentration = settings.RootNoiseConcentration;
+            search.GumbelConsidered = settings.GumbelConsidered;
+            search.GumbelValueScale = settings.GumbelValueScale;
+            search.GumbelRescaleValues = !settings.GumbelTreeRange;
+            search.GumbelNoiseScale = gumbel && (full || sampled) ? 1 : 0;
+            search.GumbelFinalNoise = gumbel && sampled;
+            search.NoiseRandom = random;
         }
 
         /// <param name="cleanPriors">The root's priors before the root noise, to record the visits without those the noise

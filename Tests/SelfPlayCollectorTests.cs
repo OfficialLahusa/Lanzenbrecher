@@ -473,11 +473,63 @@ namespace Tests
             SelfPlaySettings settings = SelfPlayCollector.CommandLine.Parse(["--gumbel-root", "16", "--gumbel-scale", "0.1"]).Settings;
             Assert.Equal(16, settings.GumbelConsidered);
             Assert.Equal(0.1, settings.GumbelValueScale);
+            Assert.False(settings.GumbelTreeRange);
             Assert.Equal(0, SelfPlayCollector.CommandLine.Parse([]).Settings.GumbelConsidered);
-            Assert.Equal(0.05, SelfPlayCollector.CommandLine.Parse([]).Settings.GumbelValueScale);
+            // mctx's value scale by default, with the root moves' values rescaled to their own band; the tree's range on request
+            Assert.Equal(0.1, SelfPlayCollector.CommandLine.Parse([]).Settings.GumbelValueScale);
+            Assert.True(SelfPlayCollector.CommandLine.Parse(["--gumbel-root", "16", "--gumbel-tree-range", "--gumbel-scale", "0.05"]).Settings.GumbelTreeRange);
             Assert.Throws<ArgumentException>(() => SelfPlayCollector.CommandLine.Parse(["--gumbel-root", "-1"]));
             Assert.Throws<ArgumentException>(() => SelfPlayCollector.CommandLine.Parse(["--gumbel-scale", "0"]));
             Assert.Contains("--gumbel-root", SelfPlayCollector.CommandLine.Usage);
+        }
+
+        [Fact]
+        public void EachSearchIsToldItsRootSearch()
+        {
+            var search = new MCTSSearch(new DirectEvaluator(new StateValueNet(TestUtil.FixturePath("ValueNet", "policy_tiny.onnx"), provider: InferenceProvider.CPU)),
+                new StateVectorizer(), 16, parallelSelection: false);
+            Random random = new(1);
+
+            // PUCT: Dirichlet noise on the full searches only, no Gumbel root
+            SelfPlaySettings puct = new();
+            SelfPlayGame.ConfigureSearch(search, puct, full: true, sampled: true, random);
+            Assert.Equal(0.25, search.RootNoiseWeight);
+            Assert.Equal(0, search.GumbelConsidered);
+            Assert.Same(random, search.NoiseRandom);
+            SelfPlayGame.ConfigureSearch(search, puct, full: false, sampled: true, random);
+            Assert.Equal(0, search.RootNoiseWeight);
+
+            // The Gumbel root: no Dirichlet noise, its own on full or sampled searches, the final move noisy only where sampled,
+            // mctx's rescaling and scale unless told otherwise
+            SelfPlaySettings gumbel = new() { GumbelConsidered = 16 };
+            foreach ((bool full, bool sampled, double noise, bool finalNoise) in new[] { (true, false, 1.0, false), (false, true, 1.0, true), (true, true, 1.0, true), (false, false, 0.0, false) })
+            {
+                SelfPlayGame.ConfigureSearch(search, gumbel, full, sampled, random);
+                Assert.Equal(0, search.RootNoiseWeight);
+                Assert.Equal(16, search.GumbelConsidered);
+                Assert.Equal(noise, search.GumbelNoiseScale);
+                Assert.Equal(finalNoise, search.GumbelFinalNoise);
+                Assert.True(search.GumbelRescaleValues);
+                Assert.Equal(0.1, search.GumbelValueScale);
+            }
+            SelfPlayGame.ConfigureSearch(search, gumbel with { GumbelTreeRange = true, GumbelValueScale = 0.05 }, full: true, sampled: false, random);
+            Assert.False(search.GumbelRescaleValues);
+            Assert.Equal(0.05, search.GumbelValueScale);
+            // Back to PUCT nothing of it is left
+            SelfPlayGame.ConfigureSearch(search, puct, full: true, sampled: false, random);
+            Assert.Equal(0, search.GumbelConsidered);
+            Assert.True(search.GumbelRescaleValues);
+
+            // The target check: the shallow searches with the Gumbel root (noisy and clean), the deep one PUCT without noise
+            TargetCheckSettings check = TargetCheckSettings.Parse(["run", "out.jsonl", "--gumbel-root", "16", "--gumbel-tree-range"]);
+            TargetCheck.ConfigureSearch(search, check, "shallow", 0.25);
+            Assert.Equal((16, 1.0, 0.0, false), (search.GumbelConsidered, search.GumbelNoiseScale, search.RootNoiseWeight, search.GumbelRescaleValues));
+            TargetCheck.ConfigureSearch(search, check, "clean", 0.0);
+            Assert.Equal((16, 0.0, 0.0), (search.GumbelConsidered, search.GumbelNoiseScale, search.RootNoiseWeight));
+            TargetCheck.ConfigureSearch(search, check, "deep", 0.0);
+            Assert.Equal((0, 0.0, 0.0), (search.GumbelConsidered, search.GumbelNoiseScale, search.RootNoiseWeight));
+            TargetCheck.ConfigureSearch(search, TargetCheckSettings.Parse(["run", "out.jsonl"]), "shallow", 0.25);
+            Assert.Equal((0, 0.25, true), (search.GumbelConsidered, search.RootNoiseWeight, search.GumbelRescaleValues));
         }
 
         [Fact]
@@ -588,8 +640,11 @@ namespace Tests
                 Assert.True(noiseMoved, "the noisy shallow search never left the top priors");
                 Assert.True(deepOffTable, "the deep search looks like a Gumbel root search");
 
-                // The settings are checked
+                // The settings are checked, the scaling of the root moves' values chosen as in self-play
                 Assert.Throws<ArgumentException>(() => TargetCheckSettings.Parse([collector.RunDirectory, output, "--gumbel-root", "-2"]));
+                Assert.False(check.GumbelTreeRange);
+                Assert.True(TargetCheckSettings.Parse([collector.RunDirectory, output, "--gumbel-root", "16", "--gumbel-tree-range"]).GumbelTreeRange);
+                Assert.Equal(0.1, TargetCheckSettings.Parse([collector.RunDirectory, output]).GumbelValueScale);
             }
             finally
             {
