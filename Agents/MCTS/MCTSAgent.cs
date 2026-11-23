@@ -187,6 +187,17 @@ namespace Agents.MCTS
         /// </summary>
         public bool ResolvedMean { get; set; }
 
+        /// <summary>
+        /// Above 0, the search's root spreads the budget by the Gumbel root over at most this many candidates, without noise,
+        /// and plays the best the search found (see MCTSSearch.GumbelConsidered); needs an iteration budget and MaxN. 0, the
+        /// default, is PUCT at the root.
+        /// </summary>
+        public int GumbelConsidered
+        {
+            get => _search.GumbelConsidered;
+            set => _search.GumbelConsidered = value;
+        }
+
         // The tree of the last decision, for tests
         internal MCTSTree? CurrentTree => _tree;
 

@@ -15,7 +15,9 @@ namespace Arena
     /// with uniform priors instead of the policy head's, ptX the priors at temperature X (softmax of the logits / X, above 0;
     /// default 1, see MCTSSearch.PriorTemperature), fqX plays the top of the improved policy at scale X after each search
     /// instead of the most visited move (above 0, open-hand MCTS only, see MCTSTree.FinalMoveScale), rm a move's mean under PUCT
-    /// from its resolved visits only (open-hand MCTS only, see MCTSTree.ResolvedMean), dN hidden information: only its seat's view, searched as N
+    /// from its resolved visits only (open-hand MCTS only, see MCTSTree.ResolvedMean), grK the Gumbel root over at most K
+    /// candidates instead of PUCT at the root (open-hand MCTS with MaxN and an iteration budget only, see MCTSSearch.GumbelConsidered;
+    /// without noise, the move played the best the search found), dN hidden information: only its seat's view, searched as N
     /// determinizations (PIMC, see DeterminizedMCTSAgent), is hidden information searched as one tree over the seat's
     /// information sets (see InformationSetMCTSAgent), isfull the same search on the true position (an ablation); without
     /// these the agent sees every hand. Ablations of the search: norm or nonorm selects with or without values scaled to
@@ -42,7 +44,7 @@ namespace Arena
         double OfferMargin = 0.005, int MaxOffers = 3, int OfferWorlds = 8, bool TwoForTwo = false, double AnswerMargin = 0.002, bool Counters = true,
         bool ThreeForOne = false, double AnswerFairness = 1, bool LearnsFromTrades = true, int MaxCards = 3, int Prune = 16, double PartnerFairness = 0,
         double SetupBudget = 1, string? Command = null, double PriorTemperature = 1, double BudgetFactor = 1, double FinalMoveScale = 0,
-        bool ResolvedMean = false)
+        bool ResolvedMean = false, int GumbelConsidered = 0)
     {
         /// <summary>
         /// Whether an Open Seat Agent plays the side: a process started from Command (see OpenSeatAgentProxy), given as
@@ -215,6 +217,9 @@ namespace Arena
                         : throw new ArgumentException($"The budget factor \"{option}\" in agent \"{spec}\" is not above 0."),
                     ['f', 'q', ..] => double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) is double scale and > 0 ? result with { FinalMoveScale = scale }
                         : throw new ArgumentException($"The final move scale \"{option}\" in agent \"{spec}\" is not above 0."),
+                    // Before the one-letter g (the reuse decay)
+                    ['g', 'r', ..] => int.Parse(option[2..], CultureInfo.InvariantCulture) is int considered and > 0 ? result with { GumbelConsidered = considered }
+                        : throw new ArgumentException($"The Gumbel root's candidates \"{option}\" in agent \"{spec}\" are not above 0."),
                     _ when Enum.TryParse(option, out OpponentModel model) => result with { OpponentModel = model },
                     ['c', ..] => result with { Exploration = Number() },
                     ['b', ..] => result with { LeavesPerBatch = int.Parse(option[1..], CultureInfo.InvariantCulture) },
@@ -240,6 +245,7 @@ namespace Arena
             if (FirstPlayReduction != 0.1) options.Add($"f{FirstPlayReduction.ToString(CultureInfo.InvariantCulture)}");
             if (FinalMoveScale != 0) options.Add($"fq{FinalMoveScale.ToString(CultureInfo.InvariantCulture)}");
             if (ResolvedMean) options.Add("rm");
+            if (GumbelConsidered != 0) options.Add($"gr{GumbelConsidered}");
             if (PlacementWeight != 0) options.Add($"p{PlacementWeight.ToString(CultureInfo.InvariantCulture)}");
             if (UniformPriors) options.Add("u");
             if (PriorTemperature != 1) options.Add($"pt{PriorTemperature.ToString(CultureInfo.InvariantCulture)}");
@@ -291,7 +297,7 @@ namespace Arena
             {
                 UniformPriors = UniformPriors, FirstPlayReduction = FirstPlayReduction, NormalizeValues = NormalizeValues ?? true, ReuseTree = ReuseTree,
                 EvaluateNewLeaves = EvaluateNewLeaves, PlayForcedMovesAtOnce = PlayForcedMovesAtOnce, SetupBudgetFactor = SetupBudget,
-                PriorTemperature = PriorTemperature, FinalMoveScale = FinalMoveScale, ResolvedMean = ResolvedMean
+                PriorTemperature = PriorTemperature, FinalMoveScale = FinalMoveScale, ResolvedMean = ResolvedMean, GumbelConsidered = GumbelConsidered
             };
             // Offers and counteroffers (TradeOffers), then the answers (MCTSAgent)
             search.Offers.Enabled = MakeOffers;
@@ -313,6 +319,13 @@ namespace Arena
             // So does the resolved mean: the information set search takes its mean from resolved visits anyway
             if (ResolvedMean && (InformationSets || Determinizations > 0))
                 throw new ArgumentException($"Agent {Name}: the resolved mean (rm) applies to open-hand MCTS only, not under hidden information.");
+            // The Gumbel root is the open-hand tree's so far, ranks by every player's own values (MaxN) and sizes its table for an iteration budget
+            if (GumbelConsidered > 0 && (InformationSets || Determinizations > 0))
+                throw new ArgumentException($"Agent {Name}: the Gumbel root (gr) applies to open-hand MCTS only, not under hidden information.");
+            if (GumbelConsidered > 0 && OpponentModel != OpponentModel.MaxN)
+                throw new ArgumentException($"Agent {Name}: the Gumbel root (gr) needs the MaxN opponent model, not {OpponentModel}.");
+            if (GumbelConsidered > 0 && Budget(iterations) <= 0)
+                throw new ArgumentException($"Agent {Name}: the Gumbel root (gr) needs an iteration budget, its table is sized for it.");
 
             // Under hidden information the agent sees only its seat's view: one tree over its information sets, or the
             // iterations split between its determinizations

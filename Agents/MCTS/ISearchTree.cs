@@ -67,5 +67,14 @@ namespace Agents.MCTS
         /// Adds a leaf's utilities (one per player) to its path, resolving the pending visits
         /// </summary>
         void Backpropagate(SearchLeaf leaf, ReadOnlySpan<double> utilities);
+
+        /// <summary>
+        /// Starts a search with the Gumbel root (see GumbelRoot), or with PUCT at the root for null; only the open-hand
+        /// MCTSTree has it so far
+        /// </summary>
+        void BeginGumbelRoot(GumbelRootSettings? settings)
+        {
+            if (settings != null) throw new NotSupportedException($"The Gumbel root is only in the open-hand MCTSTree so far, not in {GetType().Name}.");
+        }
     }
 }

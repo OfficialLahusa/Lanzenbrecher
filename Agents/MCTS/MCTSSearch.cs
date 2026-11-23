@@ -78,10 +78,51 @@ namespace Agents.MCTS
         public double RootNoiseConcentration { get; set; } = 10;
 
         /// <summary>
-        /// Random numbers for the root noise. Not drawn from an MCTSAgent's seed: self-play sets its own, and the agents that
-        /// play for a referee or in duels use no noise
+        /// Random numbers for the root noise (Dirichlet or Gumbel). Not drawn from an MCTSAgent's seed: self-play sets its
+        /// own, and the agents that play for a referee or in duels use no noise
         /// </summary>
         public Random NoiseRandom { get; set; } = Random.Shared;
+
+        /// <summary>
+        /// Above 0, the root spreads its budget by the Gumbel root of Gumbel MuZero over at most this many candidates
+        /// (GumbelRoot; mctx's default is 16) instead of PUCT, PUCT below it as before. Needs an iteration budget (the table
+        /// of Sequential Halving is sized for it), the MaxN opponent model and no Dirichlet noise; the root's priors are
+        /// evaluated anew every search, so LastRootPolicy always holds them. 0, the default, is PUCT at the root.
+        /// </summary>
+        public int GumbelConsidered
+        {
+            get => _gumbelConsidered;
+            set => _gumbelConsidered = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The Gumbel root's candidates must not be negative.");
+        }
+        private int _gumbelConsidered;
+
+        /// <summary>
+        /// Scale of the Gumbel noise on the root's scores (1 is a standard Gumbel, the candidates then a draw without
+        /// replacement by the prior; 0, the default, takes the top priors)
+        /// </summary>
+        public double GumbelNoiseScale
+        {
+            get => _gumbelNoiseScale;
+            set => _gumbelNoiseScale = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The Gumbel noise scale must not be negative.");
+        }
+        private double _gumbelNoiseScale;
+
+        /// <summary>
+        /// Whether the move played after a Gumbel root search takes the noise too (a sampled move, as in Gumbel MuZero's
+        /// self-play), or only the scores (the best the search found; the default)
+        /// </summary>
+        public bool GumbelFinalNoise { get; set; }
+
+        /// <summary>
+        /// Scale of the values in the Gumbel root's scores, on the decider's values normalized to the tree's range (the
+        /// policy targets' c_scale; 0.05 as theirs)
+        /// </summary>
+        public double GumbelValueScale
+        {
+            get => _gumbelValueScale;
+            set => _gumbelValueScale = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The Gumbel value scale must be above 0.");
+        }
+        private double _gumbelValueScale = 0.05;
 
         /// <summary>
         /// Search by PUCT with uniform priors instead of the policy head's (also for a value-only net): separates the effect
@@ -154,10 +195,22 @@ namespace Agents.MCTS
             _backpropagationTime.Reset();
             _evaluationWaitTime.Reset();
 
+            bool gumbel = GumbelConsidered > 0;
+            if (gumbel && iterationLimit <= 0)
+                throw new InvalidOperationException("The Gumbel root needs an iteration budget: its table of Sequential Halving is sized for it.");
+            if (gumbel && RootNoiseWeight > 0)
+                throw new InvalidOperationException("The Gumbel root takes its noise from GumbelNoiseScale, not from the Dirichlet root noise.");
+
             tree.UsesPolicy = UsesPolicy || UniformPriors;
             LastRootPolicy = null;
-            if (UsesPolicy && !tree.RootState.HasEnded && (!tree.RootHasPolicyPriors || RootNoiseWeight > 0))
+            // The Gumbel root evaluates the root's priors every search, like the noise: a reused root's would leave none to record
+            if (UsesPolicy && !tree.RootState.HasEnded && (!tree.RootHasPolicyPriors || RootNoiseWeight > 0 || gumbel))
                 await EvaluateRootPriorsAsync(tree).ConfigureAwait(false);
+            // The table runs past the budget by what whole batches and the root's expansion may add
+            tree.BeginGumbelRoot(gumbel && !tree.RootState.HasEnded
+                ? new GumbelRootSettings(GumbelConsidered, iterationLimit, checked((int)(iterationLimit + (MaxBatchesForRoot + 2L) * LeavesPerBatch)),
+                    GumbelRoot.Noise(MCTSTree.GetValidActions(tree.RootState).Count, GumbelNoiseScale, NoiseRandom), GumbelValueScale, GumbelFinalNoise)
+                : null);
 
             LeafBatch? evaluatedBatch = null;
             Task<BatchResults>? evaluation = null;
