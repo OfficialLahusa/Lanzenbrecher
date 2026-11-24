@@ -87,20 +87,15 @@ namespace Agents
         {
             // No offer made yet this turn: the terms remembered are from an earlier turn
             if (state.Turn.TradeOffersThisTurn == 0) _offered.Clear();
-            // Only the player on turn after the roll, and only up to MaxPerTurn offers
-            if (!Enabled || !OfferTradeAction.IsTurnValid(state, player) || state.Turn.TradeOffersThisTurn >= MaxPerTurn) return null;
-            // Offering gives up the roads of a Road Building card not placed yet
-            if (state.Players[player].BuildingStock.FreeRoads > 0) return null;
-            // Nobody helps a player about to win
-            if (IsAboutToWin(state, player)) return null;
-
-            // Everyone else not about to win; none left, no offer
-            byte recipients = Recipients(state, player);
+            // Only up to MaxPerTurn offers
+            if (!Enabled || state.Turn.TradeOffersThisTurn >= MaxPerTurn) return null;
+            // Every trade the own hand can pay (the heuristic only up to two cards a side) to everyone not about to win, if an
+            // offer is possible at all; without terms already offered this turn
+            (byte recipients, List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> all) =
+                OfferCandidates(state, player, TwoForTwo, utilities == null, ThreeForOne, utilities == null ? 2 : MaxCards);
             if (recipients == 0) return null;
-
-            // Every trade the own hand can pay (the heuristic only up to two cards a side), without terms already offered this turn
             CardSet<ResourceCardType> hand = state.Players[player].ResourceCards;
-            List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates = Candidates(hand, TwoForTwo, utilities == null, ThreeForOne, utilities == null ? 2 : MaxCards)
+            List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates = all
                 .Where(terms => !_offered.Any(o => o.give.Equals(terms.give) && o.get.Equals(terms.get))).ToList();
             if (candidates.Count == 0) return null;
 
@@ -120,6 +115,30 @@ namespace Agents
             // Remembered so the same terms aren't offered again this turn
             _offered.Add(candidates[best]);
             return new OfferTradeAction(player, candidates[best].give, candidates[best].get, recipients);
+        }
+
+        /// <summary>
+        /// Who an offer of the player would go to and the trades it looks at, as Decide finds them before the terms already
+        /// offered this turn are left out: none (recipients 0, no candidates) unless the player is on turn after the roll with
+        /// the rule on, has no free roads to place, isn't about to win and someone else isn't either, and its hand can pay a
+        /// trade. The defaults are those of an agent with a value function (any trade up to three cards for three).
+        /// </summary>
+        public static (byte recipients, List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates) OfferCandidates(GameState state, sbyte player,
+            bool twoForTwo = false, bool askNoMore = false, bool threeForOne = false, int maxCards = 3)
+        {
+            // Only the player on turn after the roll
+            if (!OfferTradeAction.IsTurnValid(state, player)) return (0, []);
+            // Offering gives up the roads of a Road Building card not placed yet
+            if (state.Players[player].BuildingStock.FreeRoads > 0) return (0, []);
+            // Nobody helps a player about to win
+            if (IsAboutToWin(state, player)) return (0, []);
+            // Everyone else not about to win; none left, no offer
+            byte recipients = Recipients(state, player);
+            if (recipients == 0) return (0, []);
+            // Every trade the hand can pay; none, no offer
+            List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates =
+                Candidates(state.Players[player].ResourceCards, twoForTwo, askNoMore, threeForOne, maxCards).ToList();
+            return candidates.Count == 0 ? (0, []) : (recipients, candidates);
         }
 
         /// <summary>

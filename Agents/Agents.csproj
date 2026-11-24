@@ -21,6 +21,8 @@
   <ItemGroup>
     <AssemblyMetadata Include="StateValueNetModel" Value="$(StateValueNetModel)" />
     <InternalsVisibleTo Include="Tests" />
+    <!-- The trade targets of a self-play run judge trades as TradeOffers does (TradeDecisions.AfterTrade) -->
+    <InternalsVisibleTo Include="SelfPlayCollector" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('$(StateValueNetModelPath)')">

@@ -67,6 +67,34 @@ namespace SelfPlayCollector
                 }
             }
 
+            // The data of a trade evaluation head: SelfPlayCollector trade-targets RUN_DIRECTORY OUTPUT [options]
+            if (args.Length >= 1 && args[0] == "trade-targets")
+            {
+                TradeTargetSettings targets;
+                try
+                {
+                    targets = TradeTargetSettings.Parse(args[1..]);
+                }
+                catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
+                {
+                    Console.Error.WriteLine(e.Message);
+                    Console.Error.WriteLine();
+                    Console.Error.WriteLine(TradeTargetSettings.Usage);
+                    return 1;
+                }
+                try
+                {
+                    TradeTargets.Run(targets, Console.Out);
+                    return 0;
+                }
+                catch (Exception e) when (e is InvalidOperationException or IOException)
+                {
+                    Console.Error.WriteLine(e.Message);
+                    if (e.InnerException != null) Console.Error.WriteLine(e.InnerException);
+                    return 1;
+                }
+            }
+
             CommandLine commandLine;
             try
             {
