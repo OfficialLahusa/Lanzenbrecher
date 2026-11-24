@@ -25,8 +25,8 @@ sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 try:
     import torch
     from probe_trade_head import (TradeHead, after_trade_features, batch_rows, candidate_worth, change_targets, code_slot, decision,
-                                  hand_value, load_trade_targets, position_decisions, reencoded_utilities, roles, row_inputs, top,
-                                  trade_numbers)
+                                  hand_value, load_trade_targets, position_decisions, reencoded_and_full, reencoded_utilities, roles,
+                                  row_inputs, top, trade_numbers)
     from state_to_vector import BASE_FEATURE_DIM, DERIVED_FEATURE_DIM, FEATURE_DIM, load_state_yaml, state_to_feature_vector
     from structured_net import StructuredValueNet
 except ImportError as error:  # pragma: no cover - depends on the environment
@@ -239,6 +239,47 @@ class TradeHeadTest(unittest.TestCase):
                 first = next(m for m in net.trunk if isinstance(m, torch.nn.Linear))
                 first.weight[:, start:start + parts["player_code"][0].numel()] = 0
                 torch.testing.assert_close(reencoded_utilities(net, x_before, x_after, torch.tensor([0])), torch.softmax(net(x_after), dim=1))
+
+    def test_the_changes_of_a_batch_are_the_net_on_each_traded_position(self):
+        state = load_state_yaml(MIDGAME)["GameState"]
+        # Two different positions: the midgame, and the midgame after seat 2 gave seat 3 a wool for a grain
+        states = [state, traded(state, 2, 3, hand(W=1), hand(G=1))]
+        vectors = [vector(s) for s in states]
+        # Position 0: seat 3 offers, to seat 2 (a lumber and two grain for a wool and an ore) and to seat 0 (a grain for a
+        # wool); position 1: seat 1 offers seat 0 two grain for a lumber
+        trades = [(0, 3, 2, hand(L=1, G=2), hand(W=1, O=1)), (0, 3, 0, hand(G=1), hand(W=1)), (1, 1, 0, hand(G=2), hand(L=1))]
+        data = {"features": np.stack(vectors), "actor": np.array([3, 1]), "first_row": np.array([0, 2]), "rows": np.array([2, 1]),
+                "terms": np.array([term(c, p, g, k) for c, (_, _, p, g, k) in enumerate(trades)], dtype=np.int16)}
+        torch.manual_seed(0)
+        net = StructuredValueNet(FEATURE_DIM, hidden=64, widths=(8, 4, 4, 16), relative_seats=False).eval()
+        with torch.no_grad():
+            rows, changes, full = reencoded_and_full(net, data, np.array([1, 0]), torch.device("cpu"))
+            self.assertEqual(rows.tolist(), [2, 0, 1])
+            for batch_row, global_row in enumerate(rows):
+                position, actor, partner, give, get = trades[global_row]
+                seats = roles([actor], [partner])[0]
+                before = torch.as_tensor(vectors[position][None])
+                utility_before = torch.softmax(net(before), dim=1)[0]
+                # The full net on the vectorizer's own vector of the traded position, independently of the feature-space trade
+                after = torch.as_tensor(vector(traded(states[position], actor, partner, give, get))[None])
+                direct = torch.softmax(net(after), dim=1)[0]
+                torch.testing.assert_close(full[batch_row], direct, atol=1e-5, rtol=0)
+                np.testing.assert_allclose(changes["full net"][batch_row], (direct - utility_before)[seats].numpy(), atol=1e-5)
+                # The re-encoded players: the trunk before the trade, the codes after it, in the same role order
+                reencoded = reencoded_utilities(net, before, after, torch.tensor([0]))[0]
+                np.testing.assert_allclose(changes["re-encoded players"][batch_row], (reencoded - utility_before)[seats].numpy(), atol=1e-5)
+
+    def test_a_residual_head_starts_at_its_base_and_reads_it(self):
+        torch.manual_seed(0)
+        head = TradeHead(features=6, code_width=3, hidden=8, inputs=32, zero_output=True)
+        args = (torch.randn(3, 32), torch.tensor([0, 0, 1]), torch.randn(2, 6), torch.randn(2, 4, 3), torch.tensor([0, 2]), torch.tensor([1, 1, 3]))
+        torch.testing.assert_close(head(*args), torch.zeros(3, 4))
+        # It learns: after a step its output moves
+        optimizer = torch.optim.SGD(head.parameters(), lr=0.1)
+        head(*args).sum().backward()
+        optimizer.step()
+        self.assertFalse(torch.allclose(head(*args), torch.zeros(3, 4)))
+        self.assertEqual(head.numbers.in_features, 32)
 
     def test_the_decisions_of_a_batch_judge_each_position_on_its_own_rows(self):
         rng = np.random.default_rng(0)

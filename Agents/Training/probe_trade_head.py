@@ -212,16 +212,40 @@ def position_decisions(data, chosen, rows, gains, rng, k=PRUNE):
     return results
 
 
+def reencoded_and_full(net, data, chosen, device):
+    """For the chosen positions (numpy): their rows (global indices, one position after the other), per row the change of
+    every player's utility in role order by the net with re-encoded players and by the full net on the traded features
+    (float32, utility units), and the full net's utilities after each trade in absolute seat order"""
+    rows_t, local_t = batch_rows(torch.as_tensor(data["first_row"]), torch.as_tensor(data["rows"]), torch.as_tensor(chosen))
+    rows, local = rows_t.numpy(), local_t.numpy()
+    position = chosen[local]
+    after = after_trade_features(data["features"][position], data["actor"][position], data["terms"][rows, 1],
+                                 data["terms"][rows, 2:7].astype(np.float32), data["terms"][rows, 7:12].astype(np.float32))
+    before = torch.as_tensor(data["features"][chosen], device=device)
+    after = torch.as_tensor(after, device=device)
+    local = torch.as_tensor(local, device=device)
+    utility_before = torch.softmax(net(before), dim=1)[local]
+    full = torch.softmax(net(after), dim=1)
+    reencoded = reencoded_utilities(net, before, after, local)
+    seats = torch.as_tensor(roles(data["actor"][position], data["terms"][rows, 1]), device=device)
+    changes = {name: (u.gather(1, seats) - utility_before.gather(1, seats)).cpu().numpy() for name, u in (("re-encoded players", reencoded), ("full net", full))}
+    return rows, changes, full
+
+
 class TradeHead(nn.Module):
     """28 numbers per row, with context the trunk's features per position and the codes of offerer and partner, to the
     change of every player's utility in the head's role order"""
 
-    def __init__(self, features, code_width, hidden=256, context=True):
+    def __init__(self, features, code_width, hidden=256, context=True, inputs=NUMBERS, zero_output=False):
         super().__init__()
-        self.numbers = nn.Linear(NUMBERS, hidden)
+        self.numbers = nn.Linear(inputs, hidden)
         self.context = nn.Linear(features, hidden) if context else None
         self.pair = nn.Linear(2 * code_width, hidden) if context else None
         self.body = nn.Sequential(nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 4))
+        if zero_output:
+            # A correction of a base prediction starts at none
+            nn.init.zeros_(self.body[-1].weight)
+            nn.init.zeros_(self.body[-1].bias)
 
     def forward(self, numbers, row_position, features=None, codes=None, offerer_slot=None, partner_slot=None):
         """numbers [rows, 28]; row_position [rows]: each row's position in the batch; features [positions, F]; codes
@@ -247,6 +271,9 @@ def main(argv=None) -> int:
     parser.add_argument("--hidden", type=int, default=256)
     parser.add_argument("--val-share", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--heads", default="trunk,numbers",
+                        help="heads to train: trunk (28 numbers with trunk and codes), numbers (28 numbers alone), residual (a correction "
+                             "of the re-encoded players, which also gets their changes as input)")
     parser.add_argument("--reencode", action="store_true",
                         help="also rank by the net with the trunk of the position before the trade and the player codes after it (no "
                              "training), and check the full net on the traded features against the stored utilities")
@@ -293,9 +320,13 @@ def main(argv=None) -> int:
         first_row = torch.as_tensor(data["first_row"], device=device)
         row_count = torch.as_tensor(data["rows"], device=device)
 
-        def predict(head, chosen):
+        def predict(name, head, chosen):
             rows, local = batch_rows(first_row, row_count, chosen)
             numbers, offerer_slot, partner_slot = row_inputs(terms, hands, actor, frames, chosen, rows, local)
+            if name == "residual":
+                # The re-encoded players' changes as input and as the base the head corrects
+                base = base_pp[rows]
+                return rows, base + head(torch.cat([numbers, base / 3], dim=1), local, features[chosen], codes[chosen], offerer_slot, partner_slot)
             return rows, head(numbers, local, features[chosen], codes[chosen], offerer_slot, partner_slot)
 
         # Whole games held out
@@ -304,8 +335,26 @@ def main(argv=None) -> int:
         held = np.flatnonzero(np.isin(data["game"], held_games))
         train = np.flatnonzero(~np.isin(data["game"], held_games))
         # No heads without training: then only the baselines and, if asked, the re-encoded players
-        heads = {} if args.epochs == 0 else {"trunk": TradeHead(features.shape[1], codes.shape[2], args.hidden).to(device),
-                                             "numbers": TradeHead(features.shape[1], codes.shape[2], args.hidden, context=False).to(device)}
+        kinds = {"trunk": lambda: TradeHead(features.shape[1], codes.shape[2], args.hidden),
+                 "numbers": lambda: TradeHead(features.shape[1], codes.shape[2], args.hidden, context=False),
+                 "residual": lambda: TradeHead(features.shape[1], codes.shape[2], args.hidden, inputs=NUMBERS + 4, zero_output=True)}
+        heads = {} if args.epochs == 0 else {name: kinds[name]().to(device) for name in args.heads.split(",") if name}
+        # The residual head's base: every row's changes by the re-encoded players, in percentage points (computed once,
+        # kept beside the probe's output)
+        base_pp = None
+        if "residual" in heads:
+            cache = os.path.join(args.out, "reencoded_changes.f32")
+            if os.path.exists(cache) and os.path.getsize(cache) == len(data["terms"]) * 16:
+                base = np.fromfile(cache, dtype="<f4").reshape(-1, 4)
+            else:
+                started, base = time.time(), np.zeros((len(data["terms"]), 4), dtype=np.float32)
+                with torch.no_grad():
+                    for start in range(0, count, args.positions_per_batch):
+                        rows_np, changes, _ = reencoded_and_full(net, data, np.arange(start, min(count, start + args.positions_per_batch)), device)
+                        base[rows_np] = changes["re-encoded players"]
+                base.astype("<f4").tofile(cache)
+                print(f"re-encoded players of all {len(base)} trades in {time.time() - started:.0f} s", flush=True)
+            base_pp = torch.as_tensor(100 * base, device=device)
         optimizers = {name: torch.optim.AdamW(head.parameters(), lr=args.lr, weight_decay=1e-4) for name, head in heads.items()}
         steps_per_epoch = max(1, len(train) // args.positions_per_batch)
         schedulers = {name: torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=args.lr, total_steps=args.epochs * steps_per_epoch)
@@ -317,21 +366,14 @@ def main(argv=None) -> int:
         def reencoded_gains(chosen, rows, local):
             """The utility changes in role order by the net with re-encoded players and by the full net on the traded
             features (both in float32), and the full net's deviation from the stored utilities"""
-            chosen_np, rows_np, local_np = chosen.cpu().numpy(), rows.cpu().numpy(), local.cpu().numpy()
-            position_np = chosen_np[local_np]
-            after_x = after_trade_features(data["features"][position_np], data["actor"][position_np], data["terms"][rows_np, 1],
-                                           data["terms"][rows_np, 2:7].astype(np.float32), data["terms"][rows_np, 7:12].astype(np.float32))
-            before = torch.as_tensor(data["features"][chosen_np], device=device)
-            after_x = torch.as_tensor(after_x, device=device)
-            utility_before = torch.softmax(net(before), dim=1)[local]
-            full = torch.softmax(net(after_x), dim=1)
-            reencoded = reencoded_utilities(net, before, after_x, local)
+            rows_np, changes, full = reencoded_and_full(net, data, chosen.cpu().numpy(), device)
+            if not np.array_equal(rows_np, rows.cpu().numpy()):
+                raise RuntimeError("the re-encoded rows are not the batch's rows")
             deviation = (full - after_stored[rows]).abs()
             check["max"] = max(check["max"], float(deviation.max()))
             check["sum"] += float(deviation.sum())
             check["count"] += deviation.numel()
-            seats = role_seats[rows]
-            return {name: (u.gather(1, seats) - utility_before.gather(1, seats)).cpu().numpy() for name, u in (("re-encoded players", reencoded), ("full net", full))}
+            return changes
 
         def evaluate(with_reencode=False):
             """Error of the predicted changes and the decision metrics on the held-out positions"""
@@ -346,7 +388,7 @@ def main(argv=None) -> int:
                     rows, local = batch_rows(first_row, row_count, chosen)
                     gains = {}
                     for name, head in heads.items():
-                        _, predicted = predict(head, chosen)
+                        _, predicted = predict(name, head, chosen)
                         errors[name].append((predicted[:, :2] - targets[rows, :2]).abs().cpu().numpy())
                         gains[name] = predicted.cpu().numpy() / 100
                     if with_reencode:
@@ -386,7 +428,7 @@ def main(argv=None) -> int:
             for step in range(steps_per_epoch):
                 chosen = torch.as_tensor(order[step * args.positions_per_batch:(step + 1) * args.positions_per_batch], device=device)
                 for name, head in heads.items():
-                    rows, predicted = predict(head, chosen)
+                    rows, predicted = predict(name, head, chosen)
                     loss = nn.functional.mse_loss(predicted, targets[rows])
                     optimizers[name].zero_grad(set_to_none=True)
                     loss.backward()
@@ -412,7 +454,7 @@ def main(argv=None) -> int:
             print("\nbest kept among the k best where an offer is worth making (lost):")
             for name, s in summary.items():
                 print(f"{name:<20}" + "".join(f"  k {k}: {s[f'hit{k}_offer']:.4f} ({s[f'loss{k}_offer']:.5f})" for k in (PRUNE, 32, 64)))
-        judged ="trunk" if "trunk" in summary else "re-encoded players" if "re-encoded players" in summary else None
+        judged = next((name for name in ("residual", "trunk", "re-encoded players") if name in summary), None)
         passed = judged is not None and summary[judged]["hit16_offer"] >= 0.95 and summary[judged]["loss16_offer"] < 0.001
         print(f"\npass mark (best in 16 at least 95 % and less than 0.001 lost where an offer is worth making), {judged}: {'passed' if passed else 'not passed'}")
         for name, head in heads.items():
