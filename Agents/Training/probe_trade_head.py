@@ -360,7 +360,7 @@ def main(argv=None) -> int:
         schedulers = {name: torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=args.lr, total_steps=args.epochs * steps_per_epoch)
                       for name, optimizer in optimizers.items()}
         print(f"{count} positions ({len(train)} training, {len(held)} held out in {len(held_games)} games), {len(terms)} trades, "
-              f"{len(terms) / count:.0f} per position, {sum(p.numel() for p in heads['trunk'].parameters()) if heads else 0} weights in the head", flush=True)
+              f"{len(terms) / count:.0f} per position, weights per head: {', '.join(f'{name} {sum(p.numel() for p in head.parameters())}' for name, head in heads.items()) or 'none'}", flush=True)
         check = {"max": 0.0, "sum": 0.0, "count": 0}
 
         def reencoded_gains(chosen, rows, local):
