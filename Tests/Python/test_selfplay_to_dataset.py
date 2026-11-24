@@ -17,7 +17,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 
 from policy_targets import gumbel_targets  # noqa: E402
-from selfplay_to_dataset import convert  # noqa: E402
+from selfplay_to_dataset import convert, main  # noqa: E402
 
 FEATURES = 5
 GAME_HEADER = "game,seed,finished,winner,vp0,vp1,vp2,vp3,rounds,actions,positions,searched_moves,seconds,record_chunk,record_offset,record_length"
@@ -196,6 +196,108 @@ class SelfPlayToDatasetTest(unittest.TestCase):
             self.assertEqual("visits", json.load(file)["kind"])
         with self.assertRaises(ValueError):
             convert([run], os.path.join(self.base, "other"), val=0.0, policy_target="other")
+
+    def write_gumbel_run(self, run):
+        """The run of the Gumbel target test: the kept positions are the first (actor 1, 3 moves, a value range) and the
+        third (actor 1, 2 moves, no range), the second belongs to a game without a result"""
+        write_run(run, ["1,5,1,0,10,2,2,2,20,100,2,50,1.0,0,0,1", "2,6,0,-1,4,4,4,4,90,3000,1,900,99.0,0,1,1"],
+                  ["1,0,5,2,1,8,8,0.6,0.2,0.1,0.1,0,0,0:6 2:2", "2,0,7,3,1,800,800,0.25,0.25,0.25,0.25,0,1,1:800",
+                   "1,1,9,4,1,800,800,0.2,0.3,0.3,0.2,0,2,0:300 1:500"], [np.zeros((3, FEATURES))])
+        nan = math.nan
+        self.write_policy(run, [[6, 0.30, 0.5], [0, nan, 0.2], [2, 0.20, 0.3],
+                                [10, 0.4, 0.5], [790, 0.6, 0.5],
+                                [300, 0.25, 0.4], [500, 0.35, 0.6]],
+                          [[0.1, 0.5], [0.2, 0.6], [nan, nan]])
+
+    def test_improved_root_value_replaces_the_deciders_entry_and_rescales_the_others(self):
+        run = os.path.join(self.base, "run")
+        self.write_gumbel_run(run)
+        nan = math.nan
+        output = os.path.join(self.base, "prepared")
+        self.assertEqual(2, convert([run], output, target_lambda=0.5, val=0.0, policy_target="gumbel", c_scale=0.05, root_value="improved"))
+
+        # The decider's value is the improved policy's expectation of the completed values: the unvisited move of the
+        # first position counts with v_mix = (0.2 + 8 * (0.5 * 0.30 + 0.3 * 0.20) / 0.8) / 9
+        first = gumbel_targets([0.5, 0.2, 0.3], [6, 0, 2], [0.30, nan, 0.20], c_scale=0.05, value_range=(0.1, 0.5), root_value=0.2)
+        mixed = (0.2 + 8 * (0.5 * 0.30 + 0.3 * 0.20) / 0.8) / 9
+        value_first = first[0] * 0.30 + first[1] * mixed + first[2] * 0.20
+        third = gumbel_targets([0.4, 0.6], [300, 500], [0.25, 0.35], c_scale=0.05, root_value=0.3)
+        value_third = third[0] * 0.25 + third[1] * 0.35
+        # Both differ from the recorded means, or the test would pass without the option
+        self.assertGreater(abs(value_first - 0.2), 0.01)
+        self.assertGreater(abs(value_third - 0.3), 0.01)
+
+        root_q = np.load(os.path.join(output, "root_q.npy"))
+        # The other seats keep their proportions and the sum of the four stays what the search recorded (1)
+        np.testing.assert_allclose(root_q[0], [0.6 * (1 - value_first) / 0.8, value_first, 0.1 * (1 - value_first) / 0.8, 0.1 * (1 - value_first) / 0.8], rtol=1e-5)
+        np.testing.assert_allclose(root_q[1], [0.2 * (1 - value_third) / 0.7, value_third, 0.3 * (1 - value_third) / 0.7, 0.2 * (1 - value_third) / 0.7], rtol=1e-5)
+        np.testing.assert_allclose(root_q.sum(axis=1), [1, 1], rtol=1e-5)
+        # The training target mixes the new values with the result (player 0 won)
+        np.testing.assert_allclose(np.load(os.path.join(output, "win_rates.npy")), 0.5 * np.eye(4)[[0, 0]] + 0.5 * root_q, rtol=1e-5)
+        # The policy targets are those of the recorded root value, not of the new one
+        np.testing.assert_allclose(np.load(os.path.join(output, "policy_targets.npy")), np.concatenate([first, third]), rtol=1e-5)
+        with open(os.path.join(output, "policy_target.json")) as file:
+            meta = json.load(file)
+        self.assertEqual("improved", meta["root_value"]["kind"])
+        self.assertEqual(2, meta["root_value"]["positions"])
+        self.assertAlmostEqual(((value_first - 0.2) + (value_third - 0.3)) / 2, meta["root_value"]["mean_shift"], places=5)
+
+        # Without the option the recorded means stay, and the file says so
+        plain = os.path.join(self.base, "plain")
+        convert([run], plain, val=0.0, policy_target="gumbel", c_scale=0.05)
+        np.testing.assert_allclose(np.load(os.path.join(plain, "root_q.npy")), [[0.6, 0.2, 0.1, 0.1], [0.2, 0.3, 0.3, 0.2]], rtol=1e-6)
+        with open(os.path.join(plain, "policy_target.json")) as file:
+            self.assertEqual("mean", json.load(file)["root_value"]["kind"])
+
+    def test_improved_root_value_with_visit_targets_takes_the_scale_given(self):
+        run = os.path.join(self.base, "run")
+        self.write_gumbel_run(run)
+        output = os.path.join(self.base, "prepared")
+        convert([run], output, val=0.0, policy_target="visits", c_scale=0.2, root_value="improved")
+        # The policy targets stay the visit shares, the value is that of the improved policy at the scale given
+        np.testing.assert_allclose(np.load(os.path.join(output, "policy_targets.npy")), [0.75, 0, 0.25, 0.375, 0.625], rtol=1e-6)
+        third = gumbel_targets([0.4, 0.6], [300, 500], [0.25, 0.35], c_scale=0.2, root_value=0.3)
+        self.assertAlmostEqual(third[0] * 0.25 + third[1] * 0.35, float(np.load(os.path.join(output, "root_q.npy"))[1][1]), places=5)
+
+    def test_improved_root_value_leaves_positions_without_priors_and_needs_the_value_files(self):
+        run = os.path.join(self.base, "run")
+        write_run(run, ["1,5,1,0,10,2,2,2,20,100,2,50,1.0,0,0,1"],
+                  ["1,0,5,2,0,800,800,1.0,0.0,0.0,0.0,0,0,0:600 2:200", "1,1,7,3,1,800,800,0.25,0.25,0.25,0.25,0,1,1:800",
+                   "1,2,9,4,1,800,800,0.2,0.3,0.3,0.2,0,2,0:300 1:500"], [np.zeros((3, FEATURES))])
+        nan = math.nan
+        # The second position has no priors: its recorded value stays. The first's decider holds the whole value, so
+        # what the improved value leaves is spread evenly over the others
+        self.write_policy(run, [[600, 0.9, 0.5], [0, nan, 0.2], [200, 0.7, 0.3], [0, nan, nan], [800, 0.5, nan], [300, 0.25, 0.4], [500, 0.35, 0.6]],
+                          [[0.1, 0.9], [0.2, 0.6], [0.2, 0.4]])
+        output = os.path.join(self.base, "prepared")
+        convert([run], output, val=0.0, policy_target="gumbel", root_value="improved")
+        root_q = np.load(os.path.join(output, "root_q.npy"))
+        first = gumbel_targets([0.5, 0.2, 0.3], [600, 0, 200], [0.9, nan, 0.7], c_scale=0.05, value_range=(0.1, 0.9), root_value=1.0)
+        mixed = (1.0 + 800 * (0.5 * 0.9 + 0.3 * 0.7) / 0.8) / 801
+        value = first[0] * 0.9 + first[1] * mixed + first[2] * 0.7
+        np.testing.assert_allclose(root_q[0], [value, (1 - value) / 3, (1 - value) / 3, (1 - value) / 3], rtol=1e-5)
+        np.testing.assert_allclose(root_q[1], [0.25, 0.25, 0.25, 0.25], rtol=1e-6)
+        with open(os.path.join(output, "policy_target.json")) as file:
+            self.assertEqual(2, json.load(file)["root_value"]["positions"])
+
+        # Runs without the recorded values have nothing to improve the root value from
+        os.remove(os.path.join(run, "policy_values.f32"))
+        with self.assertRaises(ValueError):
+            convert([run], os.path.join(self.base, "missing"), val=0.0, root_value="improved")
+        with self.assertRaises(ValueError):
+            convert([run], os.path.join(self.base, "other"), val=0.0, root_value="other")
+
+    def test_the_command_line_passes_the_root_value_on(self):
+        run = os.path.join(self.base, "run")
+        self.write_gumbel_run(run)
+        output = os.path.join(self.base, "prepared")
+        self.assertEqual(0, main([run, "--output", output, "--val", "0", "--policy-target", "gumbel", "--c-scale", "0.05", "--root-value", "improved"]))
+        third = gumbel_targets([0.4, 0.6], [300, 500], [0.25, 0.35], c_scale=0.05, root_value=0.3)
+        self.assertAlmostEqual(third[0] * 0.25 + third[1] * 0.35, float(np.load(os.path.join(output, "root_q.npy"))[1][1]), places=5)
+        # Without the option the recorded mean
+        plain = os.path.join(self.base, "plain")
+        self.assertEqual(0, main([run, "--output", plain, "--val", "0", "--policy-target", "gumbel"]))
+        self.assertAlmostEqual(0.3, float(np.load(os.path.join(plain, "root_q.npy"))[1][1]), places=6)
 
     def test_view_features_follow_the_positions(self):
         # views.f16 (SelfPlayCollector view-features) holds one row per line of samples.csv, of its own width

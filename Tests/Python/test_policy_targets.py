@@ -14,7 +14,7 @@ import numpy as np
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 
-from policy_targets import completed_q, gumbel_targets, visit_targets  # noqa: E402
+from policy_targets import completed_q, gumbel_targets, improved_value, visit_targets  # noqa: E402
 
 
 def softmax(logits):
@@ -98,6 +98,22 @@ class GumbelTargets(unittest.TestCase):
     def test_a_zero_prior_stays_near_zero(self):
         target = gumbel_targets([0.0, 0.5, 0.5], [0, 3, 3], [math.nan, 0.4, 0.6])
         self.assertLess(target[0], 1e-9)
+
+
+class ImprovedValue(unittest.TestCase):
+    def test_the_targets_expectation_of_the_completed_values(self):
+        # Visited moves count with their values, the unvisited one with v_mix = (0.4 + 4 / 0.8 * (0.5 * 0.6 + 0.3 * 0.2)) / 5
+        v_mix = (0.4 + 4 / 0.8 * (0.5 * 0.6 + 0.3 * 0.2)) / 5
+        value = improved_value([0.5, 0.3, 0.2], [3, 1, 0], [0.6, 0.2, math.nan], [0.7, 0.1, 0.2], root_value=0.4)
+        self.assertAlmostEqual(0.7 * 0.6 + 0.1 * 0.2 + 0.2 * v_mix, value)
+
+    def test_it_weighs_by_the_target_not_by_the_visits(self):
+        # The mean over the visits would be 0.3 * 0.9 + 0.7 * 0.1 = 0.34: a search that had to spread its visits
+        self.assertAlmostEqual(0.9 * 0.9 + 0.1 * 0.1, improved_value([0.5, 0.5], [300, 700], [0.9, 0.1], [0.9, 0.1], root_value=0.34))
+
+    def test_a_single_visited_move_gives_its_value(self):
+        target = gumbel_targets([0.2, 0.8], [0, 5], [math.nan, 1.0], root_value=1.0)
+        self.assertAlmostEqual(1.0, improved_value([0.2, 0.8], [0, 5], [math.nan, 1.0], target, root_value=1.0))
 
 
 if __name__ == "__main__":

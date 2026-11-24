@@ -8,7 +8,12 @@ root q0..q3, the row of its features and the root visits) and states_c*.f16 (flo
 Writes into the output directory, one row per position of the games with a result (games stopped at the action
 limit are left out):
 - states.npy (n, features) float16
-- root_q.npy (n, 4) float32: the search's value of the position
+- root_q.npy (n, 4) float32: the search's value of the position, its mean result per player over all the root's visits;
+  with --root-value improved the deciding player's entry is instead the improved policy's expectation of the moves'
+  completed values (policy_targets.improved_value on the Gumbel target at --c-scale and --c-visit, from the run's
+  recorded values), the other players' entries scaled so the four keep their sum. The mean counts what the search spent
+  on moves it turned down, so it lies below the value of the move it settles on, the more the wider the root spreads
+  its visits. Positions without recorded priors keep the mean
 - winners.npy (n,) int8: the game's winner
 - win_rates.npy (n, 4) float32: the training target, lambda * one-hot(winner) + (1 - lambda) * root_q
 - placements.npy (n, 4, 4), vp_shares.npy (n, 4), rounds_left.npy (n,): the auxiliary labels from the game's end
@@ -29,7 +34,7 @@ If every run has the policy files of SelfPlayCollector (policy_counts.i32 and th
   distillation margin, for visit shares before the temperature) and their mean entropy
 
 Usage: python selfplay_to_dataset.py RUN [RUN ...] --output DIR [--target-lambda 0.5] [--val 0.1] [--test 0.0] [--seed 42]
-       [--policy-target visits|gumbel] [--c-scale 0.05] [--c-visit 50]
+       [--policy-target visits|gumbel] [--c-scale 0.05] [--c-visit 50] [--root-value mean|improved]
 """
 
 import argparse
@@ -42,10 +47,11 @@ import sys
 import numpy as np
 
 from playout_results import PLAYER_COUNT, placements
-from policy_targets import gumbel_targets
+from policy_targets import gumbel_targets, improved_value
 from split_dataset import split_indices
 
 POLICY_TARGETS = ("visits", "gumbel")
+ROOT_VALUES = ("mean", "improved")
 VALUES_FILE, RANGES_FILE = "policy_values.f32", "policy_ranges.f32"
 # Raw visits, the decider's value and the prior per move in VALUES_FILE
 FLOATS_PER_MOVE = 3
@@ -102,10 +108,13 @@ VIEWS_FILE = "views.f16"
 
 
 
-def read_policy(run_dir: str, arrays: dict, max_tokens: int, policy_target: str = "visits", c_scale: float = 0.05, c_visit: float = 50.0):
+def read_policy(run_dir: str, arrays: dict, max_tokens: int, policy_target: str = "visits", c_scale: float = 0.05, c_visit: float = 50.0,
+                root_value: str = "mean"):
     """The encoded legal moves and targets of the run's kept positions (see the module docstring), how many of them fell
-    back to their visit shares for lack of priors, and where the run recorded the priors the sums over those positions of
-    the targets' KL from the priors (the distillation margin) and of their entropies, with the number of such positions"""
+    back to their visit shares for lack of priors, where the run recorded the priors the sums over those positions of
+    the targets' KL from the priors (the distillation margin) and of their entropies, with the number of such positions,
+    and with root_value "improved" per kept position the decider's value under the improved policy (NaN where the run
+    recorded no priors; None for "mean")"""
     counts = np.fromfile(os.path.join(run_dir, "policy_counts.i32"), dtype="<i4").astype(np.int64)
     starts = np.concatenate([[0], np.cumsum(counts)])
     tokens = np.fromfile(os.path.join(run_dir, "policy_tokens.i16"), dtype="<i2").reshape(-1, max_tokens)
@@ -122,12 +131,15 @@ def read_policy(run_dir: str, arrays: dict, max_tokens: int, policy_target: str 
     recorded_values = all(os.path.exists(path) for path in paths)
     if policy_target == "gumbel" and not recorded_values:
         raise ValueError(f"{run_dir} has no {VALUES_FILE} and {RANGES_FILE} (collected before they were recorded), so no Gumbel targets")
+    if root_value == "improved" and not recorded_values:
+        raise ValueError(f"{run_dir} has no {VALUES_FILE} and {RANGES_FILE} (collected before they were recorded), so no improved root value")
     if recorded_values:
         move_values = np.fromfile(paths[0], dtype="<f4").reshape(-1, FLOATS_PER_MOVE)
         ranges = np.fromfile(paths[1], dtype="<f4").reshape(-1, 2)
         if len(move_values) != starts[-1] or len(ranges) != len(counts):
             raise ValueError(f"{run_dir}: {VALUES_FILE} or {RANGES_FILE} don't match the policy files")
     targets = np.zeros(len(rows), dtype=np.float32)
+    improved = np.full(len(lines), np.nan) if root_value == "improved" else None
     fallbacks = 0
     kl_sum, entropy_sum, with_priors = 0.0, 0.0, 0
     offset = 0
@@ -148,11 +160,16 @@ def read_policy(run_dir: str, arrays: dict, max_tokens: int, policy_target: str 
                 # No priors (a search that reused its root's): the visits stay the target
                 prior = None
                 fallbacks += policy_target == "gumbel"
-            elif policy_target == "gumbel":
+            elif policy_target == "gumbel" or improved is not None:
                 low, high = ranges[line]
                 value_range = None if np.isnan(low) or np.isnan(high) else (float(low), float(high))
-                root_value = float(arrays["q"][i][arrays["actor"][i]])
-                shares = gumbel_targets(prior, raw, q, c_visit=c_visit, c_scale=c_scale, value_range=value_range, root_value=root_value)
+                # The decider's recorded mean completes the unvisited moves' values, in the target and in the new value
+                recorded_mean = float(arrays["q"][i][arrays["actor"][i]])
+                gumbel = gumbel_targets(prior, raw, q, c_visit=c_visit, c_scale=c_scale, value_range=value_range, root_value=recorded_mean)
+                if policy_target == "gumbel":
+                    shares = gumbel
+                if improved is not None:
+                    improved[i] = improved_value(prior, raw, q, gumbel, root_value=recorded_mean)
         if prior is not None:
             # How far the target moves from the net's priors, and how sharp it is
             kept = shares > 0
@@ -161,13 +178,33 @@ def read_policy(run_dir: str, arrays: dict, max_tokens: int, policy_target: str 
             with_priors += 1
         targets[offset:offset + count] = shares
         offset += count
-    return kept_counts, tokens[rows], weights[rows], targets, fallbacks, (kl_sum, entropy_sum, with_priors)
+    return kept_counts, tokens[rows], weights[rows], targets, fallbacks, (kl_sum, entropy_sum, with_priors), improved
+
+
+def with_improved_root_values(q: np.ndarray, actors: np.ndarray, improved: np.ndarray) -> np.ndarray:
+    """The root values with the deciding player's entry replaced by its improved value wherever there is one (not NaN):
+    the other players' entries are scaled so the four keep their sum, or share the rest evenly where they had none."""
+    q = np.array(q, dtype=np.float64)
+    for i in np.flatnonzero(~np.isnan(improved)):
+        actor = actors[i]
+        total, old = q[i].sum(), q[i, actor]
+        # A value within what the four hold together
+        new = min(max(float(improved[i]), 0.0), total)
+        others = np.arange(q.shape[1]) != actor
+        if total - old > 1e-9:
+            q[i, others] *= (total - new) / (total - old)
+        else:
+            q[i, others] = (total - new) / others.sum()
+        q[i, actor] = new
+    return q.astype(np.float32)
 
 
 def convert(runs, output_dir: str, target_lambda: float = 0.5, val: float = 0.1, test: float = 0.0, seed: int = 42,
-            policy_target: str = "visits", c_scale: float = 0.05, c_visit: float = 50.0):
+            policy_target: str = "visits", c_scale: float = 0.05, c_visit: float = 50.0, root_value: str = "mean"):
     if policy_target not in POLICY_TARGETS:
         raise ValueError(f"Unknown policy target \"{policy_target}\" ({', '.join(POLICY_TARGETS)})")
+    if root_value not in ROOT_VALUES:
+        raise ValueError(f"Unknown root value \"{root_value}\" ({', '.join(ROOT_VALUES)})")
     os.makedirs(output_dir, exist_ok=True)
     parts = [(run, *read_run(run)) for run in runs]
     feature_dims = {dim for _, dim, _, _ in parts}
@@ -214,7 +251,34 @@ def convert(runs, output_dir: str, target_lambda: float = 0.5, val: float = 0.1,
     def joined(name):
         return np.concatenate([arrays[name] for _, _, arrays, _ in parts])
 
+    # The policy files first: the root values may take the improved policy's value from them
+    has_policy = all(os.path.exists(os.path.join(run, name)) for run, *_ in parts for name in POLICY_FILES)
+    policy, layouts = None, []
+    if has_policy:
+        for run, *_ in parts:
+            with open(os.path.join(run, "policy_layout.json"), encoding="utf-8") as file:
+                layouts.append(json.load(file))
+        if any(layout != layouts[0] for layout in layouts):
+            raise ValueError("The runs encode the moves differently (policy_layout.json)")
+        max_tokens = layouts[0]["max_tokens"][0]
+        policy = [read_policy(run, arrays, max_tokens, policy_target, c_scale, c_visit, root_value) for run, _, arrays, _ in parts]
+    elif policy_target == "gumbel":
+        raise ValueError("Gumbel targets need the runs' policy files")
+    elif root_value == "improved":
+        raise ValueError("The improved root value needs the runs' policy files")
+
     winners, vp, q = joined("winner"), joined("vp"), joined("q")
+    root_value_info = {"kind": root_value}
+    if root_value == "improved":
+        improved = np.concatenate([part[6] for part in policy])
+        actors = joined("actor")
+        changed = np.flatnonzero(~np.isnan(improved))
+        recorded = q[changed, actors[changed]].astype(np.float64)
+        q = with_improved_root_values(q, actors, improved)
+        root_value_info.update(positions=int(len(changed)),
+                               mean_shift=float(np.mean(q[changed, actors[changed]] - recorded)) if len(changed) else 0.0)
+        print(f"root values (improved): the decider's value moves by {root_value_info['mean_shift']:+.4f} on average "
+              f"over {len(changed)} of {len(q)} positions")
     one_hot = np.eye(PLAYER_COUNT, dtype=np.float32)[winners]
     vp_totals = vp.sum(axis=1, keepdims=True)
     match_seeds = joined("seed")
@@ -232,15 +296,7 @@ def convert(runs, output_dir: str, target_lambda: float = 0.5, val: float = 0.1,
     for name, array in labels.items():
         np.save(os.path.join(output_dir, f"{name}.npy"), array)
 
-    if all(os.path.exists(os.path.join(run, name)) for run, *_ in parts for name in POLICY_FILES):
-        layouts = []
-        for run, *_ in parts:
-            with open(os.path.join(run, "policy_layout.json"), encoding="utf-8") as file:
-                layouts.append(json.load(file))
-        if any(layout != layouts[0] for layout in layouts):
-            raise ValueError("The runs encode the moves differently (policy_layout.json)")
-        max_tokens = layouts[0]["max_tokens"][0]
-        policy = [read_policy(run, arrays, max_tokens, policy_target, c_scale, c_visit) for run, _, arrays, _ in parts]
+    if has_policy:
         counts = np.concatenate([part[0] for part in policy])
         np.save(os.path.join(output_dir, "policy_offsets.npy"), np.concatenate([[0], np.cumsum(counts)]).astype(np.int64))
         for i, name in enumerate(("policy_tokens", "policy_weights", "policy_targets"), start=1):
@@ -259,10 +315,10 @@ def convert(runs, output_dir: str, target_lambda: float = 0.5, val: float = 0.1,
                         mean_entropy=sum(part[5][1] for part in policy) / with_priors)
             print(f"policy targets ({policy_target}): KL from the priors {kind['mean_kl_prior']:.4f}, entropy {kind['mean_entropy']:.4f} "
                   f"on average over {with_priors} positions")
+        # Which root value the value targets mix in (see the module docstring)
+        kind["root_value"] = root_value_info
         with open(os.path.join(output_dir, "policy_target.json"), "w", encoding="utf-8") as file:
             json.dump(kind, file, indent=2)
-    elif policy_target == "gumbel":
-        raise ValueError("Gumbel targets need the runs' policy files")
 
     # Split by game; without a test share everything that isn't validation is training
     groups = labels["groups"]
@@ -295,10 +351,13 @@ def main(argv=None) -> int:
     parser.add_argument("--policy-target", choices=POLICY_TARGETS, default="visits")
     parser.add_argument("--c-scale", type=float, default=0.05, help="Gumbel targets: scale of the values (normalized to the tree's range)")
     parser.add_argument("--c-visit", type=float, default=50.0, help="Gumbel targets: visits added to the most visited move's in the scale")
+    # The root value the value targets mix in: the search's mean over all its visits, or the improved policy's value
+    parser.add_argument("--root-value", choices=ROOT_VALUES, default="mean",
+                        help="improved: the decider's root value is the Gumbel target's expectation of the completed values (at --c-scale and --c-visit)")
     args = parser.parse_args(argv)
 
     runs = sorted({path for pattern in args.runs for path in (glob.glob(pattern) or [pattern])})
-    convert(runs, args.output, args.target_lambda, args.val, args.test, args.seed, args.policy_target, args.c_scale, args.c_visit)
+    convert(runs, args.output, args.target_lambda, args.val, args.test, args.seed, args.policy_target, args.c_scale, args.c_visit, args.root_value)
     return 0
 
 

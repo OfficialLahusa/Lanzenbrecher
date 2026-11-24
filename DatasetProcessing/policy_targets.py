@@ -69,3 +69,12 @@ def gumbel_targets(prior, visits, q, c_visit: float = 50.0, c_scale: float = 0.1
     logits -= logits.max()
     target = np.exp(logits)
     return target / target.sum()
+
+
+def improved_value(prior, visits, q, target, root_value=None) -> float:
+    """The position's value under a target: the target's expectation of the completed values (sum over the moves of
+    target * completed Q). Unlike the search's mean over all its visits it does not count what the search spent on moves
+    it then turned down: a root that spreads its visits (Sequential Halving, root noise) records a mean below the value
+    of the move it settles on."""
+    target = np.asarray(target, dtype=np.float64)
+    return float(target @ completed_q(prior, visits, q, root_value))
