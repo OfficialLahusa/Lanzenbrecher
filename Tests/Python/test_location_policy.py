@@ -163,6 +163,31 @@ class LocationPolicyTest(unittest.TestCase):
                 q[key] += 1.0
             self.assertEqual(changed(logits, model(q, rows, tokens, weights)), [2])
 
+    def test_the_hybrid_adds_the_place_scorers_to_the_token_readout(self):
+        torch.manual_seed(1)
+        model = LocationPolicyHead(LAYOUT, FEATURES, 19, 213, WIDTHS, dim=8, hidden=9, residual=True).eval()
+        p = parts()
+        rows, tokens, weights = moves((0, [SETTLEMENT, I0 + 5]), (1, [ROAD, E0 + 7]), (2, [ROBBER, T0 + LAND_TILES[3], V0 + 2]),
+                                      (0, [END_TURN]))
+        with torch.no_grad():
+            # With the scorers' outputs at zero every logit is the token readout's
+            for scorer in (model.intersections, model.edges, model.robber):
+                scorer.out.weight.zero_()
+                scorer.out.bias.zero_()
+            torch.testing.assert_close(model(p, rows, tokens, weights), model.tokens(p, rows, tokens, weights))
+            # A scorer's bias moves exactly its kind's moves by that much
+            model.edges.out.bias.fill_(0.5)
+            difference = model(p, rows, tokens, weights) - model.tokens(p, rows, tokens, weights)
+            torch.testing.assert_close(difference, torch.tensor([0.0, 0.5, 0.0, 0.0]))
+            # Codes still reach only their own moves, and the token readout still reaches the place moves
+            model.intersections.out.weight.normal_()
+            before = model(p, rows, tokens, weights)
+            q = {k: v.clone() for k, v in p.items()}
+            q["intersection_code"][0, 5] += 1.0
+            self.assertEqual(changed(before, model(q, rows, tokens, weights)), [0])
+            model.tokens.embeddings.weight[I0 + 5] += 1.0
+            self.assertEqual(changed(before, model(p, rows, tokens, weights)), [0])
+
     def test_a_batch_of_place_moves_learns(self):
         # Gradients reach the place scorers, and fitting one row's targets lowers its cross-entropy
         torch.manual_seed(0)

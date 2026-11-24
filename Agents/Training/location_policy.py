@@ -64,9 +64,12 @@ class _PlaceScorer(nn.Module):
 
 
 class LocationPolicyHead(nn.Module):
-    def __init__(self, layout, features, types, vocabulary, widths, dim=64, hidden=64):
-        """layout: the token layout (policy_layout.json), widths: the codes' widths (tile, intersection, edge, player)"""
+    def __init__(self, layout, features, types, vocabulary, widths, dim=64, hidden=64, residual=False):
+        """layout: the token layout (policy_layout.json), widths: the codes' widths (tile, intersection, edge, player);
+        residual: the place scorers add to the token readout instead of replacing it (the hybrid, which keeps the trunk's
+        global view of a place, e.g. where a road leads, next to the place's local code)"""
         super().__init__()
+        self.residual = residual
         tile, intersection, edge, player = widths
         self.tokens = TokenPolicyHead(features, types, vocabulary, dim)
         self.intersections = _PlaceScorer(intersection, features, len(INTERSECTION_TYPES), hidden)
@@ -101,7 +104,7 @@ class LocationPolicyHead(nn.Module):
             picked = torch.nonzero(torch.isin(types, kind)).squeeze(1)
             if len(picked):
                 values = scorer(codes, features, rows[picked], tokens[picked, 1] - start, self.type_slot[types[picked]])
-                logits = logits.index_put((picked,), values.to(logits.dtype))
+                logits = self._place(logits, picked, values)
 
         picked = torch.nonzero(types == ROBBER).squeeze(1)
         if len(picked):
@@ -112,5 +115,10 @@ class LocationPolicyHead(nn.Module):
             seat = (parts["acting"][row] + relative - parts["frame"][row]) % PLAYER_COUNT
             victim = torch.where((relative > 0)[:, None], parts["player_code"][row, seat], self.no_victim.to(features.dtype).expand(len(picked), -1))
             values = self.robber(parts["tile_code"], features, row, tiles, torch.zeros_like(row), extra=self.victim(victim))
-            logits = logits.index_put((picked,), values.to(logits.dtype))
+            logits = self._place(logits, picked, values)
         return logits
+
+    def _place(self, logits, picked, values):
+        """The picked moves' logits: the scorer's values, or in the hybrid the token readout plus them"""
+        values = values.to(logits.dtype)
+        return logits.index_put((picked,), logits[picked] + values if self.residual else values)

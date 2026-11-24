@@ -112,7 +112,9 @@ def main(argv=None) -> int:
         val_loader = DataLoader(Subset(mixed, val_indices), shuffle=False, **loader_args)
 
         heads = {"token": TokenPolicyHead(features, types, vocabulary, net.policy_dim).to(device),
-                 "location": LocationPolicyHead(layout, features, types, vocabulary, widths, dim=net.policy_dim, hidden=args.hidden).to(device)}
+                 "location": LocationPolicyHead(layout, features, types, vocabulary, widths, dim=net.policy_dim, hidden=args.hidden).to(device),
+                 "hybrid": LocationPolicyHead(layout, features, types, vocabulary, widths, dim=net.policy_dim, hidden=args.hidden,
+                                              residual=True).to(device)}
         optimizers = {name: torch.optim.AdamW(head.parameters(), lr=args.lr, weight_decay=1e-4) for name, head in heads.items()}
         print(f"{len(train_indices)} sources, {sum(len(i) for i in train_indices)} training and {len(val_indices)} held-out rows, "
               f"heads: token {sum(p.numel() for p in heads['token'].parameters())} and location "
@@ -175,11 +177,13 @@ def main(argv=None) -> int:
                   + ", ".join(f"{name} {total / max(steps, 1):.4f}" for name, total in running.items())
                   + ", held-out KL " + ", ".join(f"{name} {s['all']:.4f}" for name, s in scores.items()), flush=True)
 
-        # Per kind of decision: rows, the net's own head, the control, the location head and its change against the control
-        print(f"\n{'decision (top move)':<26}{'rows':>9}{'own':>9}{'token':>9}{'location':>10}{'change':>9}")
+        # Per kind of decision: rows, the net's own head, the control, then each new head with its change against the control
+        others = [name for name in heads if name != "token"]
+        print(f"\n{'decision (top move)':<26}{'rows':>9}{'own':>9}{'token':>9}" + "".join(f"{name:>10}{'change':>9}" for name in others))
         for label, count in sorted(counts.items(), key=lambda item: -item[1]):
-            own, token, location = (scores[name][label] for name in ("own", "token", "location"))
-            print(f"{label:<26}{count:>9}{own:>9.4f}{token:>9.4f}{location:>10.4f}{100 * (location - token) / token:>8.1f}%")
+            token = scores["token"][label]
+            print(f"{label:<26}{count:>9}{scores['own'][label]:>9.4f}{token:>9.4f}"
+                  + "".join(f"{scores[name][label]:>10.4f}{100 * (scores[name][label] - token) / token:>8.1f}%" for name in others))
         for name, head in heads.items():
             torch.save(head.state_dict(), os.path.join(args.out, f"{name}_head.pt"))
         with open(os.path.join(args.out, "probe.json"), "w", encoding="utf-8") as file:
