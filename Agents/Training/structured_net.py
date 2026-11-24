@@ -130,6 +130,18 @@ class StructuredValueNet(nn.Module):
     def encode(self, x, raw=None):
         """The trunk's input, the players' encodings in relative order and the frame: the absolute seat of relative
         player 0 (the player to act, or 0 without relative seats)"""
+        parts = self._encode_parts(x, raw)
+        return parts["trunk_in"], parts["player_code"], parts["frame"]
+
+    def policy_parts(self, x, raw=None):
+        """What a policy head can read (location_policy.py): the trunk's features, the codes of every land tile (in
+        LAND_TILES order), intersection, edge and player (players in the encoding's order: relative player p is
+        absolute seat frame + p), the frame and the player to act"""
+        parts = self._encode_parts(x, raw)
+        parts["features"] = self.trunk(F.pad(parts.pop("trunk_in"), (0, self.trunk_padding)))
+        return parts
+
+    def _encode_parts(self, x, raw=None):
         raw = x if raw is None else raw
         normalized = self._normalize(x)
         acting = self._acting(raw)
@@ -168,7 +180,8 @@ class StructuredValueNet(nn.Module):
         trunk_in = torch.cat([tile_code.flatten(1), intersection_code.flatten(1), edge_code.flatten(1), player_code.flatten(1),
                               relative[:, self.global_features],
                               (acting[:, None] == torch.arange(PLAYER_COUNT, device=acting.device)[None, :]).to(relative.dtype)], dim=1)
-        return trunk_in, player_code, frame
+        return {"trunk_in": trunk_in, "tile_code": tile_code, "intersection_code": intersection_code, "edge_code": edge_code,
+                "player_code": player_code, "frame": frame, "acting": acting}
 
     def forward_all(self, x, raw=None):
         """Value logits and, if present, the outputs of the aux heads and the policy queries, in absolute seat order"""
