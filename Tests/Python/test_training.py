@@ -21,7 +21,8 @@ try:
     import torch
     from export_onnx import export_model, output_difference
     from state_value_net import StateValueModule, masked_kl, policy_cross_entropy, sibling_ranking
-    from train import GroupBatchSampler, MixedDataset, MixSampler, StateDataset, policy_dirs, td_targets, widen_state_dict
+    from train import (GroupBatchSampler, MixedDataset, MixSampler, StateDataset, build_parser, default_num_workers, policy_dirs,
+                       td_targets, widen_state_dict)
 except ImportError as error:  # pragma: no cover - depends on the environment
     IMPORT_ERROR = error
 else:
@@ -150,6 +151,14 @@ class TrainingTest(unittest.TestCase):
         torch.testing.assert_close(same["model.net.0.weight"], old.state_dict()["model.net.0.weight"])
         with self.assertRaises(ValueError):
             widen_state_dict(wide.state_dict(), 8)
+
+    def test_the_loaders_start_8_workers_on_windows_and_16_elsewhere(self):
+        # On Windows every worker commits ~5.9 GB, and the train and validation loader each start this many
+        self.assertEqual(default_num_workers("nt"), 8)
+        self.assertEqual(default_num_workers("posix"), 16)
+        # The command line takes the default of the system it runs on, and an explicit value still wins
+        self.assertEqual(build_parser().parse_args([]).num_workers, default_num_workers(os.name))
+        self.assertEqual(build_parser().parse_args(["--num-workers", "3"]).num_workers, 3)
 
     def test_a_source_can_give_another_feature_file(self):
         with tempfile.TemporaryDirectory() as directory:

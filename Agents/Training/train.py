@@ -488,7 +488,13 @@ def set_normalization(model, full_ds, train_idx, args):
     print(f"Input normalization: {scaled} of {in_dim} features standardized, the binary ones unchanged")
 
 
-def main():
+def default_num_workers(os_name=None):
+    """Data loader workers when --num-workers isn't given: on Windows each worker commits about 5.9 GB and the train and
+    validation loader each start this many, so 2 x 16 came close to the commit limit there, 2 x 8 is safe"""
+    return 8 if (os_name or os.name) == "nt" else 16
+
+
+def build_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--states", default="dataset/states.npy")
     # Die Feature-Datei der --data-Verzeichnisse: states.npy oder views.npy (Sicht des Sitzes mit Belief-Block, ViewVectorizer)
@@ -530,7 +536,7 @@ def main():
     parser.add_argument("--devices", type=int, default=1)
     # bf16-mixed auf Ampere oder neuer, sonst 16-mixed
     parser.add_argument("--precision", default="bf16-mixed")
-    parser.add_argument("--num-workers", type=int, default=16)
+    parser.add_argument("--num-workers", type=int, default=default_num_workers())
     # Statt --states/--labels/--train-idx/--val-idx/--aux-dir: vorbereitete Verzeichnisse mit Anteil, z.B. Self-Play und v2
     # gemischt (--data selfplay_iter1@0.5 --data prepared_v2@0.5); validiert wird auf der ersten Quelle
     parser.add_argument("--data", action="append", default=None)
@@ -555,7 +561,11 @@ def main():
     # Policy-Targets einer Quelle aus einem anderen Verzeichnis (eine Zeile pro State der Quelle), z.B. die Reanalyse von v2
     # (DatasetCollector --reanalyze): --policy-dir QUELLE=VERZEICHNIS, wiederholbar
     parser.add_argument("--policy-dir", action="append", default=[])
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
 
     # Eintrag in der Run-Registry (runlog.py): Kommandozeile, Commit, Daten und am Ende der beste Checkpoint
     with runlog.begin("train", name=os.path.basename(os.path.normpath(args.checkpoint_dir)) if args.checkpoint_dir else None,
