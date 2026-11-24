@@ -8,6 +8,7 @@ Skipped when torch is not installed.
 Run from the repository root:  python -m unittest discover -s Tests/Python -v
 """
 
+import copy
 import csv
 import json
 import os
@@ -19,11 +20,15 @@ import numpy as np
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "Agents", "Training"))
+sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 
 try:
     import torch
-    from probe_trade_head import (TradeHead, batch_rows, candidate_worth, change_targets, code_slot, decision, hand_value,
-                                  load_trade_targets, position_decisions, roles, row_inputs, top, trade_numbers)
+    from probe_trade_head import (TradeHead, after_trade_features, batch_rows, candidate_worth, change_targets, code_slot, decision,
+                                  hand_value, load_trade_targets, position_decisions, reencoded_utilities, roles, row_inputs, top,
+                                  trade_numbers)
+    from state_to_vector import BASE_FEATURE_DIM, DERIVED_FEATURE_DIM, FEATURE_DIM, load_state_yaml, state_to_feature_vector
+    from structured_net import StructuredValueNet
 except ImportError as error:  # pragma: no cover - depends on the environment
     IMPORT_ERROR = error
 else:
@@ -31,6 +36,21 @@ else:
 
 # Resource order of the C# side: lumber, brick, wool, grain, ore
 L, B, W, G, O = range(5)
+RESOURCES = ["Lumber", "Brick", "Wool", "Grain", "Ore"]
+MIDGAME = os.path.join(REPO, "Tests", "Fixtures", "Vectorizer", "midgame.yaml")
+
+
+def traded(state, actor, partner, give, get):
+    """The YAML state after the actor gives one set of cards to the partner and gets the other"""
+    state = copy.deepcopy(state)
+    for r, name in enumerate(RESOURCES):
+        state["Players"][actor]["ResourceCards"][name] += int(get[r] - give[r])
+        state["Players"][partner]["ResourceCards"][name] += int(give[r] - get[r])
+    return state
+
+
+def vector(state):
+    return np.asarray(state_to_feature_vector(copy.deepcopy(state)), dtype=np.float32)
 
 
 def hand(**cards):
@@ -175,6 +195,50 @@ class TradeHeadTest(unittest.TestCase):
         full = TradeHead(2048, 128, 256)
         per_row = full.numbers.weight.numel() + sum(m.weight.numel() for m in full.body if isinstance(m, torch.nn.Linear))
         self.assertEqual(per_row, 28 * 256 + 256 * 256 + 256 * 4)
+
+    def test_a_trade_in_feature_space_is_the_vectorizer_on_the_traded_position(self):
+        state = load_state_yaml(MIDGAME)["GameState"]
+        before = vector(state)
+        # Seat 3 (L2 W1 G4 O2) gives a lumber and two grain to seat 2 (L2 W3 O3) for a wool and an ore, and in a second row
+        # seat 1 (G2) gives two grain to seat 0 (L1 W3 O1) for a lumber
+        trades = [(3, 2, hand(L=1, G=2), hand(W=1, O=1)), (1, 0, hand(G=2), hand(L=1))]
+        actor, partner = np.array([a for a, _, _, _ in trades]), np.array([p for _, p, _, _ in trades])
+        give, get = np.stack([g for _, _, g, _ in trades]), np.stack([g for _, _, _, g in trades])
+        after = after_trade_features(np.stack([before, before]), actor, partner, give, get)
+        for row, (a, p, g, k) in enumerate(trades):
+            np.testing.assert_allclose(after[row], vector(traded(state, a, p, g, k)), atol=1e-6, err_msg=f"trade {row}")
+        # The derived features changed (seat 3 can afford a city now), so they were recomputed, not copied
+        derived = slice(BASE_FEATURE_DIM, BASE_FEATURE_DIM + DERIVED_FEATURE_DIM)
+        self.assertTrue((after[0, derived] != before[derived]).any())
+        # The input stays untouched
+        np.testing.assert_array_equal(before, vector(state))
+
+    def test_reencoding_only_the_players_is_the_net_where_the_trunk_ignores_the_player_codes(self):
+        state = load_state_yaml(MIDGAME)["GameState"]
+        before = vector(state)
+        give, get = hand(L=1, G=2), hand(W=1, O=1)
+        after = after_trade_features(before[None], np.array([3]), np.array([2]), give[None], get[None])
+        x_before, x_after = torch.as_tensor(before[None]), torch.as_tensor(after)
+        for relative in (False, True):
+            torch.manual_seed(0)
+            net = StructuredValueNet(FEATURE_DIM, hidden=64, widths=(8, 4, 4, 16), relative_seats=relative).eval()
+            with torch.no_grad():
+                full = torch.softmax(net(x_after), dim=1)
+                approx = reencoded_utilities(net, x_before, x_after, torch.tensor([0]))
+                # The trunk reads the player codes, so the approximation differs from the net
+                self.assertFalse(torch.allclose(approx, full, atol=1e-6), f"relative {relative}")
+                # A trade of nothing gives the net's own utilities, in absolute seat order
+                torch.testing.assert_close(reencoded_utilities(net, x_before, x_before, torch.tensor([0])), torch.softmax(net(x_before), dim=1))
+                # Rows read their own position's trunk: the trunk of the traded position with its own codes is the net
+                both = reencoded_utilities(net, torch.cat([x_after, x_before]), torch.cat([x_after, x_after]), torch.tensor([1, 0]))
+                torch.testing.assert_close(both[1], full[0])
+                torch.testing.assert_close(both[0], approx[0])
+                # Without the player codes in the trunk's first layer, only the per-player path sees the trade: exact
+                parts = net._encode_parts(x_before)
+                start = sum(parts[k][0].numel() for k in ("tile_code", "intersection_code", "edge_code"))
+                first = next(m for m in net.trunk if isinstance(m, torch.nn.Linear))
+                first.weight[:, start:start + parts["player_code"][0].numel()] = 0
+                torch.testing.assert_close(reencoded_utilities(net, x_before, x_after, torch.tensor([0])), torch.softmax(net(x_after), dim=1))
 
     def test_the_decisions_of_a_batch_judge_each_position_on_its_own_rows(self):
         rng = np.random.default_rng(0)
