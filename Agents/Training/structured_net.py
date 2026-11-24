@@ -61,9 +61,18 @@ def _mlp(inputs: int, hidden: int, outputs: int) -> nn.Module:
     return nn.Sequential(nn.Linear(inputs, hidden), nn.GELU(), nn.Linear(hidden, outputs))
 
 
+def _zero_output(module: nn.Module) -> nn.Module:
+    """The module with its last linear layer at zero, so an addition starts as nothing"""
+    last = module[-1] if isinstance(module, nn.Sequential) else module
+    nn.init.zeros_(last.weight)
+    nn.init.zeros_(last.bias)
+    return module
+
+
 class StructuredValueNet(nn.Module):
     def __init__(self, in_dim, hidden=2048, aux_heads=False, normalize_inputs=False, policy_types=0, policy_vocabulary=0,
-                 policy_dim=64, widths=(32, 16, 8, 128), relative_seats=True, policy_head="token", policy_layout=None):
+                 policy_dim=64, widths=(32, 16, 8, 128), relative_seats=True, policy_head="token", policy_layout=None,
+                 reach=False, second_hop=False, pooled_context=False):
         super().__init__()
         # Without relative seats (an ablation) every state is encoded in absolute seat order like in the MLP
         self.relative_seats = relative_seats
@@ -89,9 +98,19 @@ class StructuredValueNet(nn.Module):
 
         tile, intersection, edge, player = widths
         pairs = _BUILDINGS * _OWNERS
+        # v2.2 additions (train.py --encoder-extras), each off by default and starting at zero output
+        self.reach, self.second_hop, self.pooled_context = reach, second_hop, pooled_context
+        reach_intersection, reach_edge = (4 * PLAYER_COUNT, PLAYER_COUNT) if reach else (0, 0)
         self.tile = _mlp(self.tiles.shape[1] + 1 + pairs, 4 * tile, tile)
-        self.intersection = _mlp(self.intersections.shape[1] + 2 * _TILE_TYPES + pairs + _OWNERS, 4 * intersection, intersection)
-        self.edge = _mlp(self.edges.shape[1] + pairs + _OWNERS, 4 * edge, edge)
+        self.intersection = _mlp(self.intersections.shape[1] + 2 * _TILE_TYPES + pairs + _OWNERS + reach_intersection, 4 * intersection, intersection)
+        self.edge = _mlp(self.edges.shape[1] + pairs + _OWNERS + reach_edge, 4 * edge, edge)
+        if pooled_context:
+            pooled = 2 * (tile + intersection + edge)
+            self.pool_tile, self.pool_intersection, self.pool_edge = (_zero_output(nn.Linear(pooled, width)) for width in (tile, intersection, edge))
+        if second_hop:
+            self.hop_intersection = _zero_output(_mlp(2 * intersection + edge + tile, 4 * intersection, intersection))
+            self.hop_edge = _zero_output(_mlp(2 * edge + intersection, 4 * edge, edge))
+            self.hop_tile = _zero_output(_mlp(tile + intersection, 4 * tile, tile))
         self.player = _mlp(self.players.shape[1], 2 * player, player)
         self.player_mix = _mlp(player + intersection + edge, 2 * player, player)
 
@@ -153,7 +172,9 @@ class StructuredValueNet(nn.Module):
         parts["features"] = self.trunk(F.pad(parts.pop("trunk_in"), (0, self.trunk_padding)))
         return parts
 
-    def _encode_parts(self, x, raw=None):
+    def _first_codes(self, x, raw=None):
+        """The encoders' first round: the codes from each element's own features and its direct neighbors (with
+        --encoder-extras reach also the reach of every player), and what the rest of the encoding needs"""
         raw = x if raw is None else raw
         normalized = self._normalize(x)
         acting = self._acting(raw)
@@ -178,10 +199,62 @@ class StructuredValueNet(nn.Module):
         roads = edges[..., 2:2 + _OWNERS]
 
         tile_in = torch.cat([tiles, on_robber[..., None], _aggregate(buildings, self.intersection_tiles)], dim=-1)
-        intersection_in = torch.cat([intersections, _aggregate(production, self.tile_intersections), _aggregate(blocked, self.tile_intersections),
-                                     _aggregate(buildings, self.intersection_neighbors), _aggregate(roads, self.edge_intersections)], dim=-1)
-        edge_in = torch.cat([edges, _aggregate(buildings, self.intersection_edges), _aggregate(roads, self.edge_neighbors)], dim=-1)
-        tile_code, intersection_code, edge_code = self.tile(tile_in), self.intersection(intersection_in), self.edge(edge_in)
+        intersection_in = [intersections, _aggregate(production, self.tile_intersections), _aggregate(blocked, self.tile_intersections),
+                           _aggregate(buildings, self.intersection_neighbors), _aggregate(roads, self.edge_intersections)]
+        edge_in = [edges, _aggregate(buildings, self.intersection_edges), _aggregate(roads, self.edge_neighbors)]
+        if self.reach:
+            steps, buildable = self._reach(intersections, roads)
+            intersection_in.append(steps)
+            edge_in.append(buildable)
+        return {"tile_code": self.tile(tile_in), "intersection_code": self.intersection(torch.cat(intersection_in, dim=-1)),
+                "edge_code": self.edge(torch.cat(edge_in, dim=-1)), "intersections": intersections, "edges": edges, "players": players,
+                "relative": relative, "acting": acting, "frame": frame}
+
+    def _reach(self, intersections, roads):
+        """Per player (in the encoding's order) and intersection a one-hot over the free road steps to it: 0 on the own
+        network (own buildings and the ends of own roads), 1, 2, or 3 and more, never through a foreign building. Per player
+        and edge whether a road can be built there now (free and at the own network). Rules, not learned: from the
+        building, owner and road one-hots, which the normalization leaves as they are."""
+        owners = intersections[..., _BUILDINGS + 1:_BUILDINGS + _OWNERS] > 0.5          # [batch, 54, players]
+        foreign = owners.any(dim=-1, keepdim=True) & ~owners
+        free = roads[..., :1] > 0.5                                                      # [batch, 72, 1]
+        own_roads = (roads[..., 1:] > 0.5).to(intersections.dtype)                       # [batch, 72, players]
+        network = (owners | (_aggregate(own_roads, self.edge_intersections) > 0)) & ~foreign
+        reached, frontier, levels = network, network, [network]
+        for _ in range(2):
+            # The free edges at the frontier, then their other ends
+            active = (_aggregate(frontier.to(intersections.dtype), self.intersection_edges) > 0) & free
+            new = (_aggregate(active.to(intersections.dtype), self.edge_intersections) > 0) & ~reached
+            levels.append(new)
+            reached = reached | new
+            # A foreign building can be reached but not passed
+            frontier = new & ~foreign
+        levels.append(~reached)
+        steps = torch.stack(levels, dim=-1).flatten(2)                                   # players one after another
+        buildable = (_aggregate(network.to(intersections.dtype), self.intersection_edges) > 0) & free
+        return steps.to(intersections.dtype), buildable.to(intersections.dtype)
+
+    def _encode_parts(self, x, raw=None):
+        first = self._first_codes(x, raw)
+        tile_code, intersection_code, edge_code = first["tile_code"], first["intersection_code"], first["edge_code"]
+        intersections, edges, players = first["intersections"], first["edges"], first["players"]
+        relative, acting, frame = first["relative"], first["acting"], first["frame"]
+        if self.pooled_context:
+            # Mean and maximum of every kind of code, the same bias for every code of a kind
+            pooled = torch.cat([torch.cat([code.mean(dim=1), code.amax(dim=1)], dim=-1) for code in (tile_code, intersection_code, edge_code)], dim=-1)
+            tile_code = tile_code + self.pool_tile(pooled)[:, None, :]
+            intersection_code = intersection_code + self.pool_intersection(pooled)[:, None, :]
+            edge_code = edge_code + self.pool_edge(pooled)[:, None, :]
+        if self.second_hop:
+            # Every code sees its neighbors' codes: an intersection those of its neighbors, edges and tiles, an edge those
+            # of its ends and neighbor edges, a tile those of its corners
+            intersection_next = intersection_code + self.hop_intersection(torch.cat(
+                [intersection_code, _aggregate(intersection_code, self.intersection_neighbors), _aggregate(edge_code, self.edge_intersections),
+                 _aggregate(tile_code, self.tile_intersections)], dim=-1))
+            edge_next = edge_code + self.hop_edge(torch.cat(
+                [edge_code, _aggregate(intersection_code, self.intersection_edges), _aggregate(edge_code, self.edge_neighbors)], dim=-1))
+            tile_code = tile_code + self.hop_tile(torch.cat([tile_code, _aggregate(intersection_code, self.intersection_tiles)], dim=-1))
+            intersection_code, edge_code = intersection_next, edge_next
 
         # Each player's encoding plus the sum of what it owns on the board
         owned_intersections = intersections[..., _BUILDINGS + 1:_BUILDINGS + _OWNERS].transpose(1, 2) @ intersection_code

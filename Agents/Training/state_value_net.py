@@ -94,9 +94,15 @@ class StateValueModule(L.LightningModule):
     def __init__(self, in_dim, lr=1e-3, weight_decay=1e-4, constant_lr=False,
                  placement_weight=0.0, vp_share_weight=0.0, rounds_weight=0.0, ranking_weight=0.0, normalize_inputs=False,
                  ranking_placement_weight=0.0, hidden=2048, policy_weight=0.0, policy_types=0, policy_vocabulary=0, policy_dim=64,
-                 blocks=None, structured=False, relative_seats=True, policy_head="token", policy_layout=None):
+                 blocks=None, structured=False, relative_seats=True, policy_head="token", policy_layout=None, encoder_extras=""):
         super().__init__()
         self.save_hyperparameters()
+        # v2.2 additions of the structured encoder (structured_net.py): reach, hop2 (second neighbor round), pool (global context)
+        extras = {name for name in encoder_extras.split(",") if name}
+        if extras - {"reach", "hop2", "pool"}:
+            raise ValueError(f"unknown encoder extras {sorted(extras - {'reach', 'hop2', 'pool'})} (reach, hop2, pool)")
+        if extras and not structured:
+            raise ValueError("--encoder-extras needs the structured net (--structured)")
         aux_heads = placement_weight > 0 or vp_share_weight > 0 or rounds_weight > 0 or ranking_placement_weight > 0
         policy = dict(policy_types=policy_types if policy_weight > 0 else 0, policy_vocabulary=policy_vocabulary, policy_dim=policy_dim)
         if structured:
@@ -104,7 +110,8 @@ class StateValueModule(L.LightningModule):
             from structured_net import StructuredValueNet
             self.model = StructuredValueNet(in_dim, hidden=hidden, aux_heads=aux_heads, normalize_inputs=normalize_inputs,
                                             widths=tuple(blocks) if blocks else (32, 16, 8, 128), relative_seats=relative_seats,
-                                            policy_head=policy_head, policy_layout=policy_layout, **policy)
+                                            policy_head=policy_head, policy_layout=policy_layout, reach="reach" in extras,
+                                            second_hop="hop2" in extras, pooled_context="pool" in extras, **policy)
         elif policy_head != "token":
             raise ValueError("the hybrid policy head needs the structured net (--structured)")
         else:

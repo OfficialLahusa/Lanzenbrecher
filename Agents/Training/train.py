@@ -554,6 +554,9 @@ def build_parser():
     # Readout of the policy: token (query per move type times token embeddings) or hybrid (location_policy.py: plus scorers
     # that read the codes of the place a move names; only with --structured, exported without the policy for now)
     parser.add_argument("--policy-head", choices=["token", "hybrid"], default="token")
+    # v2.2 additions of the structured encoder, comma-separated: reach (free road steps per player and intersection, buildable
+    # roads), hop2 (a second neighbor round on the codes), pool (mean and maximum of the codes as context), see structured_net.py
+    parser.add_argument("--encoder-extras", default="")
     # Temperatur der Policy-Targets: Visit-Anteile hoch 1/T, T < 1 schärft
     parser.add_argument("--policy-temperature", type=float, default=1.0)
     # Zeilen mit mehr legalen Zügen ohne Policy-Target (v2: 87 von 5M Zeilen über 256, bis zu 2486 Züge)
@@ -651,7 +654,7 @@ def run_training(args):
                              rounds_weight=args.rounds_weight, ranking_weight=args.ranking_weight, normalize_inputs=args.normalize_inputs,
                              ranking_placement_weight=args.ranking_placement_weight, hidden=args.hidden,
                              blocks=[int(width) for width in args.blocks.split(",")] if args.blocks else None,
-                             structured=args.structured, relative_seats=not args.absolute_seats, **policy)
+                             structured=args.structured, relative_seats=not args.absolute_seats, encoder_extras=args.encoder_extras, **policy)
     if args.init_from:
         # Gleiche Architektur und Normalisierung wie der Checkpoint, sonst schlägt das Laden fehl; nur der Optimizer startet neu.
         # Ein neuer Policy Head fehlt im Checkpoint und startet zufällig
