@@ -551,6 +551,9 @@ def build_parser():
     # Policy Head auf die Visit-Verteilung der Self-Play-Daten (policy_*.npy aus selfplay_to_dataset.py); Daten ohne zählen nicht
     parser.add_argument("--policy-weight", type=float, default=0.0)
     parser.add_argument("--policy-dim", type=int, default=64)
+    # Readout of the policy: token (query per move type times token embeddings) or hybrid (location_policy.py: plus scorers
+    # that read the codes of the place a move names; only with --structured, exported without the policy for now)
+    parser.add_argument("--policy-head", choices=["token", "hybrid"], default="token")
     # Temperatur der Policy-Targets: Visit-Anteile hoch 1/T, T < 1 schärft
     parser.add_argument("--policy-temperature", type=float, default=1.0)
     # Zeilen mit mehr legalen Zügen ohne Policy-Target (v2: 87 von 5M Zeilen über 256, bis zu 2486 Züge)
@@ -641,7 +644,9 @@ def run_training(args):
             raise SystemExit("--policy-weight needs policy targets in the first --data source (selfplay_to_dataset.py of a run with policy files)")
         layout = full_ds.policy_layout
         policy = dict(policy_weight=args.policy_weight, policy_types=layout["move_types"][1], policy_vocabulary=layout["vocabulary"][1],
-                      policy_dim=args.policy_dim)
+                      policy_dim=args.policy_dim, policy_head=args.policy_head, policy_layout=layout if args.policy_head != "token" else None)
+    elif args.policy_head != "token":
+        raise SystemExit("--policy-head needs --policy-weight > 0")
     model = StateValueModule(in_dim=in_dim, lr=args.lr, constant_lr=args.constant_lr, placement_weight=args.placement_weight, vp_share_weight=args.vp_share_weight,
                              rounds_weight=args.rounds_weight, ranking_weight=args.ranking_weight, normalize_inputs=args.normalize_inputs,
                              ranking_placement_weight=args.ranking_placement_weight, hidden=args.hidden,

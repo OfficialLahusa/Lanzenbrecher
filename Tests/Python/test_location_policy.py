@@ -245,17 +245,107 @@ class PolicyPartsTest(unittest.TestCase):
             self.assertEqual(got["frame"].tolist(), acting.tolist() if relative else [0] * 5)
 
 
+def probe_batch():
+    """Row 0: three settlement or city moves, the second most visited. Row 1: no moves. Row 2: a robber and an end of turn."""
+    rows, tokens, weights = moves((0, [SETTLEMENT, I0 + 1]), (0, [SETTLEMENT, I0 + 2]), (0, [CITY, I0 + 3]),
+                                  (2, [ROBBER, T0 + LAND_TILES[0], V0 + 1]), (2, [END_TURN]))
+    slots = torch.tensor([0, 1, 2, 0, 1])
+    targets = torch.tensor([[0.2, 0.5, 0.3], [0, 0, 0], [0.9, 0.1, 0]])
+    mask = torch.tensor([[True, True, True], [False, False, False], [True, True, False]])
+    return {"policy_rows": rows, "policy_slots": slots, "policy_tokens": tokens, "policy_weights": weights,
+            "policy_targets": targets, "policy_mask": mask}
+
+
+def hybrid_net():
+    torch.manual_seed(0)
+    model = StructuredValueNet(FEATURE_DIM, hidden=64, normalize_inputs=True, widths=(8, 4, 4, 16), policy_types=19,
+                               policy_vocabulary=213, policy_dim=8, relative_seats=False, policy_head="hybrid", policy_layout=LAYOUT)
+    model.input_mean.uniform_(-0.5, 0.5)
+    model.input_scale.uniform_(0.5, 2.0)
+    return model.eval()
+
+
+def turn_states(batch=3):
+    from block_encoder import _TURN_PLAYER
+    x = torch.rand(batch, FEATURE_DIM)
+    x[:, _TURN_PLAYER:_TURN_PLAYER + 4] = 0
+    x[torch.arange(batch), _TURN_PLAYER + torch.arange(batch) % 4] = 1
+    return x
+
+
+@unittest.skipIf(IMPORT_ERROR is not None, f"training dependencies missing: {IMPORT_ERROR}")
+class HybridNetTest(unittest.TestCase):
+    def test_the_net_scores_moves_with_its_hybrid_head(self):
+        model, x = hybrid_net(), turn_states()
+        self.assertIsNone(model.policy_query)
+        self.assertIsNone(model.policy_embeddings)
+        self.assertTrue(model.policy_location.residual)
+        rows, tokens, weights = moves((0, [SETTLEMENT, I0 + 5]), (1, [ROAD, E0 + 7]), (2, [ROBBER, T0 + LAND_TILES[3], V0 + 2]),
+                                      (0, [END_TURN]))
+        with torch.no_grad():
+            state = model.forward_all(x)["policy_query"]
+            logits = model.policy_logits(state, rows, tokens, weights)
+            # The same as the head on what policy_parts hands out
+            expected = model.policy_location(model.policy_parts(x), rows, tokens, weights)
+        torch.testing.assert_close(logits, expected)
+
+    def test_the_policy_loss_trains_the_hybrid_head_and_the_trunk(self):
+        from state_value_net import policy_cross_entropy
+        model = hybrid_net().train()
+        x = turn_states()
+        batch = probe_batch()
+        # The place scorers reach the codes of exactly the places the moves name (with the features cut off, the codes'
+        # only way to the loss): intersections 1 to 3 of row 0, the robber's tile and victim in row 2 (row 2's player to
+        # act is 2, the victim one seat after it)
+        state = dict(model.forward_all(x)["policy_query"])
+        state["features"] = state["features"].detach()
+        for key in ("intersection_code", "tile_code", "player_code"):
+            state[key].retain_grad()
+        loss, _ = policy_cross_entropy(model, state, batch)
+        loss.backward()
+        # (Row 2's intersections are reached too, through the victim's player code, which sums what the player owns)
+        used = state["intersection_code"].grad.abs().sum(dim=-1)
+        self.assertEqual(torch.nonzero(used[0]).flatten().tolist(), [1, 2, 3])
+        self.assertEqual(torch.nonzero(used[1]).flatten().tolist(), [])
+        self.assertEqual(torch.nonzero(state["tile_code"].grad.abs().sum(dim=-1)).tolist(), [[2, 0]])
+        self.assertEqual(torch.nonzero(state["player_code"].grad.abs().sum(dim=-1)).tolist(), [[2, 3]])
+        # With the features, the loss trains the trunk too
+        model.zero_grad()
+        loss, _ = policy_cross_entropy(model, model.forward_all(x)["policy_query"], batch)
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        for name, parameter in (("place scorer", model.policy_location.intersections.code.weight),
+                                ("robber's victim", model.policy_location.victim.weight),
+                                ("token readout", model.policy_location.tokens.query.weight),
+                                ("trunk", model.trunk[0].weight), ("intersection encoder", model.intersection[0].weight)):
+            self.assertGreater(parameter.grad.abs().sum().item(), 0, name)
+
+    def test_a_hybrid_net_exports_its_value_with_parity(self):
+        import tempfile
+        from export_onnx import export_model
+        model = hybrid_net()
+        with tempfile.TemporaryDirectory() as directory:
+            difference = export_model(model, os.path.join(directory, "hybrid.onnx"), FEATURE_DIM)
+        self.assertLess(difference, 1e-4)
+
+    def test_training_takes_the_head_from_the_command_line(self):
+        from state_value_net import StateValueModule
+        from train import build_parser
+        self.assertEqual(build_parser().parse_args([]).policy_head, "token")
+        self.assertEqual(build_parser().parse_args(["--policy-head", "hybrid"]).policy_head, "hybrid")
+        module = StateValueModule(in_dim=FEATURE_DIM, hidden=64, structured=True, blocks=[8, 4, 4, 16], policy_weight=1.0,
+                                  policy_types=19, policy_vocabulary=213, policy_dim=8, policy_head="hybrid", policy_layout=LAYOUT)
+        self.assertIsNotNone(module.model.policy_location)
+        token = StateValueModule(in_dim=FEATURE_DIM, hidden=64, structured=True, blocks=[8, 4, 4, 16], policy_weight=1.0,
+                                 policy_types=19, policy_vocabulary=213, policy_dim=8)
+        self.assertIsNone(token.model.policy_location)
+        self.assertIsNotNone(token.model.policy_query)
+
+
 @unittest.skipIf(IMPORT_ERROR is not None, f"training dependencies missing: {IMPORT_ERROR}")
 class ProbeMetricsTest(unittest.TestCase):
     def batch(self):
-        # Row 0: three settlements, the second most visited. Row 1: no moves. Row 2: a robber and an end of turn.
-        rows, tokens, weights = moves((0, [SETTLEMENT, I0 + 1]), (0, [SETTLEMENT, I0 + 2]), (0, [CITY, I0 + 3]),
-                                      (2, [ROBBER, T0 + LAND_TILES[0], V0 + 1]), (2, [END_TURN]))
-        slots = torch.tensor([0, 1, 2, 0, 1])
-        targets = torch.tensor([[0.2, 0.5, 0.3], [0, 0, 0], [0.9, 0.1, 0]])
-        mask = torch.tensor([[True, True, True], [False, False, False], [True, True, False]])
-        return {"policy_rows": rows, "policy_slots": slots, "policy_tokens": tokens, "policy_weights": weights,
-                "policy_targets": targets, "policy_mask": mask}
+        return probe_batch()
 
     def test_each_row_is_kinded_by_its_most_visited_move(self):
         self.assertEqual(row_kinds(self.batch()).tolist(), [SETTLEMENT, -1, ROBBER])

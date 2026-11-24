@@ -26,6 +26,7 @@ import torch.nn.functional as F
 
 from augmentation import ROTATION_INDEX
 from block_encoder import LAND_TILES, _ROBBER_X, _ROBBER_Y, _TURN_PLAYER, block_indices
+from location_policy import LocationPolicyHead
 from state_to_vector import CLASSIC_EDGE_INTERSECTIONS, CLASSIC_INTERSECTION_TILES, CLASSIC_MAP_WIDTH, PLAYER_COUNT
 
 _TILE_TYPES = 8                                     # type one-hot (HEX_TYPES), then the normalized number and the present flag
@@ -62,7 +63,7 @@ def _mlp(inputs: int, hidden: int, outputs: int) -> nn.Module:
 
 class StructuredValueNet(nn.Module):
     def __init__(self, in_dim, hidden=2048, aux_heads=False, normalize_inputs=False, policy_types=0, policy_vocabulary=0,
-                 policy_dim=64, widths=(32, 16, 8, 128), relative_seats=True):
+                 policy_dim=64, widths=(32, 16, 8, 128), relative_seats=True, policy_head="token", policy_layout=None):
         super().__init__()
         # Without relative seats (an ablation) every state is encoded in absolute seat order like in the MLP
         self.relative_seats = relative_seats
@@ -113,6 +114,17 @@ class StructuredValueNet(nn.Module):
         self.policy_query = nn.Linear(hidden // 2, policy_types * policy_dim) if policy_types > 0 else None
         self.policy_embeddings = nn.Embedding(policy_vocabulary, policy_dim) if policy_types > 0 else None
         self.policy_types, self.policy_dim = policy_types, policy_dim
+        # The hybrid head (location_policy.py) replaces query and embeddings: the token readout plus scorers that read the
+        # codes of the place a move names. Not exported yet, so a net with it exports its value only.
+        self.policy_location = None
+        if policy_head not in ("token", "hybrid"):
+            raise ValueError(f"unknown policy head {policy_head!r}")
+        if policy_types > 0 and policy_head == "hybrid":
+            if policy_layout is None:
+                raise ValueError("the hybrid policy head needs the token layout (policy_layout.json)")
+            self.policy_query, self.policy_embeddings = None, None
+            self.policy_location = LocationPolicyHead(policy_layout, hidden // 2, policy_types, policy_vocabulary, widths,
+                                                      dim=policy_dim, residual=True)
 
     def symmetrize_normalization(self):
         """Mean and scale averaged over the players' copies of each feature, so they are the same for every player"""
@@ -185,7 +197,8 @@ class StructuredValueNet(nn.Module):
 
     def forward_all(self, x, raw=None):
         """Value logits and, if present, the outputs of the aux heads and the policy queries, in absolute seat order"""
-        trunk_in, player_code, frame = self.encode(x, raw)
+        parts = self._encode_parts(x, raw)
+        trunk_in, player_code, frame = parts["trunk_in"], parts["player_code"], parts["frame"]
         features = self.trunk(F.pad(trunk_in, (0, self.trunk_padding)))
         per_player = self.head_out(F.gelu(self.head_trunk(features)[:, None, :] + self.head_player(player_code)))
         # Absolute player p is relative player p - frame
@@ -201,13 +214,20 @@ class StructuredValueNet(nn.Module):
             outputs["rounds_left"] = self.aux["rounds_left"](features).squeeze(-1)
         if self.policy_query is not None:
             outputs["policy_query"] = self.policy_query(features).view(-1, self.policy_types, self.policy_dim)
+        elif self.policy_location is not None:
+            # What the hybrid head reads per row, in place of a query: the features and the codes
+            outputs["policy_query"] = {"features": features, "tile_code": parts["tile_code"], "intersection_code": parts["intersection_code"],
+                                       "edge_code": parts["edge_code"], "player_code": player_code, "frame": frame, "acting": parts["acting"]}
         return outputs
 
     def forward(self, x):
         return self.forward_all(x)["logits"]
 
     def policy_logits(self, query, rows, tokens, weights):
-        """Logits of the moves, one after another, as in StateValueNet"""
+        """Logits of the moves, one after another, as in StateValueNet (query: the policy_query output of forward_all)"""
+        # getattr: the formula is shared with the MLP (StateValueNet), which has no hybrid head
+        if getattr(self, "policy_location", None) is not None:
+            return self.policy_location(query, rows, tokens, weights)
         # Per move the weighted sum of its token embeddings (empty tokens weigh 0)
         embedded = (self.policy_embeddings(tokens.clamp(min=0)) * (weights * (tokens >= 0))[..., None]).sum(dim=1)
         # Dot product with its row's query for its move type

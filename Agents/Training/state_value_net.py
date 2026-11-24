@@ -94,7 +94,7 @@ class StateValueModule(L.LightningModule):
     def __init__(self, in_dim, lr=1e-3, weight_decay=1e-4, constant_lr=False,
                  placement_weight=0.0, vp_share_weight=0.0, rounds_weight=0.0, ranking_weight=0.0, normalize_inputs=False,
                  ranking_placement_weight=0.0, hidden=2048, policy_weight=0.0, policy_types=0, policy_vocabulary=0, policy_dim=64,
-                 blocks=None, structured=False, relative_seats=True):
+                 blocks=None, structured=False, relative_seats=True, policy_head="token", policy_layout=None):
         super().__init__()
         self.save_hyperparameters()
         aux_heads = placement_weight > 0 or vp_share_weight > 0 or rounds_weight > 0 or ranking_placement_weight > 0
@@ -103,7 +103,10 @@ class StateValueModule(L.LightningModule):
             # v2.1: Block-Encoder mit relativen Sitzen, Nachbar-Features und Köpfen pro Spieler (siehe structured_net.py)
             from structured_net import StructuredValueNet
             self.model = StructuredValueNet(in_dim, hidden=hidden, aux_heads=aux_heads, normalize_inputs=normalize_inputs,
-                                            widths=tuple(blocks) if blocks else (32, 16, 8, 128), relative_seats=relative_seats, **policy)
+                                            widths=tuple(blocks) if blocks else (32, 16, 8, 128), relative_seats=relative_seats,
+                                            policy_head=policy_head, policy_layout=policy_layout, **policy)
+        elif policy_head != "token":
+            raise ValueError("the hybrid policy head needs the structured net (--structured)")
         else:
             self.model = StateValueNet(in_dim, hidden=hidden, aux_heads=aux_heads, normalize_inputs=normalize_inputs, blocks=blocks, **policy)
         self.model.placements_trained = placement_weight > 0
@@ -189,6 +192,13 @@ class StateValueModule(L.LightningModule):
         return {"optimizer": opt, "lr_scheduler": {"scheduler": sched, "interval": "step"}}
 
 
+def _as_float(query):
+    """The policy's input per row in float32: the queries, or what the hybrid head reads (features and codes)"""
+    if isinstance(query, dict):
+        return {key: value.float() if value.is_floating_point() else value for key, value in query.items()}
+    return query.float()
+
+
 def policy_cross_entropy(model, query, batch):
     """
     Kreuzentropie der Policy gegen den Anteil der Root Visits, Softmax nur über die legalen Züge (Maske); Zeilen ohne Züge
@@ -199,7 +209,7 @@ def policy_cross_entropy(model, query, batch):
     """
     mask, targets = batch["policy_mask"], batch["policy_targets"].float()
     rows, slots = batch["policy_rows"], batch["policy_slots"]
-    moves = model.policy_logits(query.float(), rows, batch["policy_tokens"], batch["policy_weights"].float())
+    moves = model.policy_logits(_as_float(query), rows, batch["policy_tokens"], batch["policy_weights"].float())
     # Jedes Logit an seine Stelle der aufgefüllten Matrix, leere Stellen -inf
     logits = torch.full(mask.shape, float("-inf"), device=moves.device, dtype=moves.dtype).index_put((rows, slots), moves)
     logits = logits.masked_fill(~mask, float("-inf"))
