@@ -1,9 +1,147 @@
 namespace Agents.MCTS
 {
-    // The Gumbel parts of the open-hand tree: the Gumbel root's state and choices at the root (see GumbelRoot,
-    // MCTSSearch.GumbelConsidered) and Gumbel MuZero's selection below it (MCTSSearch.GumbelInterior)
+    // The parts of the open-hand tree from Gumbel MuZero (Danihelka et al. 2022): the final move by the improved policy
+    // (FinalMoveScale), the Gumbel root's state and choices at the root (see GumbelRoot, MCTSSearch.GumbelConsidered) and
+    // the selection below the root (MCTSSearch.GumbelInterior)
     public partial class MCTSTree
     {
+        /// <summary>
+        /// Above 0, GetMostPromisingMove plays the top of the improved policy of Gumbel MuZero instead of the most visited
+        /// move: the argmax of log prior + (50 + most visits) * this * completed Q, the decider's values normalized to the
+        /// tree's range (see ImprovedPolicyChoice; the policy targets' gumbel_targets with c_scale this). 0, the default,
+        /// plays the most visited move.
+        /// </summary>
+        public double FinalMoveScale
+        {
+            get => _finalMoveScale;
+            set => _finalMoveScale = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The final move scale must not be negative.");
+        }
+        private double _finalMoveScale;
+
+        /// <summary>
+        /// The root child ImprovedPolicyChoice ranks first, from the root decider's values (MaxN and Paranoid record every
+        /// player's; the agent's decisions are its own, so at the root the decider is the owner under either model). Visits
+        /// count with their results only (all of them after a finished search), so no visited move lacks a value.
+        /// </summary>
+        private int ImprovedPolicyMove(MCTSNode[] children)
+        {
+            int decider = RootNode.DeciderIndex;
+            MinMaxStats.Range? range = PlayerBounds?[decider].GetRange();
+            double Value(MCTSNode node)
+            {
+                // Resolved visits only, like LegalMoveValues; NaN without a result
+                uint resolved = node.ResolvedVisitCount;
+                return resolved == 0 ? double.NaN : node.PlayerScore(decider) / resolved;
+            }
+
+            float[] priors = new float[children.Length];
+            uint[] visits = new uint[children.Length];
+            double[] values = new double[children.Length];
+            for (int c = 0; c < children.Length; c++)
+            {
+                priors[c] = children[c].Prior;
+                visits[c] = children[c].ResolvedVisitCount;
+                values[c] = Value(children[c]);
+            }
+            return ImprovedPolicyChoice(priors, visits, values, Value(RootNode), FinalMoveScale, range);
+        }
+
+        /// <summary>
+        /// The index of the move the improved policy of Gumbel MuZero (Danihelka et al., 2022) ranks first, the argmax of
+        /// DatasetProcessing/policy_targets.py's gumbel_targets: log max(prior, 1e-30) + (visitOffset + most visits) * scale *
+        /// completed Q. Completed Q is a visited move's value, and for an unvisited one v_mix = (root value + N * the
+        /// prior-weighted mean of the visited values) / (1 + N), N the total visits; with a range each is then normalized to
+        /// it and clipped to [0, 1]. A single visited move (the search's shortcut for a winning move) is chosen at once.
+        /// values are per move, ignored for unvisited ones.
+        /// </summary>
+        public static int ImprovedPolicyChoice(ReadOnlySpan<float> priors, ReadOnlySpan<uint> visits, ReadOnlySpan<double> values, double rootValue,
+            double scale, MinMaxStats.Range? range = null, double visitOffset = 50)
+        {
+            double[] logits = ImprovedPolicyLogits(priors, visits, values, rootValue, scale, range, visitOffset);
+
+            // A single visited move is chosen at once, where the prior alone would teach nothing
+            int visited = 0, single = -1;
+            for (int i = 0; i < priors.Length; i++)
+            {
+                if (visits[i] == 0 || double.IsNaN(values[i])) continue;
+                visited++;
+                single = i;
+            }
+            if (visited == 0) throw new ArgumentException("The improved policy needs a visited move.", nameof(visits));
+            if (visited == 1) return single;
+
+            int best = 0;
+            for (int i = 1; i < logits.Length; i++)
+                if (logits[i] > logits[best]) best = i;
+            return best;
+        }
+
+        /// <summary>
+        /// Per move the logit of the improved policy of Gumbel MuZero: log max(prior, 1e-30) + (visitOffset + most visits) *
+        /// scale * completed Q, the moves' values normalized to the range if one is given (clipped to [0, 1]). A move counts
+        /// as visited with visits and a value (one whose visits are all in flight has NaN); completed Q is a visited move's
+        /// value and for the others v_mix = (root value + N * the prior-weighted mean of the visited values) / (1 + N), N the
+        /// visited moves' visits (the root value alone without any). With rescaleToMoves the completed values are instead
+        /// mapped to their own min and max over the moves (mctx's rescale_values: the best 1, the worst 0, all 0 where they
+        /// are equal), and the range is not used. Shared by the final move by the improved policy (ImprovedPolicyChoice) and
+        /// the Gumbel root's scores (GumbelRoot.Scores).
+        /// </summary>
+        public static double[] ImprovedPolicyLogits(ReadOnlySpan<float> priors, ReadOnlySpan<uint> visits, ReadOnlySpan<double> values, double rootValue,
+            double scale, MinMaxStats.Range? range = null, double visitOffset = 50, bool rescaleToMoves = false)
+        {
+            double[] logits = new double[priors.Length];
+            ImprovedPolicyLogits(priors, visits, values, rootValue, scale, range, visitOffset, logits, rescaleToMoves);
+            return logits;
+        }
+
+        /// <summary>
+        /// ImprovedPolicyLogits into a buffer of the moves' length, for the Gumbel root's every choice
+        /// </summary>
+        public static void ImprovedPolicyLogits(ReadOnlySpan<float> priors, ReadOnlySpan<uint> visits, ReadOnlySpan<double> values, double rootValue,
+            double scale, MinMaxStats.Range? range, double visitOffset, Span<double> logits, bool rescaleToMoves = false)
+        {
+            if (scale < 0) throw new ArgumentOutOfRangeException(nameof(scale), "The scale must not be negative.");
+            if (visits.Length != priors.Length || values.Length != priors.Length || logits.Length != priors.Length)
+                throw new ArgumentException($"{priors.Length} priors, {visits.Length} visit counts, {values.Length} values and {logits.Length} logits.", nameof(values));
+
+            // The visited moves: how many, the most and total visits, and their prior-weighted and plain mean value
+            int visited = 0;
+            uint most = 0;
+            double total = 0, weight = 0, weighted = 0, plain = 0;
+            for (int i = 0; i < priors.Length; i++)
+            {
+                if (visits[i] == 0 || double.IsNaN(values[i])) continue;
+                visited++;
+                most = Math.Max(most, visits[i]);
+                total += visits[i];
+                weight += priors[i];
+                weighted += priors[i] * values[i];
+                plain += values[i];
+            }
+
+            // Priors of the visited moves can all be 0 (moves the net rules out, searched anyway): then weigh them equally
+            double mean = weight > 0 ? weighted / weight : visited > 0 ? plain / visited : rootValue;
+            double mixed = (rootValue + total * mean) / (1 + total);
+            double factor = (visitOffset + most) * scale;
+            // The completed values first, in the buffer, so they can be rescaled to their own band
+            double low = double.PositiveInfinity, high = double.NegativeInfinity;
+            for (int i = 0; i < priors.Length; i++)
+            {
+                double q = visits[i] > 0 && !double.IsNaN(values[i]) ? values[i] : mixed;
+                logits[i] = q;
+                low = Math.Min(low, q);
+                high = Math.Max(high, q);
+            }
+            for (int i = 0; i < priors.Length; i++)
+            {
+                double q = logits[i];
+                // mctx's _rescale_qvalues: (q - min) / max(max - min, 1e-8)
+                if (rescaleToMoves) q = (q - low) / Math.Max(high - low, 1e-8);
+                else if (range is MinMaxStats.Range bounds) q = Math.Clamp(bounds.Normalize(q), 0, 1);
+                logits[i] = Math.Log(Math.Max(priors[i], 1e-30)) + factor * q;
+            }
+        }
+
         // The Gumbel root of the current search (see GumbelRoot, MCTSSearch.GumbelConsidered), null for PUCT at the root;
         // its state is made when the root first chooses a move (once it has its children): the priors, the noise per child,
         // the table and the search's own selections per child. Root choices take the lock one at a time, so the selections
