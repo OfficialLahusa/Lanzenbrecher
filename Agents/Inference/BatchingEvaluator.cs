@@ -26,7 +26,7 @@ namespace Agents.Inference
             if (nets.Count == 0) throw new ArgumentException("At least one net is needed.", nameof(nets));
             if (nets.Any(net => net.FixedBatchSize < maxRows))
                 throw new ArgumentException($"The nets' fixed batch size is below {maxRows} rows.", nameof(nets));
-            if (nets.Any(net => net.InputDim != nets[0].InputDim || net.HasPlacements != nets[0].HasPlacements || (net.Policy == null) != (nets[0].Policy == null)))
+            if (nets.Any(net => net.InputDim != nets[0].InputDim || net.HasPlacements != nets[0].HasPlacements || net.Policy?.QueryLength != nets[0].Policy?.QueryLength))
                 throw new ArgumentException("The nets must be of the same model.", nameof(nets));
 
             _maxRows = maxRows;

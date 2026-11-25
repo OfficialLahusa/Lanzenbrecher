@@ -21,11 +21,15 @@ namespace Agents.Inference
     }
 
     /// <summary>
-    /// The constant part of a policy head: the token embeddings [VocabularySize * Dim] (see ActionEncoding)
+    /// The constant part of a policy head: the token embeddings [VocabularySize * Dim] (see ActionEncoding), and how many
+    /// numbers of place table follow the queries in each row (ActionEncoding.PlaceCount for the hybrid head, else 0)
     /// </summary>
-    public sealed record PolicyHead(float[] Embeddings, int Dim)
+    public sealed record PolicyHead(float[] Embeddings, int Dim, int Places = 0)
     {
-        public int QueryLength => ActionEncoding.MoveTypeCount * Dim;
+        /// <summary>
+        /// Numbers per row: the queries and the place table
+        /// </summary>
+        public int QueryLength => ActionEncoding.MoveTypeCount * Dim + Places;
     }
 
     /// <summary>

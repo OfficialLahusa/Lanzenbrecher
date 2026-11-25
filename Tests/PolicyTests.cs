@@ -2,6 +2,7 @@ using Agents;
 using Agents.Inference;
 using Agents.MCTS;
 using Common;
+using Common.Actions;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Action = Common.Actions.Action;
 
@@ -17,6 +18,10 @@ namespace Tests
     {
         private static string PolicyModelPath => TestUtil.FixturePath("ValueNet", "policy_tiny.onnx");
         private static string PlainModelPath => TestUtil.FixturePath("ValueNet", "placements_tiny.onnx");
+        // A tiny untrained v2.1 net with the hybrid policy head and a state with the logits PyTorch gives its moves, written
+        // by Tests/Python/make_hybrid_fixture.py
+        private static string HybridModelPath => TestUtil.FixturePath("ValueNet", "hybrid_tiny.onnx");
+        private static string HybridFixturePath => TestUtil.FixturePath("ValueNet", "hybrid_tiny.json");
 
         private static string Encoded(Action action)
         {
@@ -209,6 +214,8 @@ namespace Tests
             Assert.NotNull(net.Policy);
             Assert.Equal(8, net.Policy!.Dim);
             Assert.Equal(ActionEncoding.VocabularySize * 8, net.Policy.Embeddings.Length);
+            Assert.Equal(0, net.Policy.Places);
+            Assert.Equal(ActionEncoding.MoveTypeCount * 8, net.Policy.QueryLength);
             Assert.Null(new StateValueNet(PlainModelPath, provider: InferenceProvider.CPU).Policy);
 
             TestUtil.Seed(412);
@@ -278,10 +285,12 @@ namespace Tests
             Assert.Throws<InvalidOperationException>(() => StateValueNet.RequireFinite([1f, float.PositiveInfinity, 2f, float.NegativeInfinity, 3f], "test"));
         }
 
-        [Fact]
-        public void SearchesWithAPolicyHeadPutPriorsOnTheTreeAndPlayValidMoves()
+        [Theory]
+        [InlineData("policy_tiny.onnx")]
+        [InlineData("hybrid_tiny.onnx")]
+        public void SearchesWithAPolicyHeadPutPriorsOnTheTreeAndPlayValidMoves(string model)
         {
-            StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
+            StateValueNet net = new(TestUtil.FixturePath("ValueNet", model), provider: InferenceProvider.CPU);
             TestUtil.Seed(413);
             GameState state = TestUtil.NewGame();
             TestUtil.PlayUntil(state, TestUtil.IsFreeTurn);
@@ -400,12 +409,15 @@ namespace Tests
             Assert.All(mean, m => Assert.InRange(m, 0.22, 0.28));
         }
 
-        [Fact]
-        public void TheBatchingEvaluatorHandsEachSearchItsQueries()
+        [Theory]
+        [InlineData("policy_tiny.onnx")]
+        [InlineData("hybrid_tiny.onnx")]
+        public void TheBatchingEvaluatorHandsEachSearchItsQueries(string model)
         {
-            StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
+            StateValueNet net = new(TestUtil.FixturePath("ValueNet", model), provider: InferenceProvider.CPU);
             using var evaluator = new BatchingEvaluator([net], 64);
             Assert.NotNull(evaluator.Policy);
+            Assert.Equal(net.Policy!.QueryLength, evaluator.Policy!.QueryLength);
 
             TestUtil.Seed(414);
             var vectorizer = new StateVectorizer();
@@ -415,6 +427,144 @@ namespace Tests
             LeafValues b = evaluator.EvaluateAsync(vectorizer.Vectorize(second), false, withPolicy: true).Result;
             Assert.Equal(net.Evaluate(vectorizer.Vectorize(first), false, true).PolicyQueries!, a.PolicyQueries!);
             Assert.Equal(net.Evaluate(vectorizer.Vectorize(second), false, true).PolicyQueries!, b.PolicyQueries!);
+        }
+
+        [Fact]
+        public void NetsWhoseQueriesDifferInLengthDontShareAnEvaluator()
+        {
+            // Both have a policy head and placements, but the hybrid's rows are longer by its place table: a shared evaluator
+            // would cut one net's rows by the other's length
+            StateValueNet token = new(PolicyModelPath, provider: InferenceProvider.CPU), hybrid = new(HybridModelPath, provider: InferenceProvider.CPU);
+            Assert.Equal(token.HasPlacements, hybrid.HasPlacements);
+            Assert.Equal(token.InputDim, hybrid.InputDim);
+            Assert.Throws<ArgumentException>(() => new BatchingEvaluator([token, hybrid], 64));
+            Assert.Throws<ArgumentException>(() => new MCTSAgent(0, TestUtil.NewGame(), valueNet: token, evaluator: new DirectEvaluator(hybrid)));
+        }
+
+        /// <summary>
+        /// Moves of player 2 with the column of their logit in the place table, worked out here on their own: per intersection
+        /// type its 54 intersections, then per edge type its 72 edges, then per map tile the robber with no victim and with the
+        /// next, second and third player after the mover
+        /// </summary>
+        private static List<(Action Move, int Column)> EveryPlaceMove()
+        {
+            const sbyte Mover = 2;
+            var moves = new List<(Action, int)>();
+            for (int i = 0; i < ActionEncoding.IntersectionCount; i++)
+            {
+                moves.Add((new SettlementAction(Mover, i), i));
+                moves.Add((new CityAction(Mover, i), 54 + i));
+                moves.Add((new FirstInitialSettlementAction(Mover, i), 108 + i));
+                moves.Add((new SecondInitialSettlementAction(Mover, i), 162 + i));
+            }
+            for (int e = 0; e < ActionEncoding.EdgeCount; e++)
+            {
+                moves.Add((new RoadAction(Mover, e), 216 + e));
+                moves.Add((new FirstInitialRoadAction(Mover, e), 288 + e));
+                moves.Add((new SecondInitialRoadAction(Mover, e), 360 + e));
+            }
+            for (int tile = 0; tile < ActionEncoding.TileCount; tile++)
+            {
+                moves.Add((new RobberAction(Mover, tile, null), 432 + tile * 4));
+                for (int after = 1; after < 4; after++)
+                    moves.Add((new RobberAction(Mover, tile, (sbyte)((Mover + after) % 4)), 432 + tile * 4 + after));
+            }
+            moves.Add((new EndTurnAction(Mover), -1));
+            moves.Add((new RollAction(Mover), -1));
+            return moves;
+        }
+
+        [Fact]
+        public void PlaceIndexFollowsTheLayoutOfThePlaceTable()
+        {
+            // The same columns as test_location_policy.py's PlaceTableTest
+            Assert.Equal(628, ActionEncoding.PlaceCount);
+            (Action Move, int Column)[] expected =
+            [
+                (new SettlementAction(0, 5), 5), (new CityAction(0, 7), 61), (new FirstInitialSettlementAction(0, 53), 161),
+                (new SecondInitialSettlementAction(0, 0), 162), (new RoadAction(0, 0), 216), (new FirstInitialRoadAction(0, 71), 359),
+                (new SecondInitialRoadAction(0, 30), 390), (new RobberAction(1, 24, 3), 530), (new RobberAction(0, 48, null), 624),
+                (new EndTurnAction(0), -1),
+            ];
+            short[] tokens = new short[ActionEncoding.MaxTokens];
+            float[] weights = new float[ActionEncoding.MaxTokens];
+            foreach ((Action move, int column) in expected.Concat(EveryPlaceMove()))
+            {
+                ActionEncoding.Encode(move, tokens, weights);
+                Assert.True(column == ActionEncoding.PlaceIndex(tokens), $"{move}: column {ActionEncoding.PlaceIndex(tokens)}, expected {column}");
+            }
+        }
+
+        [Fact]
+        public void ThePlaceTableAfterTheQueriesAddsToEachPlaceMovesLogit()
+        {
+            const int Dim = 8;
+            var random = new Random(7);
+            float[] queries = Enumerable.Range(0, ActionEncoding.MoveTypeCount * Dim).Select(_ => (float)random.NextDouble() - 0.5f).ToArray();
+            float[] embeddings = Enumerable.Range(0, ActionEncoding.VocabularySize * Dim).Select(_ => (float)random.NextDouble() - 0.5f).ToArray();
+            // Every column its own value
+            float[] places = Enumerable.Range(0, ActionEncoding.PlaceCount).Select(i => 1 + i * 0.01f).ToArray();
+            List<(Action Move, int Column)> moves = EveryPlaceMove();
+            List<Action> actions = moves.Select(move => move.Move).ToList();
+
+            float[] readout = new float[actions.Count], hybrid = new float[actions.Count];
+            ActionEncoding.Logits(queries, embeddings, Dim, actions, readout);
+            ActionEncoding.Logits([.. queries, .. places], embeddings, Dim, actions, hybrid);
+            for (int m = 0; m < moves.Count; m++)
+            {
+                float expected = moves[m].Column >= 0 ? places[moves[m].Column] : 0;
+                Assert.True(Math.Abs(hybrid[m] - readout[m] - expected) < 1e-4, $"{moves[m].Move}: {hybrid[m] - readout[m]}, expected {expected}");
+            }
+        }
+
+        [Fact]
+        public void QueriesOfAnotherLengthAreAnError()
+        {
+            // Neither the queries alone nor the queries and the whole place table: the net and the encoding don't fit
+            const int Dim = 8;
+            foreach (int extra in new[] { -1, 1, ActionEncoding.PlaceCount - 1, ActionEncoding.PlaceCount + 1 })
+                Assert.Throws<ArgumentException>(() => ActionEncoding.Logits(new float[ActionEncoding.MoveTypeCount * Dim + extra],
+                    new float[ActionEncoding.VocabularySize * Dim], Dim, [new EndTurnAction(0)], new float[1]));
+        }
+
+        [Fact]
+        public void AHybridNetScoresItsMovesAsPyTorchDoes()
+        {
+            StateValueNet net = new(HybridModelPath, provider: InferenceProvider.CPU);
+            Assert.Equal(ActionEncoding.PlaceCount, net.Policy!.Places);
+            Assert.Equal(ActionEncoding.MoveTypeCount * 8 + ActionEncoding.PlaceCount, net.Policy.QueryLength);
+
+            System.Text.Json.Nodes.JsonNode fixture = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(HybridFixturePath))!;
+            sbyte mover = (sbyte)(int)fixture["acting"]!;
+            float[] state = fixture["state"]!.AsArray().Select(value => (float)(double)value!).ToArray();
+            float[] expected = fixture["logits"]!.AsArray().Select(value => (float)(double)value!).ToArray();
+            List<Action> moves = fixture["moves"]!.AsArray().Select(move =>
+            {
+                string type = (string)move![0]!;
+                int place = move[1] is { } p ? (int)p : 0;
+                sbyte? victim = move[2] is { } v ? (sbyte)(int)v : null;
+                return type switch
+                {
+                    "Settlement" => new SettlementAction(mover, place),
+                    "City" => new CityAction(mover, place),
+                    "FirstInitialSettlement" => new FirstInitialSettlementAction(mover, place),
+                    "SecondInitialSettlement" => new SecondInitialSettlementAction(mover, place),
+                    "Road" => new RoadAction(mover, place),
+                    "FirstInitialRoad" => new FirstInitialRoadAction(mover, place),
+                    "SecondInitialRoad" => new SecondInitialRoadAction(mover, place),
+                    "Robber" => new RobberAction(mover, place, victim),
+                    "EndTurn" => (Action)new EndTurnAction(mover),
+                    _ => throw new InvalidDataException($"unknown move type {type}"),
+                };
+            }).ToList();
+            Assert.Equal(expected.Length, moves.Count);
+
+            LeafValues values = net.Evaluate(new DenseTensor<float>(state, [1, state.Length]), withPlacements: false, withPolicy: true);
+            float[] logits = new float[moves.Count];
+            ActionEncoding.Logits(values.PolicyQueries!.AsSpan(0, net.Policy.QueryLength), net.Policy.Embeddings, net.Policy.Dim, moves, logits);
+            // The queries and the place table come as float16
+            for (int m = 0; m < moves.Count; m++)
+                Assert.True(Math.Abs(logits[m] - expected[m]) < 2e-2, $"{moves[m]}: {logits[m]}, PyTorch {expected[m]}");
         }
     }
 }

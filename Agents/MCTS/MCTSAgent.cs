@@ -330,7 +330,7 @@ namespace Agents.MCTS
             _stateVectorizer = vectorizer ?? Vectorizers.For(_stateValueNet, playerIndex);
             // The leaf batches go to the net directly, or to an evaluator shared with other searches (e.g. a BatchingEvaluator
             // that merges the batches of games played at once), which has to run the same model
-            if (evaluator != null && (evaluator.HasPlacements != _stateValueNet.HasPlacements || (evaluator.Policy == null) != (_stateValueNet.Policy == null)))
+            if (evaluator != null && (evaluator.HasPlacements != _stateValueNet.HasPlacements || evaluator.Policy?.QueryLength != _stateValueNet.Policy?.QueryLength))
                 throw new ArgumentException("The evaluator has to run the value net's model.", nameof(evaluator));
             // Selection on one thread repeats a search exactly from a seed, on all cores it is faster
             _search = new MCTSSearch(evaluator ?? new DirectEvaluator(_stateValueNet), _stateVectorizer, leavesPerBatch, parallelSelection);

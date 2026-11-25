@@ -13,7 +13,9 @@ namespace Agents.Inference
     ///
     /// The policy logit of a move is the query of its type (from the value net, MoveTypeCount x Dim numbers per state)
     /// times the weighted sum of its token embeddings (a constant table of VocabularySize x Dim numbers): attention with
-    /// one query per move type, scored on the CPU for the legal moves of a node.
+    /// one query per move type, scored on the CPU for the legal moves of a node. A net with the hybrid policy head
+    /// (location_policy.py) also rates every place move from its place's encoder code: its rows hold a place table of
+    /// PlaceCount logits after the queries, and a move that names a place adds its column (PlaceIndex).
     /// </summary>
     public static class ActionEncoding
     {
@@ -28,6 +30,12 @@ namespace Agents.Inference
         public const int IntersectionCount = 54, EdgeCount = 72, TileCount = 49, ResourceCount = 5;
         // None, then the next, second and third player after the mover
         public const int VictimCount = 4;
+
+        // The place table of the hybrid policy head (location_policy.py, place_logits): per intersection type (settlement,
+        // city, first and second initial settlement) its intersections, then per edge type (road, first and second initial
+        // road) its edges, then per map tile the robber with each victim
+        public const int EdgePlaces = 4 * IntersectionCount, RobberPlaces = EdgePlaces + 3 * EdgeCount;
+        public const int PlaceCount = RobberPlaces + TileCount * VictimCount;
         public const int MaxTokens = 1 + ResourceCount;
 
         public const int IntersectionStart = MoveTypeCount;
@@ -120,11 +128,33 @@ namespace Agents.Inference
         private static int Received(ResourceCardType type) => ReceivedResourceStart + ResourceIndex(type);
 
         /// <summary>
+        /// The column of a move (its tokens from Encode) in the place table, or -1 for a move without a place
+        /// </summary>
+        public static int PlaceIndex(ReadOnlySpan<short> tokens) => (MoveType)tokens[0] switch
+        {
+            MoveType.Settlement => tokens[1] - IntersectionStart,
+            MoveType.City => IntersectionCount + tokens[1] - IntersectionStart,
+            MoveType.FirstInitialSettlement => 2 * IntersectionCount + tokens[1] - IntersectionStart,
+            MoveType.SecondInitialSettlement => 3 * IntersectionCount + tokens[1] - IntersectionStart,
+            MoveType.Road => EdgePlaces + tokens[1] - EdgeStart,
+            MoveType.FirstInitialRoad => EdgePlaces + EdgeCount + tokens[1] - EdgeStart,
+            MoveType.SecondInitialRoad => EdgePlaces + 2 * EdgeCount + tokens[1] - EdgeStart,
+            MoveType.Robber => RobberPlaces + (tokens[1] - TileStart) * VictimCount + tokens[2] - VictimStart,
+            _ => -1,
+        };
+
+        /// <summary>
         /// Policy logits of the moves: the query of each move's type (queries: MoveTypeCount x dim) times the weighted sum of
-        /// its token embeddings (embeddings: VocabularySize x dim)
+        /// its token embeddings (embeddings: VocabularySize x dim). For a net with the hybrid head the queries are followed by
+        /// its place table (PlaceCount more), and a place move adds its column.
         /// </summary>
         public static void Logits(ReadOnlySpan<float> queries, ReadOnlySpan<float> embeddings, int dim, IReadOnlyList<Action> actions, Span<float> logits)
         {
+            int queryLength = MoveTypeCount * dim;
+            if (queries.Length != queryLength && queries.Length != queryLength + PlaceCount)
+                throw new ArgumentException($"{queries.Length} numbers are neither the queries ({queryLength}) nor the queries and the place table ({queryLength + PlaceCount}).", nameof(queries));
+            ReadOnlySpan<float> places = queries[queryLength..];
+
             Span<short> tokens = stackalloc short[MaxTokens];
             Span<float> weights = stackalloc float[MaxTokens];
             for (int a = 0; a < actions.Count; a++)
@@ -139,6 +169,8 @@ namespace Agents.Inference
                     for (int i = 0; i < dim; i++) dot += query[i] * embedding[i];
                     logit += weights[t] * dot;
                 }
+                // The hybrid head adds the place's own rating
+                if (!places.IsEmpty && PlaceIndex(tokens) is int place and >= 0) logit += places[place];
                 logits[a] = logit;
             }
             // A NaN or an infinity in the queries (an FP16 export out of range) shows here, in the moves it rates: the

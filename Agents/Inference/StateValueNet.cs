@@ -90,8 +90,8 @@ namespace Agents.Inference
         public int InputDim { get; }
 
         /// <summary>
-        /// The policy head of a model trained with one (outputs "policy_query" and "policy_embeddings", see ActionEncoding),
-        /// or null
+        /// The policy head of a model trained with one (outputs "policy_query" and "policy_embeddings", see ActionEncoding;
+        /// with the hybrid head "policy_query" holds the place table after the queries), or null
         /// </summary>
         public PolicyHead? Policy { get; }
 
@@ -149,12 +149,18 @@ namespace Agents.Inference
 
             if (_session.OutputMetadata.ContainsKey("policy_query") && _session.OutputMetadata.TryGetValue("policy_embeddings", out NodeMetadata? embeddings))
             {
-                // The embedding table is the same for every batch: read it once from an empty batch
-                int dim = embeddings.Dimensions[1];
-                float[] table = RunSession(new DenseTensor<float>([FixedBatchSize ?? 1, InputDim]), ["policy_embeddings"])[0];
+                // The embedding table is the same for every batch: read it once from an empty batch, and the length of a row of
+                // queries with it (the export of the hybrid head leaves it open in the metadata)
+                int dim = embeddings.Dimensions[1], rows = FixedBatchSize ?? 1;
+                float[][] outputs = RunSession(new DenseTensor<float>([rows, InputDim]), ["policy_embeddings", "policy_query"]);
+                float[] table = outputs[0];
                 if (table.Length != ActionEncoding.VocabularySize * dim)
                     throw new InvalidDataException($"The policy embeddings have {table.Length / dim} tokens, ActionEncoding {ActionEncoding.VocabularySize}.");
-                Policy = new PolicyHead(table, dim);
+                // A hybrid head's rows hold its place table after the queries
+                int width = outputs[1].Length / rows, places = width - ActionEncoding.MoveTypeCount * dim;
+                if (places != 0 && places != ActionEncoding.PlaceCount)
+                    throw new InvalidDataException($"The policy rows have {width} numbers: neither the queries ({ActionEncoding.MoveTypeCount * dim}) nor the queries and the place table ({ActionEncoding.MoveTypeCount * dim + ActionEncoding.PlaceCount}).");
+                Policy = new PolicyHead(table, dim, places);
             }
         }
 
