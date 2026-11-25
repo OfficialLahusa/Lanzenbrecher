@@ -72,6 +72,19 @@ namespace Agents
         /// </summary>
         public float PartnerFairness { get; set; }
 
+        /// <summary>
+        /// The probability that a partner accepts (AcceptanceModel, fitted on one kind of opponent), or null for the rule that
+        /// a partner takes any gain above the answer margin. With it an offer is worth its expected gain: each partner accepts
+        /// with its own probability and the agent takes the best accepting one; PartnerFairness then plays no part.
+        /// </summary>
+        public AcceptanceModel? Acceptance { get; set; }
+
+        /// <summary>
+        /// The expected gain an offer needs with an acceptance model, in place of Margin (which applies to the gain of a trade
+        /// that happens: with acceptance probabilities of a fifth or less the expected gains are that much smaller)
+        /// </summary>
+        public float AcceptanceMargin { get; set; } = 0.001f;
+
         // The terms offered this turn, forgotten when a turn starts without offers
         private readonly List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> _offered = [];
 
@@ -102,9 +115,10 @@ namespace Agents
             // Each candidate's worth: the gain in hand value for the heuristic, else the mean gain over the worlds by the net
             double[] worth = utilities == null || worlds == null
                 ? candidates.Select(c => (double)(TradeDecisions.HandValue(After(hand, c.give, c.get)) - TradeDecisions.HandValue(hand))).ToArray()
-                : Pruned(worlds(Math.Max(1, Worlds)), candidates, Prune, (w, c) => ExpectedGains(w, player, recipients, c, utilities, PartnerFairness));
-            // Hand values are on another scale than the net's utilities, so the heuristic has its own margin
-            double margin = utilities == null || worlds == null ? TradeDecisions.HandMargin : Margin;
+                : Pruned(worlds(Math.Max(1, Worlds)), candidates, Prune, (w, c) => ExpectedGains(w, player, recipients, c, utilities, PartnerFairness, Acceptance));
+            // Hand values are on another scale than the net's utilities, so the heuristic has its own margin, and expected gains
+            // under an acceptance model have theirs
+            double margin = utilities == null || worlds == null ? TradeDecisions.HandMargin : Acceptance != null ? AcceptanceMargin : Margin;
 
             // The best candidate above the margin (on ties the first)
             int best = -1;
@@ -237,11 +251,13 @@ namespace Agents
 
         /// <summary>
         /// The mean over the worlds of each offer's gain for the agent: in a world, the best gain among the partners who hold
-        /// the asked cards and would accept, if it beats the margin of a pick; else 0 (the offer is cancelled)
+        /// the asked cards and would accept, if it beats the margin of a pick; else 0 (the offer is cancelled). With an
+        /// acceptance model each partner who holds the cards accepts with its probability, and the gain is the expected gain of
+        /// the best accepting partner among those whose trade beats the margin of a pick.
         /// </summary>
         internal static double[] ExpectedGains(IReadOnlyList<GameState> worlds, int player, byte recipients,
             IReadOnlyList<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates, Func<IReadOnlyList<GameState>, double[]> utilities,
-            double partnerFairness = 0)
+            double partnerFairness = 0, AcceptanceModel? acceptance = null)
         {
             // All positions for one batch of the net: per world the position as it is, then one after each candidate with each
             // partner who could take it; rows says which world, candidate and partner each position after a trade belongs to
@@ -272,6 +288,8 @@ namespace Agents
             double[] values = utilities(states);
             int players = values.Length / states.Count;
 
+            if (acceptance != null) return ExpectedGainsWithAcceptance(worlds, player, candidates, rows, baseState, values, players, acceptance);
+
             // Per world and candidate the agent's best gain among the partners who accept (0: nobody does, the offer is cancelled)
             double[,] best = new double[worlds.Count, candidates.Count];
             foreach ((int w, int c, int partner, int s) in rows)
@@ -290,6 +308,43 @@ namespace Agents
             {
                 double sum = 0;
                 for (int w = 0; w < worlds.Count; w++) sum += best[w, c];
+                gains[c] = sum / worlds.Count;
+            }
+            return gains;
+        }
+
+        // ExpectedGains under an acceptance model: per world and candidate the partners whose trade beats the margin of a pick,
+        // each accepting with its probability independently of the others, and the agent taking the best accepting one
+        private static double[] ExpectedGainsWithAcceptance(IReadOnlyList<GameState> worlds, int player,
+            IReadOnlyList<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates, List<(int world, int candidate, int partner, int state)> rows,
+            int[] baseState, double[] values, int players, AcceptanceModel acceptance)
+        {
+            var offers = new List<(double gain, double q)>[worlds.Count, candidates.Count];
+            foreach ((int w, int c, int partner, int s) in rows)
+            {
+                int before = baseState[w] * players, after = s * players;
+                double gain = values[after + player] - values[before + player], partnerGain = values[after + partner] - values[before + partner];
+                if (gain <= TradeDecisions.ValueMargin) continue;
+                VictoryPointTracker points = worlds[w].Players[player].VictoryPoints;
+                double q = acceptance.Probability(partnerGain, gain, (int)(points.Total - points.DevelopmentCardPoints),
+                    (int)candidates[c].give.Count(), (int)candidates[c].get.Count());
+                (offers[w, c] ??= []).Add((gain, q));
+            }
+            double[] gains = new double[candidates.Count];
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                double sum = 0;
+                for (int w = 0; w < worlds.Count; w++)
+                {
+                    if (offers[w, c] is not List<(double gain, double q)> partners) continue;
+                    // The best partner trades if it accepts, the next best if the better ones all decline, and so on
+                    double noneYet = 1;
+                    foreach ((double gain, double q) in partners.OrderByDescending(p => p.gain))
+                    {
+                        sum += noneYet * q * gain;
+                        noneYet *= 1 - q;
+                    }
+                }
                 gains[c] = sum / worlds.Count;
             }
             return gains;

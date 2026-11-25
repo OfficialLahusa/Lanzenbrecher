@@ -27,7 +27,7 @@ namespace OpenSeat
     /// sees it.
     /// </summary>
     internal sealed class SeatAgent(StateValueNet net, long iterations, double seconds, TextWriter log, int? leavesPerBatch = null,
-        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false)
+        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false, AcceptanceModel? acceptance = null)
     {
         /// <summary>
         /// Leaves per batch of the search: as given, else as in the Arena, MCTSAgent.LeavesFor an iteration budget (100 tree
@@ -37,6 +37,11 @@ namespace OpenSeat
 
         private Replica? _replica;
         private MCTSAgent? _agent;
+
+        /// <summary>
+        /// The offers of the current game's agent (null before a game)
+        /// </summary>
+        internal TradeOffers? Offers => _agent?.Offers;
         // The fair agent around the search (null for the open-hand agent)
         private InformationSetMCTSAgent? _fair;
         // Times the fair agent's own copy of the game had drifted from the replica and was set back to it (should stay 0),
@@ -216,6 +221,8 @@ namespace OpenSeat
             // Offers and counteroffers only where a decision names them (in trades, since their cards can be any)
             _agent.Offers.Enabled = false;
             _agent.Offers.Counters = false;
+            // Offers judged by an acceptance model of the opponents instead of the rule that a partner takes any gain
+            _agent.Offers.Acceptance = acceptance;
         }
 
         private void Step(JsonNode step)

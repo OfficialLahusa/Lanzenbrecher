@@ -21,7 +21,7 @@ namespace OpenSeat
                    OpenSeat relay LOG [LOG ...] --save DIR [--max-games N]
                    OpenSeat relay LOG|DIR --live [--port P] [--bind ADDRESS] [--delay S]
                    OpenSeat agent [--net MODEL.onnx] [--iterations N | --seconds S] [--provider auto|cpu|dml|cuda] [--leaves-per-batch B]
-                                  [--threads T] [--serial] [--fair] [--decline-trades]
+                                  [--threads T] [--serial] [--fair] [--decline-trades] [--acceptance FIT.json]
                    OpenSeat boards --seed-base S --count N --out FILE
                    OpenSeat bench [--games N] [--seed S]
                    OpenSeat trade-answers OUTPUT.csv LOG|DIR [LOG|DIR ...] [--model MODEL.onnx] [--provider auto|cpu|dml|cuda]
@@ -58,6 +58,8 @@ namespace OpenSeat
             iteration budget doesn't keep to the referee's decide_ms, so the referee has to allow the time.
             --fair plays like Lanzenbrecher's fair agents (Information Set MCTS over what the seat knows) instead of open-hand.
             --decline-trades declines every offer between players and makes none (a seat without trades at a table with them).
+            --acceptance judges its offers by an acceptance model of the opponents (the weights fit_acceptance.py fitted on all
+            runs, AcceptanceModel) instead of the rule that a partner takes any gain: each offer is worth its expected gain.
 
             boards: writes the boards of the map seeds S to S+N-1 as the Arena generates them, one protocol board per line.
 
@@ -197,8 +199,11 @@ namespace OpenSeat
                         bool lean = args.Contains("--lean");
                         // Every offer declined, none made
                         bool declineTrades = args.Contains("--decline-trades");
+                        // Offers judged by an acceptance model fitted on the opponents' answers
+                        string acceptancePath = Option("--acceptance", "");
+                        AcceptanceModel? acceptance = acceptancePath == "" ? null : AcceptanceModel.Load(acceptancePath);
                         new SeatAgent(net, iterations, seconds, Console.Error, leavesPerBatch, parallelSelection: !serial, fair: fair, lean: lean, threads: threads,
-                            declineTrades: declineTrades).Run(Console.In, protocol);
+                            declineTrades: declineTrades, acceptance: acceptance).Run(Console.In, protocol);
                         return 0;
                     }
                 case "boards":
