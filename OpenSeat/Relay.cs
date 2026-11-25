@@ -62,6 +62,8 @@ namespace OpenSeat
         public List<Event> Feed(JsonNode message)
         {
             List<Event> events = [];
+            // Every roll's dice, also where the copy doesn't follow, for a part started from the referee's state
+            if (message["type"]!.GetValue<string>() == "step") _replica?.Note(message);
             switch (message["type"]!.GetValue<string>())
             {
                 case "before":

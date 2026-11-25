@@ -146,6 +146,56 @@ namespace Tests
         }
 
         [Fact]
+        public void APartStartedFromTheRefereesStateKeepsTheLastRollOfTheLog()
+        {
+            // JSettlers' trading games (see OpenSeatTests) part often from Lanzenbrecher's rules: each later part starts from
+            // the referee's state, which doesn't hold the last roll, and the dice total is a feature of the value net
+            List<JsonNode> messages = Replay.Read(TestUtil.FixturePath("OpenSeat", "jsettlers-trading.jsonl.gz")).ToList();
+            Relay relay = new();
+            int rebuilt = 0;
+            string game = "";
+            RollResult? lastRoll = null;
+            foreach (JsonNode message in messages)
+            {
+                string type = message["type"]!.GetValue<string>();
+                if (type == "before") (game, lastRoll) = (message["game_id"]!.GetValue<string>(), null);
+                foreach (Relay.Event e in relay.Feed(message))
+                {
+                    if (e is not Relay.Started { Number: > 1 } started || lastRoll is not RollResult roll) continue;
+                    // The dice of the log's last roll before the decision the part starts at
+                    Assert.Equal((roll.First, roll.Second), (started.State.Turn.LastRoll.First, started.State.Turn.LastRoll.Second));
+                    rebuilt++;
+                }
+                if (type == "step" && message["action"]![0]!.GetValue<string>() == "roll")
+                    lastRoll = new RollResult { First = (byte)Int(message["result"]!["dice"]![0]), Second = (byte)Int(message["result"]!["dice"]![1]) };
+            }
+            Assert.True(rebuilt >= 3, $"only {rebuilt} parts started from the referee's state after a roll");
+        }
+
+        [Fact]
+        public void ARollTheCopyDoesntFollowStillCountsForTheNextPart()
+        {
+            // The roller's decision before a roll differs from Lanzenbrecher's state and lists no legal moves: the relay stops
+            // following, so the roll itself is not followed, and the next part starts from the referee's state after it
+            List<JsonNode> messages = FirstGame();
+            List<JsonNode> rolls = messages.Where(m => m["type"]!.GetValue<string>() == "step" && Int(m["n"]) >= 40 && m["action"]![0]!.GetValue<string>() == "roll").ToList();
+            // A roll whose dice differ from the roll before it, so the last roll followed can't stand in for it
+            int k = Enumerable.Range(1, rolls.Count - 1).First(i => OSPCodec.Canonical(rolls[i]["result"]) != OSPCodec.Canonical(rolls[i - 1]["result"]));
+            int n = Int(rolls[k]["n"]);
+            JsonNode decide = messages.First(m => At(m, "decide", n));
+            JsonArray robber = decide["state"]!["robber"]!.AsArray();
+            decide["state"]!["robber"] = OSPCodec.Canonical(robber) == "[0,0]" ? new JsonArray(1, -1) : new JsonArray(0, 0);
+            decide["legal"] = null;
+            Relay relay = new();
+            List<Relay.Started> started = messages.SelectMany(relay.Feed).OfType<Relay.Started>().ToList();
+
+            Relay.Started next = started.Single(s => s.Number == 2);
+            Assert.Equal(n + 1, next.FirstMove);
+            JsonArray dice = rolls[k]["result"]!["dice"]!.AsArray();
+            Assert.Equal((Int(dice[0]), Int(dice[1])), (next.State.Turn.LastRoll.First, next.State.Turn.LastRoll.Second));
+        }
+
+        [Fact]
         public void ADecisionWithoutLegalMovesStartsTheNextPartAtTheNextOneWithThem()
         {
             // As the seven above, but the decision after it lists no legal moves (JSettlers' trade answers): the state can't

@@ -227,6 +227,8 @@ namespace OpenSeat
 
         private void Step(JsonNode step)
         {
+            // Every roll's dice, also while the copy doesn't follow, for a rebuild from the referee's state
+            _replica?.Note(step);
             if (_replica == null || _lost || _stale) return;
             // With the full state the step carries the referee's state before the move: the copy takes over where the
             // rules differ, so it can follow moves that depend on it (a discard of cards Lanzenbrecher's bank wouldn't have

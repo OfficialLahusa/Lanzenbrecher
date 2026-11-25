@@ -34,6 +34,19 @@ namespace OpenSeat
         // per resource, Road Building's roads placed at once (and the card only with a road left and a place for it)
         private readonly bool _robbedNeedCards, _bestBankRateOnly, _forcedRoadBuilding;
 
+        // The dice of the last roll among the steps taken in (Note), followed or not: the referee's state doesn't hold them,
+        // so a rebuild takes them from here (their total is a feature of the value net)
+        private RollResult? _lastRoll;
+
+        /// <summary>
+        /// Takes in a step of the referee's log, also one the copy doesn't follow: a roll's dice, which a rebuild needs
+        /// </summary>
+        public void Note(JsonNode step)
+        {
+            if (step["action"] is JsonArray { Count: >= 1 } action && action[0]?.GetValue<string>() == "roll" && step["result"]?["dice"] is JsonArray { Count: 2 } dice)
+                _lastRoll = new RollResult { First = (byte)dice[0]!.GetValue<int>(), Second = (byte)dice[1]!.GetValue<int>() };
+        }
+
         public Replica(JsonNode before)
         {
             Board board = OSPCodec.BuildBoard(before["board"]!);
@@ -103,6 +116,8 @@ namespace OpenSeat
             TurnState was = State.Turn;
             State = Codec.BuildState(state, legal);
             State.Settings = new GameSettings(settings);
+            // The state doesn't hold the last roll (a new one starts with a random one): the dice of the last roll taken in
+            if (_lastRoll is RollResult roll) State.Turn.LastRoll = roll;
             // The state doesn't say how many offers came this turn: within the same turn (the same player, after the roll in
             // both) the copy's count stays, so the offer limit and an agent's memory of its offers this turn hold
             TurnState now = State.Turn;
@@ -207,6 +222,7 @@ namespace OpenSeat
         /// </summary>
         public (string kind, string detail)? Follow(JsonNode step)
         {
+            Note(step);
             string at = $"move {step["n"]}";
             string move = OSPCodec.Canonical(step["action"]);
             Action? action = Find(step["action"]!, step["seat"] is JsonValue seat && seat.TryGetValue(out int by) ? (sbyte)by : null);
