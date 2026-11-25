@@ -392,6 +392,30 @@ def widen_state_dict(state_dict, in_dim, new_mean=None, new_scale=None):
     return widened
 
 
+def extend_encoders(state_dict, model_state):
+    """Ein Checkpoint ohne die v2.2-Zusätze für ein Modell mit ihnen (--encoder-extras): die ersten Schichten der Kreuzungs-
+    und Kanten-Encoder bekommen Gewicht 0 für die Reach-Eingänge, die nach ihren eigenen kommen, das Net rechnet also wie der
+    Checkpoint. hop2 und pool fehlen im Checkpoint und starten mit Ausgabe 0 (check_init_keys lässt sie fehlen)."""
+    extended = dict(state_dict)
+    for key in ("model.intersection.0.weight", "model.edge.0.weight"):
+        if key not in state_dict or key not in model_state:
+            continue
+        old, new = state_dict[key], model_state[key]
+        if old.shape == new.shape:
+            continue
+        if old.dim() != 2 or old.shape[0] != new.shape[0] or old.shape[1] > new.shape[1]:
+            raise ValueError(f"{key}: the checkpoint's {tuple(old.shape)} doesn't extend to the model's {tuple(new.shape)}")
+        extended[key] = torch.cat([old, torch.zeros(old.shape[0], new.shape[1] - old.shape[1], dtype=old.dtype)], dim=1)
+    return extended
+
+
+def check_init_keys(missing, unexpected):
+    """Was beim Laden eines Checkpoints fehlen darf: ein neuer Policy Head (startet zufällig) und die v2.2-Zusätze hop2 und pool
+    (starten mit Ausgabe 0); alles andere und jeder unbekannte Schlüssel heißt, dass der Checkpoint nicht zum Modell passt"""
+    if unexpected or any(not name.startswith(("model.policy_", "model.hop_", "model.pool_")) for name in missing):
+        raise SystemExit(f"Checkpoint does not fit the model: missing {missing}, unexpected {unexpected}")
+
+
 def parse_source(spec):
     """'DIR' oder 'DIR@ANTEIL': ein vorbereitetes Verzeichnis (states.npy, win_rates.npy, idx_*.npy, Aux-Arrays)"""
     directory, share = spec, 1.0
@@ -673,9 +697,10 @@ def run_training(args):
                 new_scale = model.model.input_scale[old_dim:].numpy().copy()
             state_dict = widen_state_dict(state_dict, in_dim, new_mean, new_scale)
             print(f"Widened the checkpoint from {old_dim} to {in_dim} input features")
+        # Ein Checkpoint ohne die v2.2-Zusätze: Reach-Eingänge mit Gewicht 0, hop2 und pool fehlen und starten mit Ausgabe 0
+        state_dict = extend_encoders(state_dict, model.state_dict())
         missing, unexpected = model.load_state_dict(state_dict, strict=False)
-        if unexpected or any(not name.startswith("model.policy_") for name in missing):
-            raise SystemExit(f"Checkpoint does not fit the model: missing {missing}, unexpected {unexpected}")
+        check_init_keys(missing, unexpected)
         print(f"Weights and input normalization from {args.init_from}" + (f" (new: {', '.join(missing)})" if missing else ""))
     elif args.normalize_inputs:
         set_normalization(model, full_ds, train_idx, args)

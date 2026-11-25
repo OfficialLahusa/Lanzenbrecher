@@ -195,6 +195,55 @@ class EncoderV22Test(unittest.TestCase):
                 difference = export_model(model, os.path.join(directory, "v22.onnx"), FEATURE_DIM)
             self.assertLess(difference, 1e-4, str(extras))
 
+    def test_a_checkpoint_without_the_additions_loads_and_computes_the_same(self):
+        from state_value_net import StateValueModule
+        from train import check_init_keys, extend_encoders
+
+        def module(extras, seed):
+            torch.manual_seed(seed)
+            return StateValueModule(in_dim=FEATURE_DIM, hidden=64, structured=True, blocks=[8, 4, 4, 16], relative_seats=False,
+                                    normalize_inputs=True, policy_weight=1.0, policy_types=19, policy_vocabulary=213, policy_dim=8,
+                                    encoder_extras=extras).eval()
+
+        plain = module("", 0)
+        # A normalization of its own, which the load has to carry over
+        plain.model.input_mean.normal_(0, 0.1)
+        extended = module("reach,hop2,pool", 1)
+        state = extend_encoders(plain.state_dict(), extended.state_dict())
+        missing, unexpected = extended.load_state_dict(state, strict=False)
+        check_init_keys(missing, unexpected)
+        self.assertEqual(unexpected, [])
+        self.assertTrue(missing and all(key.startswith(("model.hop_", "model.pool_")) for key in missing), missing)
+
+        # The reach inputs come after each encoder's own: their columns start at zero, the others are the checkpoint's
+        for name in ("intersection", "edge"):
+            old, new = getattr(plain.model, name)[0].weight, getattr(extended.model, name)[0].weight
+            self.assertGreater(new.shape[1], old.shape[1], name)
+            torch.testing.assert_close(new[:, :old.shape[1]], old)
+            self.assertTrue((new[:, old.shape[1]:] == 0).all(), name)
+
+        # So the net computes what the checkpoint computes: value and policy, on real positions (where reach is not zero)
+        x = torch.tensor(np.stack([np.asarray(state_to_feature_vector(game(name)), dtype=np.float32) for name in FIXTURE_NAMES]
+                                  + [np.asarray(state_to_feature_vector(blocked_midgame()), dtype=np.float32)]))
+        with torch.no_grad():
+            before, after = plain.model.forward_all(x), extended.model.forward_all(x)
+        for key in ("logits", "policy_query"):
+            torch.testing.assert_close(after[key], before[key], msg=key)
+        self.assertTrue((capture(extended.model, x)["intersection"][..., -16:] != 0).any(), "the fixtures give the reach inputs nothing to read")
+
+        # A checkpoint whose encoders are wider than the model's, or another shape, is refused, as are keys missing elsewhere
+        with self.assertRaises(ValueError):
+            extend_encoders(extended.state_dict(), plain.state_dict())
+        other = dict(plain.state_dict())
+        other["model.edge.0.weight"] = other["model.edge.0.weight"][:-1]
+        with self.assertRaises(ValueError):
+            extend_encoders(other, extended.state_dict())
+        with self.assertRaises(SystemExit):
+            check_init_keys(["model.trunk.0.weight"], [])
+        with self.assertRaises(SystemExit):
+            check_init_keys([], ["model.something"])
+        check_init_keys(["model.policy_query.weight"], [])
+
     def test_training_takes_the_additions_from_the_command_line(self):
         from state_value_net import StateValueModule
         from train import build_parser
