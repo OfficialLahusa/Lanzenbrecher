@@ -22,9 +22,9 @@ from state_to_vector import FEATURE_DIM  # noqa: E402
 try:
     import torch
     from block_encoder import LAND_TILES
-    from location_policy import (CITY, EDGE_TYPES, FIRST_INITIAL_ROAD, FIRST_INITIAL_SETTLEMENT, INTERSECTION_TYPES, ROAD,
-                                 ROBBER, SECOND_INITIAL_ROAD, SECOND_INITIAL_SETTLEMENT, SETTLEMENT, LocationPolicyHead,
-                                 TokenPolicyHead)
+    from location_policy import (CITY, EDGE_TYPES, FIRST_INITIAL_ROAD, FIRST_INITIAL_SETTLEMENT, INTERSECTION_TYPES, PLACE_COUNT,
+                                 ROAD, ROBBER, SECOND_INITIAL_ROAD, SECOND_INITIAL_SETTLEMENT, SETTLEMENT, LocationPolicyHead,
+                                 TokenPolicyHead, graft_hybrid_head)
     from probe_policy_head import row_kinds, row_kl
     from structured_net import StructuredValueNet
 except ImportError as error:  # pragma: no cover - depends on the environment
@@ -71,6 +71,43 @@ def head(seed=1):
 
 def changed(before, after):
     return [m for m in range(len(before)) if not torch.isclose(before[m], after[m], atol=1e-6)]
+
+
+def every_place_move(rows):
+    """Every move that names a place, in each of the rows, with the column its logit has in the place table (the layout of
+    ActionEncoding.PlaceIndex, worked out here on its own), plus two moves without a place (column -1)"""
+    specs, columns = [], []
+    for row in rows:
+        for slot, move_type in enumerate((SETTLEMENT, CITY, FIRST_INITIAL_SETTLEMENT, SECOND_INITIAL_SETTLEMENT)):
+            for place in range(54):
+                specs.append((row, [move_type, I0 + place]))
+                columns.append(slot * 54 + place)
+        for slot, move_type in enumerate((ROAD, FIRST_INITIAL_ROAD, SECOND_INITIAL_ROAD)):
+            for place in range(72):
+                specs.append((row, [move_type, E0 + place]))
+                columns.append(216 + slot * 72 + place)
+        for tile in LAND_TILES:
+            for victim in range(4):
+                specs.append((row, [ROBBER, T0 + tile, V0 + victim]))
+                columns.append(432 + tile * 4 + victim)
+        specs += [(row, [END_TURN]), (row, [FOUR_TO_ONE, GIVEN + 1, RECEIVED + 2])]
+        columns += [-1, -1]
+    return specs, torch.tensor(columns)
+
+
+def scored_like_csharp(queries, embeddings, dim, rows, tokens, weights, columns):
+    """The logits as ActionEncoding.Logits computes them from the exported outputs: the query of the move's type times the
+    weighted sum of its token embeddings, plus its column of the place table after the queries"""
+    types = 19 * dim
+    logits = np.zeros(len(rows))
+    for m in range(len(rows)):
+        query = queries[rows[m], tokens[m, 0] * dim:(tokens[m, 0] + 1) * dim]
+        for t in range(tokens.shape[1]):
+            if tokens[m, t] >= 0:
+                logits[m] += weights[m, t] * float(query @ embeddings[tokens[m, t]])
+        if columns[m] >= 0:
+            logits[m] += queries[rows[m], types + columns[m]]
+    return logits
 
 
 @unittest.skipIf(IMPORT_ERROR is not None, f"training dependencies missing: {IMPORT_ERROR}")
@@ -256,10 +293,49 @@ def probe_batch():
             "policy_targets": targets, "policy_mask": mask}
 
 
-def hybrid_net():
+@unittest.skipIf(IMPORT_ERROR is not None, f"training dependencies missing: {IMPORT_ERROR}")
+class PlaceTableTest(unittest.TestCase):
+    """The place scorers' values as one table per row (LocationPolicyHead.place_logits), which the export hands the C#
+    search after the queries, and the column of each move in it (place_index, ActionEncoding.PlaceIndex in C#)"""
+
+    def test_each_place_move_has_its_column_in_the_layout_of_the_action_encoding(self):
+        # The same columns as PolicyTests.PlaceIndexFollowsTheLayoutOfThePlaceTable (C#)
+        _, tokens, _ = moves((0, [SETTLEMENT, I0 + 5]), (0, [CITY, I0 + 7]), (0, [FIRST_INITIAL_SETTLEMENT, I0 + 53]),
+                             (0, [SECOND_INITIAL_SETTLEMENT, I0 + 0]), (0, [ROAD, E0 + 0]), (0, [FIRST_INITIAL_ROAD, E0 + 71]),
+                             (0, [SECOND_INITIAL_ROAD, E0 + 30]), (0, [ROBBER, T0 + 24, V0 + 2]), (0, [ROBBER, T0 + 48, V0 + 0]),
+                             (0, [END_TURN]), (0, [FOUR_TO_ONE, GIVEN + 1, RECEIVED + 2]))
+        self.assertEqual(PLACE_COUNT, 628)
+        self.assertEqual(head().place_index(tokens).tolist(), [5, 61, 161, 162, 216, 359, 390, 530, 624, -1, -1])
+        specs, columns = every_place_move([0])
+        self.assertEqual(head().place_index(moves(*specs)[1]).tolist(), columns.tolist())
+
+    def test_the_table_holds_what_the_head_gives_every_place_move(self):
+        # Rows with different players to act and frames, so the robber's victim is a different seat in each
+        p = parts(batch=4, frame=torch.tensor([0, 0, 1, 3]), acting=torch.tensor([0, 2, 1, 2]))
+        specs, columns = every_place_move(range(4))
+        rows, tokens, weights = moves(*specs)
+        for residual in (True, False):
+            torch.manual_seed(2)
+            model = LocationPolicyHead(LAYOUT, FEATURES, 19, 213, WIDTHS, dim=8, hidden=9, residual=residual).eval()
+            with torch.no_grad():
+                logits = model(p, rows, tokens, weights)
+                readout = model.tokens(p, rows, tokens, weights)
+                table = model.place_logits(p)
+            self.assertEqual(tuple(table.shape), (4, PLACE_COUNT))
+            placed = columns >= 0
+            expected = table[rows[placed], columns[placed]] + (readout[placed] if residual else 0)
+            torch.testing.assert_close(logits[placed], expected, msg=f"residual {residual}")
+            torch.testing.assert_close(logits[~placed], readout[~placed])
+            # The robber never stands on water: those columns stay 0
+            water = torch.tensor([tile for tile in range(49) if tile not in LAND_TILES])
+            self.assertTrue((table[:, (432 + water[:, None] * 4 + torch.arange(4)).flatten()] == 0).all())
+
+
+def hybrid_net(relative_seats=False, placements=False):
     torch.manual_seed(0)
-    model = StructuredValueNet(FEATURE_DIM, hidden=64, normalize_inputs=True, widths=(8, 4, 4, 16), policy_types=19,
-                               policy_vocabulary=213, policy_dim=8, relative_seats=False, policy_head="hybrid", policy_layout=LAYOUT)
+    model = StructuredValueNet(FEATURE_DIM, hidden=64, normalize_inputs=True, widths=(8, 4, 4, 16), policy_types=19, aux_heads=placements,
+                               policy_vocabulary=213, policy_dim=8, relative_seats=relative_seats, policy_head="hybrid", policy_layout=LAYOUT)
+    model.placements_trained = placements
     model.input_mean.uniform_(-0.5, 0.5)
     model.input_scale.uniform_(0.5, 2.0)
     return model.eval()
@@ -320,13 +396,56 @@ class HybridNetTest(unittest.TestCase):
                                 ("trunk", model.trunk[0].weight), ("intersection encoder", model.intersection[0].weight)):
             self.assertGreater(parameter.grad.abs().sum().item(), 0, name)
 
-    def test_a_hybrid_net_exports_its_value_with_parity(self):
+    def test_a_hybrid_net_exports_its_place_table_after_its_queries(self):
         import tempfile
+        import onnxruntime as ort
         from export_onnx import export_model
-        model = hybrid_net()
-        with tempfile.TemporaryDirectory() as directory:
-            difference = export_model(model, os.path.join(directory, "hybrid.onnx"), FEATURE_DIM)
-        self.assertLess(difference, 1e-4)
+        for relative_seats in (False, True):
+            model, x = hybrid_net(relative_seats), turn_states(4)
+            specs, columns = every_place_move(range(4))
+            rows, tokens, weights = moves(*specs)
+            with torch.no_grad():
+                expected = model.policy_logits(model.forward_all(x)["policy_query"], rows, tokens, weights).numpy()
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "hybrid.onnx")
+                self.assertLess(export_model(model, path, FEATURE_DIM), 1e-4)
+                session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+                self.assertEqual(["logits", "policy_query", "policy_embeddings"], [output.name for output in session.get_outputs()])
+                _, queries, embeddings = session.run(None, {"state": x.numpy()})
+            self.assertEqual((4, 19 * 8 + PLACE_COUNT), queries.shape)
+            np.testing.assert_allclose(embeddings, model.policy_location.tokens.embeddings.weight.detach().numpy(), rtol=1e-6)
+            # The queries come as float16, as the token net's
+            actual = scored_like_csharp(queries.astype(np.float32), embeddings, 8, rows.numpy(), tokens.numpy(), weights.numpy(), columns.numpy())
+            np.testing.assert_allclose(actual, expected, atol=2e-2, err_msg=f"relative seats {relative_seats}")
+
+    def test_a_probe_head_grafted_onto_a_token_net_gives_the_probes_logits_and_the_nets_value(self):
+        torch.manual_seed(3)
+        token_net = StructuredValueNet(FEATURE_DIM, hidden=64, normalize_inputs=True, widths=(8, 4, 4, 16), policy_types=19,
+                                       policy_vocabulary=213, policy_dim=8, aux_heads=True).eval()
+        token_net.placements_trained = True
+        probe = LocationPolicyHead(LAYOUT, 32, 19, 213, (8, 4, 4, 16), dim=8, hidden=5, residual=True).eval()
+        x = turn_states(4)
+        specs, _ = every_place_move(range(4))
+        rows, tokens, weights = moves(*specs)
+        with torch.no_grad():
+            before = token_net.forward_all(x)
+            expected = probe(token_net.policy_parts(x), rows, tokens, weights)
+        grafted = graft_hybrid_head(token_net, probe.state_dict(), LAYOUT)
+        self.assertIsNone(grafted.policy_query)
+        self.assertIsNone(grafted.policy_embeddings)
+        self.assertTrue(grafted.policy_location.residual)
+        with torch.no_grad():
+            after = grafted.forward_all(x)
+            for key in ("logits", "placements"):
+                torch.testing.assert_close(after[key], before[key], rtol=0, atol=0)
+            torch.testing.assert_close(grafted.policy_logits(after["policy_query"], rows, tokens, weights), expected)
+        # A head of other widths doesn't fit
+        other = LocationPolicyHead(LAYOUT, 32, 19, 213, (8, 4, 4, 16), dim=4, hidden=5, residual=True)
+        with self.assertRaises(RuntimeError):
+            graft_hybrid_head(token_net, other.state_dict(), LAYOUT)
+        # A net without the token readout has nothing to graft onto
+        with self.assertRaises(ValueError):
+            graft_hybrid_head(hybrid_net(), probe.state_dict(), LAYOUT)
 
     def test_training_takes_the_head_from_the_command_line(self):
         from state_value_net import StateValueModule

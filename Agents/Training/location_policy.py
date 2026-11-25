@@ -12,7 +12,13 @@ that kind: the place's code and a context per move type from the trunk's feature
 the logit. Every other move (end turn, rolls, development cards, bank trades, discards) keeps the token readout.
 
 TokenPolicyHead is today's readout as a separate module, the control of the probe (probe_policy_head.py).
+
+For the C# search the scorers' values of all place moves come as one table per row (place_logits), which the export puts
+after the queries: ActionEncoding.Logits adds a move's column (ActionEncoding.PlaceIndex, place_index here) to its token
+readout. graft_hybrid_head puts a hybrid trained by the probe onto the frozen net it was trained on.
 """
+
+import copy
 
 import torch
 import torch.nn as nn
@@ -25,6 +31,13 @@ PLAYER_COUNT = 4
 ROAD, SETTLEMENT, CITY, FIRST_INITIAL_SETTLEMENT, SECOND_INITIAL_SETTLEMENT, FIRST_INITIAL_ROAD, SECOND_INITIAL_ROAD, ROBBER = range(5, 13)
 INTERSECTION_TYPES = (SETTLEMENT, CITY, FIRST_INITIAL_SETTLEMENT, SECOND_INITIAL_SETTLEMENT)
 EDGE_TYPES = (ROAD, FIRST_INITIAL_ROAD, SECOND_INITIAL_ROAD)
+# The place table's columns (ActionEncoding.PlaceIndex): per intersection type its 54 intersections, then per edge type its
+# 72 edges, then per map tile (water tiles stay 0) the robber with each victim token (none, then the player 1, 2 or 3 seats
+# after the mover)
+INTERSECTION_COUNT, EDGE_COUNT, TILE_COUNT, VICTIM_COUNT = 54, 72, 49, 4
+EDGE_PLACES = len(INTERSECTION_TYPES) * INTERSECTION_COUNT
+ROBBER_PLACES = EDGE_PLACES + len(EDGE_TYPES) * EDGE_COUNT
+PLACE_COUNT = ROBBER_PLACES + TILE_COUNT * VICTIM_COUNT
 
 
 class TokenPolicyHead(nn.Module):
@@ -80,7 +93,8 @@ class LocationPolicyHead(nn.Module):
         self.no_victim = nn.Parameter(torch.zeros(player))
         self.intersection_start, self.edge_start = layout["intersections"][0], layout["edges"][0]
         self.tile_start, self.victim_start = layout["tiles"][0], layout["victims"][0]
-        if layout["intersections"][1] != 54 or layout["edges"][1] != 72 or layout["victims"][1] != PLAYER_COUNT:
+        if (layout["intersections"][1] != INTERSECTION_COUNT or layout["edges"][1] != EDGE_COUNT or layout["tiles"][1] != TILE_COUNT
+                or layout["victims"][1] != VICTIM_COUNT):
             raise ValueError(f"unexpected token layout {layout}")
 
         # Per move type its slot within its kind (-1 for the token readout), per map tile its land slot (-1 for water)
@@ -92,6 +106,8 @@ class LocationPolicyHead(nn.Module):
         land_slot[torch.tensor(LAND_TILES)] = torch.arange(len(LAND_TILES))
         self.register_buffer("type_slot", type_slot, persistent=False)
         self.register_buffer("land_slot", land_slot, persistent=False)
+        # The place table's land slot per map tile, water tiles on a row of zeros after the land tiles
+        self.register_buffer("table_slot", torch.where(land_slot >= 0, land_slot, len(LAND_TILES)), persistent=False)
         self.register_buffer("intersection_types", torch.tensor(INTERSECTION_TYPES), persistent=False)
         self.register_buffer("edge_types", torch.tensor(EDGE_TYPES), persistent=False)
 
@@ -122,3 +138,60 @@ class LocationPolicyHead(nn.Module):
         """The picked moves' logits: the scorer's values, or in the hybrid the token readout plus them"""
         values = values.to(logits.dtype)
         return logits.index_put((picked,), logits[picked] + values if self.residual else values)
+
+    def place_index(self, tokens):
+        """Per move (tokens [moves, max tokens] as in the policy batches) its column in the place table (place_logits), -1
+        for the moves the token readout scores alone"""
+        tokens = F.pad(tokens, (0, max(0, 3 - tokens.shape[1])), value=-1)
+        move_type, place = tokens[:, 0], tokens[:, 1]
+        slot = self.type_slot[move_type.clamp(min=0)]
+        column = torch.full_like(move_type, -1)
+        column = torch.where(torch.isin(move_type, self.intersection_types),
+                             slot * INTERSECTION_COUNT + place - self.intersection_start, column)
+        column = torch.where(torch.isin(move_type, self.edge_types), EDGE_PLACES + slot * EDGE_COUNT + place - self.edge_start, column)
+        return torch.where(move_type == ROBBER,
+                           ROBBER_PLACES + (place - self.tile_start) * VICTIM_COUNT + tokens[:, 2] - self.victim_start, column)
+
+    def place_logits(self, parts):
+        """The scorers' value of every place move, one table per row [batch, PLACE_COUNT] in the columns of place_index: what
+        the hybrid adds to a move's token readout (or what the head gives it alone). The export hands it to the C# search
+        after the queries, so the search scores the place moves without running the scorers"""
+        features = parts["features"]
+        batch = features.shape[0]
+        tables = []
+        for scorer, codes in ((self.intersections, parts["intersection_code"]), (self.edges, parts["edge_code"])):
+            # [batch, types, places, hidden]: each place's code plus the row's context of each of the kind's move types
+            hidden = scorer.code(codes)[:, None] + scorer.context(features).view(batch, scorer.types, 1, scorer.hidden)
+            tables.append(scorer.out(F.gelu(hidden)).flatten(1))
+
+        # The robber per land tile and victim token: no victim, or the player that many seats after the actor (the player
+        # codes come in the encoding's order, relative player p is absolute seat frame + p)
+        player = parts["player_code"]
+        after = torch.arange(1, VICTIM_COUNT, device=player.device)
+        seats = (parts["acting"][:, None] + after[None, :] - parts["frame"][:, None]) % PLAYER_COUNT
+        victims = torch.cat([self.no_victim.to(player.dtype).expand(batch, 1, -1),
+                             player.gather(1, seats[..., None].expand(-1, -1, player.shape[-1]))], dim=1)
+        hidden = (self.robber.code(parts["tile_code"])[:, :, None] + self.robber.context(features).view(batch, 1, 1, self.robber.hidden)
+                  + self.victim(victims)[:, None])
+        robber = self.robber.out(F.gelu(hidden)).squeeze(-1)
+        # From land slots to map tiles, water tiles on the row of zeros
+        robber = torch.cat([robber, robber.new_zeros(batch, 1, VICTIM_COUNT)], dim=1)[:, self.table_slot]
+        tables.append(robber.flatten(1))
+        return torch.cat(tables, dim=1)
+
+
+def graft_hybrid_head(model, head_state, layout):
+    """A copy of a v2.1 net with the token readout whose policy is a hybrid head trained on the net's frozen trunk (the
+    probe's hybrid_head.pt, probe_policy_head.py): encoders, trunk and value heads stay as they are, the hybrid's own token
+    readout and place scorers replace the net's query and embeddings. The weights have to be a hybrid's: a head per
+    location alone has the same weights, but replaces the token readout instead of adding to it"""
+    if getattr(model, "policy_query", None) is None or not hasattr(model, "policy_parts"):
+        raise ValueError("grafting needs a v2.1 net (StructuredValueNet) with the token readout")
+    widths = (model.tile[-1].out_features, model.intersection[-1].out_features, model.edge[-1].out_features, model.player[-1].out_features)
+    head = LocationPolicyHead(layout, model.policy_query.in_features, model.policy_types, model.policy_embeddings.num_embeddings, widths,
+                              dim=model.policy_dim, hidden=head_state["intersections.out.weight"].shape[1], residual=True)
+    head.load_state_dict(head_state)
+    grafted = copy.deepcopy(model)
+    grafted.policy_query = grafted.policy_embeddings = None
+    grafted.policy_location = head.to(next(model.parameters()).device).train(model.training)
+    return grafted

@@ -134,7 +134,7 @@ class StructuredValueNet(nn.Module):
         self.policy_embeddings = nn.Embedding(policy_vocabulary, policy_dim) if policy_types > 0 else None
         self.policy_types, self.policy_dim = policy_types, policy_dim
         # The hybrid head (location_policy.py) replaces query and embeddings: the token readout plus scorers that read the
-        # codes of the place a move names. Not exported yet, so a net with it exports its value only.
+        # codes of the place a move names. The export puts its place table after its queries (export_onnx.py).
         self.policy_location = None
         if policy_head not in ("token", "hybrid"):
             raise ValueError(f"unknown policy head {policy_head!r}")

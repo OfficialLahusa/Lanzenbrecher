@@ -1,5 +1,6 @@
 import argparse
 import copy
+import json
 import os
 import numpy as np
 import onnxruntime as ort
@@ -7,6 +8,7 @@ import torch
 import torch.nn as nn
 import lightning as L
 import runlog
+from location_policy import graft_hybrid_head
 from state_value_net import StateValueModule
 
 
@@ -42,12 +44,20 @@ class ExportedValueNet(nn.Module):
         if self.with_placements:
             result.append(outputs["placements"].float())
         if self.with_policy:
-            result.append(outputs["policy_query"].flatten(1).half())
-            result.append(self.model.policy_embeddings.weight.float() * 1.0)
+            location = getattr(self.model, "policy_location", None)
+            if location is None:
+                result.append(outputs["policy_query"].flatten(1).half())
+                result.append(self.model.policy_embeddings.weight.float() * 1.0)
+            else:
+                # The hybrid head: its token readout's queries, then its place table in the same row (ActionEncoding.Logits
+                # adds a place move's column to its token readout)
+                parts = outputs["policy_query"]
+                result.append(torch.cat([location.tokens.query(parts["features"]), location.place_logits(parts)], dim=1).half())
+                result.append(location.tokens.embeddings.weight.float() * 1.0)
         return tuple(result)
 
 
-def export(ckpt_path: str, out_path: str, in_dim: int = None, fp16: bool = False):
+def export(ckpt_path: str, out_path: str, in_dim: int = None, fp16: bool = False, policy_head: str = None, policy_layout: str = None):
     # Lightning-Module aus Checkpoint laden, die Inputgröße steht in seinen Hyperparametern
     overrides = {"in_dim": in_dim} if in_dim else {}
     module = StateValueModule.load_from_checkpoint(ckpt_path, map_location="cpu", weights_only=True, **overrides)
@@ -57,7 +67,13 @@ def export(ckpt_path: str, out_path: str, in_dim: int = None, fp16: bool = False
     module.eval()
 
     # Kern-Modell statt Lightning-Module für ONNX-Export nötig
-    return export_model(module.model, out_path, in_dim, fp16)
+    model = module.model
+    if policy_head:
+        # A hybrid head the probe trained on this net's frozen trunk takes the place of its token readout
+        with open(policy_layout, encoding="utf-8") as file:
+            layout = json.load(file)
+        model = graft_hybrid_head(model, torch.load(policy_head, map_location="cpu", weights_only=True), layout).eval()
+    return export_model(model, out_path, in_dim, fp16)
 
 
 def export_model(model: nn.Module, out_path: str, in_dim: int, fp16: bool = False) -> float:
@@ -68,7 +84,10 @@ def export_model(model: nn.Module, out_path: str, in_dim: int, fp16: bool = Fals
     float32-Modell mit der Toleranz von float16.
     Gibt die maximale Abweichung zwischen PyTorch und ONNX zurück."""
     with_placements = getattr(model, "aux", None) is not None and getattr(model, "placements_trained", False)
-    with_policy = getattr(model, "policy_query", None) is not None
+    location = getattr(model, "policy_location", None)
+    with_policy = getattr(model, "policy_query", None) is not None or location is not None
+    if location is not None and not location.residual:
+        raise ValueError("the C# search adds the place table to the token readout: only a hybrid head (residual) exports")
     exported = ExportedValueNet(model, with_placements, with_policy, fp16).eval()
     reference = ExportedValueNet(model, with_placements, with_policy).eval()
     output_names = ["logits"] + (["placements"] if with_placements else []) + (["policy_query", "policy_embeddings"] if with_policy else [])
@@ -151,7 +170,12 @@ if __name__ == "__main__":
     # Nur für Checkpoints ohne gespeicherte Inputgröße nötig
     parser.add_argument("--in-dim", type=int, default=None)
     parser.add_argument("--fp16", action="store_true", help="Schichten in float16 (Input und Outputs bleiben wie bei float32)")
+    parser.add_argument("--policy-head", help="hybrid_head.pt of probe_policy_head.py, trained on this checkpoint's frozen trunk: "
+                                              "replaces the token readout (needs --policy-layout)")
+    parser.add_argument("--policy-layout", help="policy_layout.json of the data the head was trained on")
     args = parser.parse_args()
-    with runlog.begin("export", name=os.path.basename(args.out), inputs={"checkpoint": args.ckpt}, outputs={"onnx": args.out},
-                      fp16=args.fp16) as run:
-        run.result(max_diff=export(args.ckpt, args.out, args.in_dim, args.fp16))
+    if bool(args.policy_head) != bool(args.policy_layout):
+        parser.error("--policy-head and --policy-layout go together")
+    inputs = {"checkpoint": args.ckpt, **({"policy_head": args.policy_head} if args.policy_head else {})}
+    with runlog.begin("export", name=os.path.basename(args.out), inputs=inputs, outputs={"onnx": args.out}, fp16=args.fp16) as run:
+        run.result(max_diff=export(args.ckpt, args.out, args.in_dim, args.fp16, args.policy_head, args.policy_layout))
