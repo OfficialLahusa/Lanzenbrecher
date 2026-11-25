@@ -24,11 +24,18 @@ namespace OpenSeat
                                   [--threads T] [--serial] [--fair] [--decline-trades]
                    OpenSeat boards --seed-base S --count N --out FILE
                    OpenSeat bench [--games N] [--seed S]
+                   OpenSeat trade-answers OUTPUT.csv LOG|DIR [LOG|DIR ...] [--model MODEL.onnx] [--provider auto|cpu|dml|cuda]
 
             replay: plays the games of Open Seat Protocol referee logs (one JSON object per line, .gz allowed; e.g. from
             Bridges/catanatron/record.py) through Lanzenbrecher's rules with the recorded results, and compares the state and the
             legal moves at every move. Prints the differences by kind with up to K examples each (default 3). Exit code 0 if
             no game diverged, 1 otherwise.
+
+            trade-answers: per offer of our agent in recorded JSettlers games (folders of *.jsonl or *.jsonl.gz, as the
+            bridge records them) and per addressee one CSV line: the answer (accept, reject, counter, or censored when another
+            addressee's acceptance traded first), whether a rejection was forced by missing cards, the terms, and the value
+            net's utilities of both players before and after the trade in the referee's state at the offer, for an
+            acceptance model (DatasetProcessing/fit_acceptance.py). Never overwrites OUTPUT.
 
             relay: writes the games of referee logs as save files into DIR, for the client (Load game): each game played
             through Lanzenbrecher's rules with the recorded results. Where the rules part (a state Lanzenbrecher holds differently, a
@@ -85,6 +92,37 @@ namespace OpenSeat
                         foreach (string log in logs) replay.Run(Replay.Read(log), int.Parse(Option("--max-games", int.MaxValue.ToString())));
                         Console.WriteLine(replay.Result);
                         return replay.Result.Diverged == 0 ? 0 : 1;
+                    }
+                case "trade-answers":
+                    {
+                        List<string> logs = [];
+                        for (int i = 2; i < args.Length; i++)
+                        {
+                            if (args[i] is "--model" or "--provider") i++;
+                            else logs.Add(args[i]);
+                        }
+                        if (args.Length < 3 || args[1].StartsWith("--") || logs.Count == 0)
+                        {
+                            Console.WriteLine(Usage);
+                            return 2;
+                        }
+                        InferenceProvider provider = Option("--provider", "auto") switch
+                        {
+                            "cpu" => InferenceProvider.CPU,
+                            "dml" => InferenceProvider.DirectML,
+                            "cuda" => InferenceProvider.CUDA,
+                            _ => InferenceProvider.Auto,
+                        };
+                        try
+                        {
+                            TradeAnswers.Run(args[1], logs, Path.GetFullPath(Option("--model", StateValueNet.DefaultModelPath)), provider, Console.Out);
+                            return 0;
+                        }
+                        catch (Exception e) when (e is IOException or InvalidOperationException)
+                        {
+                            Console.Error.WriteLine(e.Message);
+                            return 1;
+                        }
                     }
                 case "relay" when args.Contains("--live"):
                     {

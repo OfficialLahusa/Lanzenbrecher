@@ -84,7 +84,7 @@ namespace Agents
         /// <summary>
         /// The position after the offerer gives one set of cards to the partner and gets the other, with the offer closed
         /// </summary>
-        internal static GameState AfterTrade(GameState state, int offerer, int partner, CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)
+        public static GameState AfterTrade(GameState state, int offerer, int partner, CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)
         {
             // Moves the cards directly as ConfirmTradeAction.Transfer does, without needing an open offer with an accepted partner
             GameState after = new GameState(state);
