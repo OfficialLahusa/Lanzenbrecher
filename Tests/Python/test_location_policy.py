@@ -417,6 +417,9 @@ class HybridNetTest(unittest.TestCase):
             # The queries come as float16, as the token net's
             actual = scored_like_csharp(queries.astype(np.float32), embeddings, 8, rows.numpy(), tokens.numpy(), weights.numpy(), columns.numpy())
             np.testing.assert_allclose(actual, expected, atol=2e-2, err_msg=f"relative seats {relative_seats}")
+        # The float16 export (layers in float16, for CUDA) passes its parity check too
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertLess(export_model(hybrid_net(True), os.path.join(directory, "hybrid16.onnx"), FEATURE_DIM, fp16=True), 5e-2)
 
     def test_a_probe_head_grafted_onto_a_token_net_gives_the_probes_logits_and_the_nets_value(self):
         torch.manual_seed(3)

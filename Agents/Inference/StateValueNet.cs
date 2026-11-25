@@ -90,8 +90,8 @@ namespace Agents.Inference
         public int InputDim { get; }
 
         /// <summary>
-        /// The policy head of a model trained with one (outputs "policy_query" and "policy_embeddings", see ActionEncoding;
-        /// with the hybrid head "policy_query" holds the place table after the queries), or null
+        /// The policy head of a model trained with one (outputs "policy_query" and "policy_embeddings", see ActionEncoding,
+        /// where with the hybrid head "policy_query" holds the place table after the queries), or null
         /// </summary>
         public PolicyHead? Policy { get; }
 
