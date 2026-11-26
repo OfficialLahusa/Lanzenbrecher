@@ -121,6 +121,13 @@
 	- Kleinere Suchverbesserungen: Pondering, Transpositionen über State Hashes, Trade-Varianten bündeln
 	- Für Menschen: Hidden Information und Spielerhandel mit Verhandlung
 	- Reihenfolge: Messen, Server-GPU, Self-Play, Policy Head, Netzarchitektur, Hidden Information (ISMCTS als Standard-Bots), Handel Stufe 1 und Simulator-Server erledigt, Setup-Budget lohnt nur bei kleinem Budget, offen: Handel Stufe 2 und belief-aware Net
+	- Hebel bei den Budgets des Clients (Easy 0,1 s, Medium 0,5 s, Hard 2 s pro Zug, ISMCTS, Hard grob einige 100k Iterationen, mit aru1cjq2 nicht gemessen): bisher fällt jede Entscheidung bei 5k mit Open-hand MaxN, Value-Gewinne wachsen aber mit dem Budget (Schleife 5 g33, v2.1 gegen MLP), Such- und Policy-Gewinne schrumpfen (EvaluateNewLeaves, Hybrid-Head)
+		- Messen wie der Client spielt: Langzeit-Stufe bei 50k mit ISMCTS auf beiden Seiten (geschätzt 8-9 h pro 1200 Spiele) nur für Finalisten (s. Zweistufig wie STC/LTC), dort auch die bei 5k gleichauf verworfenen Value-Änderungen nachprüfen (v2.2-Zusätze)
+		- Value-Qualität zuerst: mehr Iterationen bringen ab 800 kaum noch etwas (s. Suche skaliert ab 800 kaum), ein doppelt so langsames, besseres Net kostet über das Tempo also wenig. Erst ein Ensemble zweier Nets am Blatt (gemittelte Gewinnchancen, ONNX-Graphen in Python zusammenführen, z. B. die beiden Vollkontrollen oder aru1cjq2 und 8172mxv9, ohne Training), dann größere Encoder und mehr Daten
+		- Belief-aware Net über ISMCTS-Self-Play mit Views (s. Hidden Information), bringt höchstens, was die verdeckte Info kostet (s. Ablation isfull)
+		- Suche bei großem Budget: c_puct mit log N wachsend (bisher bei 5k getunt), Tree Reuse über Gegnerzüge und Pondering (s. MCTSAgent), Transpositionen
+		- Handel bleibt unabhängig vom Budget ein Hebel (Trade-Head, Akzeptanzmodell, Self-Play mit Handel)
+		- Bei großem Budget nicht weiter: Policy Head, längere Schleifen, mehr Iterationen pro Target, Setup-Budget
 - Leaderboard (MCTS mit verschiedenen Nets und Zeiten, BuilderAgent, später Catanatron)
 	- Maßgeblich: Batch-Fit Plackett-Luce über alle Spiele (reihenfolgeunabhängig), ganze Platzierung statt nur Sieg, Intervalle per Bootstrap
 	- Live: OpenSkill Plackett-Luce wie Beyond All Reason, in C# OpenSkillSharp; für Bots tau = 0, LimitSigma, Anzeige μ - σ
