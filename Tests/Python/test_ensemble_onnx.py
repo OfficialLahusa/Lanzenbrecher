@@ -181,6 +181,12 @@ class EnsembleTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ensemble_models(paths, self.path("refused.onnx"))
                 self.assertFalse(os.path.exists(self.path("refused.onnx")))
+        # Two policy nets have the same outputs, their queries still can't be averaged into one readout
+        value_net(a, seed=1, policy=True)
+        value_net(b, seed=2, policy=True)
+        with self.assertRaises(ValueError):
+            ensemble_models([a, b], self.path("refused.onnx"))
+        self.assertFalse(os.path.exists(self.path("refused.onnx")))
 
 
 @unittest.skipIf(IMPORT_ERROR is not None, f"onnx or onnxruntime missing: {IMPORT_ERROR}")
