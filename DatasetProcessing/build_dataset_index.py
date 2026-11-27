@@ -2,7 +2,9 @@
 Build the index of a dataset: one row per sample (entry_idx, group_idx, subdir_name, entry_name).
 
 Datasets are the directories below the base path that hold an `input` directory with the YAML samples and an
-`output` directory with the TXT win rates, at any depth (e.g. the parts of a partial run, datasets/v2/part_00).
+`output` directory with the TXT win rates, at any depth (e.g. the parts of a partial run, datasets/v2/part_00). A part
+copied without its YAML samples (they are the bulk of a collection's bytes, and every entry replays from its seed) counts
+too if its `vectors` directory holds the collector's vector chunks: then the chunks name the samples.
 subdir_name is the dataset's path relative to the base path. Samples of one match share a group: the seed the match was
 played with when the collector wrote raw results (see playout_results.effective_match_seed; matches with the same one can
 be identical, so they share the group as well), otherwise the run index within its dataset.
@@ -20,15 +22,17 @@ from datetime import datetime
 from typing import List, Tuple
 
 from playout_results import effective_match_seed, load_match_seeds
+from vector_chunks import chunk_sample_names
 
 SKIPPED_DIRECTORIES = {"input", "output", "vectors", "samples", "playouts"}
 
 
 def find_datasets(base_path: str) -> List[str]:
-    """Paths (relative to the base path, with forward slashes, sorted) of all directories holding input/ and output/"""
+    """Paths (relative to the base path, with forward slashes, sorted) of all directories holding output/ and input/ or
+    (copied without the YAML samples) vectors/"""
     datasets = []
     for directory, subdirectories, _ in os.walk(base_path):
-        if "input" in subdirectories and "output" in subdirectories:
+        if "output" in subdirectories and ("input" in subdirectories or "vectors" in subdirectories):
             relative = os.path.relpath(directory, base_path).replace(os.sep, "/")
             datasets.append("." if relative == "." else relative)
         # Never descend into the sample directories, they hold millions of files
@@ -51,7 +55,7 @@ def build_dataset_index(base_path: str, allow_missing: bool = False) -> List[lis
     """The index rows [entry_idx, group_idx, subdir_name, entry_name] of all datasets below the base path"""
     datasets = find_datasets(base_path)
     if not datasets:
-        raise ValueError(f"No dataset (directory with input/ and output/) found below \"{os.path.abspath(base_path)}\".")
+        raise ValueError(f"No dataset (directory with output/ and input/ or vectors/) found below \"{os.path.abspath(base_path)}\".")
 
     index = []
     group_indices = {}
@@ -59,9 +63,13 @@ def build_dataset_index(base_path: str, allow_missing: bool = False) -> List[lis
 
     for subdir_name in datasets:
         directory = os.path.join(base_path, subdir_name)
-        yaml_names = _stems(os.path.join(directory, "input"), ".yaml")
+        # The samples: the YAML files, or for a part copied without them the names in its vector chunks
+        if os.path.isdir(os.path.join(directory, "input")):
+            yaml_names, kind = _stems(os.path.join(directory, "input"), ".yaml"), "YAML samples"
+        else:
+            yaml_names, kind = chunk_sample_names(directory), "samples in vector chunks (no YAML)"
         txt_names = _stems(os.path.join(directory, "output"), ".txt")
-        print(f"Dataset \"{subdir_name}\": {len(yaml_names)} YAML samples, {len(txt_names)} TXT labels.")
+        print(f"Dataset \"{subdir_name}\": {len(yaml_names)} {kind}, {len(txt_names)} TXT labels.")
 
         missing_labels = sorted(yaml_names - txt_names)
         missing_samples = sorted(txt_names - yaml_names)

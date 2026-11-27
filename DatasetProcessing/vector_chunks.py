@@ -32,6 +32,26 @@ def chunk_feature_dim(dataset_dir: str) -> int:
     return FEATURE_DIM
 
 
+def chunk_sample_names(dataset_dir: str) -> set:
+    """The names of all samples in the dataset's chunk files, without reading the rows. For a dataset without its YAML
+    samples the chunks have to be of a layout load_vector_chunks uses, and every name may appear only once."""
+    width = chunk_feature_dim(dataset_dir)
+    if width not in (FEATURE_DIM, BASE_FEATURE_DIM):
+        raise ValueError(f"The vector chunks of \"{dataset_dir}\" have {width} features, the current encoding {FEATURE_DIM}, "
+                         "and without YAML samples there is nothing to vectorize instead.")
+    names: set = set()
+    for index_path in sorted(glob.glob(os.path.join(dataset_dir, "vectors", "*.txt"))):
+        with open(index_path, "r") as index_file:
+            for line in index_file:
+                name = line.strip()
+                if not name:
+                    continue
+                if name in names:
+                    raise ValueError(f"Sample \"{name}\" appears in more than one vector chunk of \"{dataset_dir}\".")
+                names.add(name)
+    return names
+
+
 def load_vector_chunks(dataset_dir: str) -> Dict[str, np.ndarray]:
     """Returns the vector of every sample in the dataset's chunk files by sample name (empty without usable chunks)."""
     vectors: Dict[str, np.ndarray] = {}

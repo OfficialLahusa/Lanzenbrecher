@@ -98,5 +98,101 @@ class PrepareDatasetTest(unittest.TestCase):
         self.assertEqual(13, len(build_dataset_index(self.base, allow_missing=True)))
 
 
+class WithoutYamlTest(unittest.TestCase):
+    """Parts copied without their YAML samples (input/): the vector chunks name the samples and hold their states"""
+
+    def setUp(self):
+        if not FIXTURES:
+            raise unittest.SkipTest("no vectorizer fixtures")
+        self.root = tempfile.mkdtemp()
+        self.base = os.path.join(self.root, "datasets")
+        # One part with YAML samples and one without (copied without input/), both with full-width chunks
+        self.with_yaml = os.path.join(self.base, "v3", "part_00")
+        self.without_yaml = os.path.join(self.base, "v3", "part_01")
+        write_dataset(self.with_yaml, matches=3, chunk_width=FEATURE_DIM)
+        self.names = write_dataset(self.without_yaml, matches=4, chunk_width=FEATURE_DIM)
+        # The YAML of the second part stays aside, to check the states against it
+        self.yaml_copy = os.path.join(self.root, "yaml_of_part_01")
+        shutil.move(os.path.join(self.without_yaml, "input"), self.yaml_copy)
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def test_a_part_without_yaml_is_found(self):
+        self.assertEqual(["v3/part_00", "v3/part_01"], find_datasets(self.base))
+
+    def test_a_part_without_yaml_or_chunks_is_no_dataset(self):
+        shutil.rmtree(os.path.join(self.without_yaml, "vectors"))
+        self.assertEqual(["v3/part_00"], find_datasets(self.base))
+
+    def test_the_chunks_name_the_samples_in_the_order_the_yaml_would(self):
+        index = build_dataset_index(self.base)
+        part = [row[3] for row in index if row[2] == "v3/part_01"]
+        self.assertEqual(sorted(self.names, key=lambda n: (int(n.split("_")[0][1:]), int(n.split("_")[1][1:]))), part)
+        # The same part with its YAML back gives the same index
+        shutil.move(self.yaml_copy, os.path.join(self.without_yaml, "input"))
+        self.assertEqual(index, build_dataset_index(self.base))
+
+    def test_every_state_comes_from_the_chunks(self):
+        output = os.path.join(self.root, "prepared")
+        prepare_dataset(self.base, output, workers=1, test=0.25, val=0.25)
+        states = np.load(os.path.join(output, "states.npy"))
+        self.assertEqual((14, FEATURE_DIM), states.shape)
+        with open(os.path.join(output, "dataset_index.csv")) as file:
+            rows = [line.strip().split(",") for line in file.readlines()[1:]]
+        self.assertEqual(8, sum(1 for row in rows if row[2] == "v3/part_01"))
+        for entry_idx, _, subdir_name, entry_name in rows:
+            yaml_dir = self.yaml_copy if subdir_name == "v3/part_01" else os.path.join(self.base, subdir_name, "input")
+            np.testing.assert_array_equal(yaml_to_numpy(os.path.join(yaml_dir, entry_name + ".yaml")), states[int(entry_idx)])
+
+    def test_unmatched_chunk_rows_and_labels_stop_the_index(self):
+        # A label without a chunk row
+        with open(os.path.join(self.without_yaml, "output", "r9_s0.txt"), "w") as file:
+            file.write("0.25\n0.25\n0.25\n0.25\n")
+        with self.assertRaises(ValueError):
+            build_dataset_index(self.base)
+        self.assertEqual(14, len(build_dataset_index(self.base, allow_missing=True)))
+        # A chunk row without a label
+        os.remove(os.path.join(self.without_yaml, "output", "r9_s0.txt"))
+        os.remove(os.path.join(self.without_yaml, "output", "r2_s1.txt"))
+        with self.assertRaises(ValueError):
+            build_dataset_index(self.base)
+        index = build_dataset_index(self.base, allow_missing=True)
+        self.assertEqual(13, len(index))
+        self.assertNotIn("r2_s1", [row[3] for row in index if row[2] == "v3/part_01"])
+
+    def split_chunk(self, duplicate=False):
+        """Splits the part's chunk into two files (as the collector's workers write them), optionally repeating a name"""
+        vectors = os.path.join(self.without_yaml, "vectors")
+        rows = np.fromfile(os.path.join(vectors, "w00_c0000.f16"), dtype="<f2").reshape(-1, FEATURE_DIM)
+        with open(os.path.join(vectors, "w00_c0000.txt")) as file:
+            names = [line.strip() for line in file if line.strip()]
+        rows[:3].tofile(os.path.join(vectors, "w00_c0000.f16"))
+        rows[3:].tofile(os.path.join(vectors, "w01_c0000.f16"))
+        with open(os.path.join(vectors, "w00_c0000.txt"), "w") as file:
+            file.write("".join(n + "\n" for n in names[:3]))
+        second = names[3:]
+        if duplicate:
+            second[0] = names[0]
+        with open(os.path.join(vectors, "w01_c0000.txt"), "w") as file:
+            file.write("".join(n + "\n" for n in second))
+
+    def test_names_from_every_chunk_file(self):
+        self.split_chunk()
+        index = build_dataset_index(self.base)
+        self.assertEqual(sorted(self.names), sorted(row[3] for row in index if row[2] == "v3/part_01"))
+
+    def test_a_name_in_two_chunks_stops_the_index(self):
+        self.split_chunk(duplicate=True)
+        with self.assertRaises(ValueError):
+            build_dataset_index(self.base, allow_missing=True)
+
+    def test_chunks_of_another_layout_without_yaml_stop_the_index(self):
+        with open(os.path.join(self.without_yaml, "metadata.json"), "w") as file:
+            json.dump({"feature_dim": FEATURE_DIM + 7}, file)
+        with self.assertRaises(ValueError):
+            build_dataset_index(self.base)
+
+
 if __name__ == "__main__":
     unittest.main()
