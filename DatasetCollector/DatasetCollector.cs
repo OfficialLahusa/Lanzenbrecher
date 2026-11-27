@@ -17,7 +17,8 @@ namespace DatasetCollector
     /// Plays matches with a mixed agent population, samples states of each match uniformly over all positions and labels them
     /// with playouts. Per sample it writes the save file (input/*.yaml, with the actions that led to the state), the win rates
     /// (output/*.txt), the state vector (vectors/) and the raw playout results (samples/, playouts/), plus metadata.json for
-    /// the run. Every match is played from its own seed, derived from the run seed, so it can be reproduced.
+    /// the run. Every match is played from its own seed, derived from the run seed, so it can be reproduced: with --no-yaml
+    /// the save files are left out and SaveFileRegeneration rebuilds them from the seed and the settings in metadata.json.
     /// </summary>
     public class DatasetCollector
     {
@@ -68,7 +69,7 @@ namespace DatasetCollector
                     $"The dataset directory \"{Path.GetFullPath(_datasetDirectory)}\" already holds a dataset ({ExistingStatus()}).\n" +
                     "Delete it to collect it again, or choose another --name. A run in parts (--parts) resumes instead when started again with the same command.");
 
-            Directory.CreateDirectory(_stateDirectory);
+            if (_settings.WriteSaveFiles) Directory.CreateDirectory(_stateDirectory);
             Directory.CreateDirectory(_evaluationDirectory);
             Directory.CreateDirectory(_vectorDirectory);
 
@@ -193,8 +194,8 @@ namespace DatasetCollector
             (_, List<Action> playedActions, MatchInfo match, List<(GameState state, int position)> statesToSample, Dictionary<int, List<Sibling>> groups) =
                 SampleMatch(matchIdx, _settings);
 
-            // The actions of the match are serialized once for the save files of all its samples
-            MatchSaveFiles saveFiles = new MatchSaveFiles(playedActions);
+            // The actions of the match are serialized once for the save files of all its samples (none without save files)
+            MatchSaveFiles? saveFiles = _settings.WriteSaveFiles ? new MatchSaveFiles(playedActions) : null;
 
             for (int sampleIdx = 0; sampleIdx < statesToSample.Count; sampleIdx++)
             {
@@ -361,7 +362,7 @@ namespace DatasetCollector
         /// save file holds only its move and references the root's file for the history before it (SaveFileSerializer.Load
         /// puts them together), or, without a written root file, the whole history.
         /// </summary>
-        private SampleOutcome CollectSample(GameState sampleState, in SampleInfo sample, ulong sampleSeed, MatchSaveFiles saveFiles, Action? siblingMove,
+        private SampleOutcome CollectSample(GameState sampleState, in SampleInfo sample, ulong sampleSeed, MatchSaveFiles? saveFiles, Action? siblingMove,
             string? historyReference, VectorChunkWriter vectors, SampleRecordWriter records, CancellationToken cancellation)
         {
             double[] winRates;
@@ -410,11 +411,10 @@ namespace DatasetCollector
                 winRates = normalized;
             }
 
-            // Write GameState to file, with the actions that led to it
-            string saveFile = siblingMove != null && historyReference != null
-                ? SaveFileSerializer.Serialize(new SaveFile(sampleState, [siblingMove], []) { HistoryReference = historyReference })
-                : saveFiles.Build(sampleState, siblingMove == null ? sample.Position : sample.Position - 1, siblingMove);
-            File.WriteAllText(Path.Combine(_stateDirectory, sample.Name + ".yaml"), saveFile);
+            // Write GameState to file, with the actions that led to it (a sibling's position is one past its root's)
+            if (saveFiles != null)
+                File.WriteAllText(Path.Combine(_stateDirectory, sample.Name + ".yaml"),
+                    SaveFileText(sampleState, siblingMove == null ? sample.Position : sample.Position - 1, siblingMove, historyReference, saveFiles));
 
             // Write evaluation to file
             StringBuilder evalStringBuilder = new StringBuilder();
@@ -435,6 +435,18 @@ namespace DatasetCollector
         }
 
         private enum SampleOutcome { Written, Skipped, Cancelled }
+
+        /// <summary>
+        /// The save file of an entry: the state after the match's first actionCount actions (the sampled position), with
+        /// them, or for a sibling the state after its move as well. A sibling whose root has a file only holds its move and
+        /// references that file. The collection and SaveFileRegeneration both write this text.
+        /// </summary>
+        internal static string SaveFileText(GameState state, int actionCount, Action? siblingMove, string? historyReference, MatchSaveFiles saveFiles)
+        {
+            return siblingMove != null && historyReference != null
+                ? SaveFileSerializer.Serialize(new SaveFile(state, [siblingMove], []) { HistoryReference = historyReference })
+                : saveFiles.Build(state, actionCount, siblingMove);
+        }
 
         /// <summary>
         /// Plays the state to the end (or the round limit) with agents drawn from the population, all from the playout's seed
@@ -521,6 +533,7 @@ namespace DatasetCollector
                     sibling_groups_per_match = _settings.SiblingGroupsPerMatch,
                     siblings_per_group = _settings.SiblingsPerGroup,
                     center_desert = _settings.CenterDesert,
+                    yaml_samples = _settings.WriteSaveFiles,
                     agents = new
                     {
                         random = _settings.Agents.RandomWeight,

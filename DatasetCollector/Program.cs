@@ -27,6 +27,19 @@
             }
 
             CollectorSettings settings = commandLine.Settings;
+            if (commandLine.RegenerateYaml is string datasetDirectory)
+            {
+                try
+                {
+                    SaveFileRegeneration.Run(datasetDirectory, settings.Threads, Console.Out);
+                    return 0;
+                }
+                catch (Exception e) when (e is InvalidOperationException or IOException or KeyNotFoundException)
+                {
+                    Console.Error.WriteLine(e.Message);
+                    return 1;
+                }
+            }
             if (commandLine.RegenerateMaps is (string seeds, string output))
                 return MapRegeneration.Run(seeds, output, settings, Console.Out);
             if (commandLine.RegenerateViews is (string index, string states, string views))

@@ -84,6 +84,8 @@ namespace DatasetCollector
                 && settings.GetProperty("sibling_groups_per_match").GetInt32() == expected.SiblingGroupsPerMatch
                 && settings.GetProperty("siblings_per_group").GetInt32() == expected.SiblingsPerGroup
                 && settings.GetProperty("center_desert").GetBoolean() == expected.CenterDesert
+                // Parts from before the setting existed were all written with their save files
+                && (!settings.TryGetProperty("yaml_samples", out JsonElement yaml) || yaml.GetBoolean()) == expected.WriteSaveFiles
                 && agents.GetProperty("random").GetDouble() == expected.Agents.RandomWeight
                 && agents.GetProperty("simple").GetDouble() == expected.Agents.SimpleWeight
                 && agents.GetProperty("builder").GetDouble() == expected.Agents.BuilderWeight

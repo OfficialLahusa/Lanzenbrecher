@@ -295,6 +295,106 @@ namespace Tests
         }
 
         [Fact]
+        public void WithoutYamlTheOtherFilesAreTheSameAndTheYamlIsRebuiltFromTheSeeds()
+        {
+            // Sibling groups, matches numbered on from an earlier part, one thread so the worker files match byte for byte
+            var settings = new CollectorSettings { Threads = 1, Matches = 4, SamplesPerMatch = 3, PlayoutsPerSample = 3, SiblingsPerGroup = 3, Seed = 180, FirstMatch = 1000 };
+            string withYaml = CollectIntoTemporaryDirectory(settings, out _);
+            string withoutYaml = CollectIntoTemporaryDirectory(settings with { WriteSaveFiles = false }, out _);
+
+            try
+            {
+                // No save files, and every other file the same
+                Assert.False(Directory.Exists(Path.Combine(withoutYaml, "input")));
+                foreach (string kind in new[] { "output", "vectors", "samples", "playouts" })
+                {
+                    string[] files = Directory.GetFiles(Path.Combine(withYaml, kind)).Select(path => Path.GetFileName(path)).Order().ToArray();
+                    Assert.NotEmpty(files);
+                    Assert.Equal(files, Directory.GetFiles(Path.Combine(withoutYaml, kind)).Select(path => Path.GetFileName(path)).Order());
+                    foreach (string file in files)
+                        Assert.Equal(File.ReadAllBytes(Path.Combine(withYaml, kind, file)), File.ReadAllBytes(Path.Combine(withoutYaml, kind, file)));
+                }
+                Assert.Contains("\"yaml_samples\": false", File.ReadAllText(Path.Combine(withoutYaml, "metadata.json")));
+                Assert.Contains("\"yaml_samples\": true", File.ReadAllText(Path.Combine(withYaml, "metadata.json")));
+
+                // Rebuilt from the seed and the settings in metadata.json alone: the very files the collection wrote
+                int rebuilt = SaveFileRegeneration.Run(withoutYaml, 2, TextWriter.Null);
+                string[] expected = Directory.GetFiles(Path.Combine(withYaml, "input")).Select(path => Path.GetFileName(path)).Order().ToArray();
+                Assert.Equal(expected, Directory.GetFiles(Path.Combine(withoutYaml, "input")).Select(path => Path.GetFileName(path)).Order());
+                Assert.Equal(expected.Length, rebuilt);
+                Assert.Contains(expected, name => name.Contains("_c"));
+                foreach (string file in expected)
+                    Assert.Equal(File.ReadAllBytes(Path.Combine(withYaml, "input", file)), File.ReadAllBytes(Path.Combine(withoutYaml, "input", file)));
+
+                // Save files that exist are never overwritten
+                Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(withoutYaml, 2, TextWriter.Null));
+            }
+            finally
+            {
+                DeleteTemporaryDirectory(withYaml);
+                DeleteTemporaryDirectory(withoutYaml);
+            }
+        }
+
+        [Fact]
+        public void RebuildingTheYamlChecksEveryStateAgainstItsStoredRow()
+        {
+            var settings = new CollectorSettings { Threads = 1, Matches = 3, SamplesPerMatch = 3, PlayoutsPerSample = 2, SiblingsPerGroup = 3, Seed = 181, WriteSaveFiles = false };
+            string directory = CollectIntoTemporaryDirectory(settings, out _);
+            string metadata = Path.Combine(directory, "metadata.json");
+            string original = File.ReadAllText(metadata);
+
+            try
+            {
+                // Another seed in the metadata replays other matches: stopped, and no save file is left behind
+                File.WriteAllText(metadata, original.Replace("\"seed\": \"181\"", "\"seed\": \"182\""));
+                Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
+                Assert.False(Directory.Exists(Path.Combine(directory, "input")) && Directory.EnumerateFileSystemEntries(Path.Combine(directory, "input")).Any());
+
+                // A stored row that differs from its replayed state, here the last feature of the last row
+                File.WriteAllText(metadata, original);
+                string chunk = Directory.GetFiles(Path.Combine(directory, "vectors"), "*.f16").Single();
+                byte[] rows = File.ReadAllBytes(chunk);
+                rows[^1] ^= 0x40;
+                File.WriteAllBytes(chunk, rows);
+                Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
+                Assert.False(Directory.Exists(Path.Combine(directory, "input")) && Directory.EnumerateFileSystemEntries(Path.Combine(directory, "input")).Any());
+
+                // With the row restored it goes through
+                rows[^1] ^= 0x40;
+                File.WriteAllBytes(chunk, rows);
+                Assert.Equal(Directory.GetFiles(Path.Combine(directory, "output")).Length, SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
+            }
+            finally
+            {
+                DeleteTemporaryDirectory(directory);
+            }
+        }
+
+        [Fact]
+        public void APartialRunResumedWithAnotherYamlSettingStops()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "lanzenbrecher-parts-" + Guid.NewGuid().ToString("N"));
+            var settings = new CollectorSettings { Threads = 2, Matches = 4, SamplesPerMatch = 2, PlayoutsPerSample = 2, Seed = 183, OutputDirectory = root, Name = "parts", Parts = 2 };
+
+            try
+            {
+                PartialRuns.Collect(settings, TextWriter.Null);
+                var error = Assert.Throws<InvalidOperationException>(() => PartialRuns.Collect(settings with { WriteSaveFiles = false }, TextWriter.Null));
+                Assert.Contains("other settings", error.Message);
+
+                // Without YAML from the start, a resumed run skips its finished parts as before
+                PartialRuns.Collect(settings with { Name = "plain", WriteSaveFiles = false }, TextWriter.Null);
+                PartialRuns.Collect(settings with { Name = "plain", WriteSaveFiles = false }, TextWriter.Null);
+                Assert.False(Directory.Exists(Path.Combine(root, "plain", "part_01", "input")));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
+        [Fact]
         public void ViewsAreRegeneratedFromTheSeedsAndCheckedAgainstTheStoredRows()
         {
             // A small dataset with sibling groups, its vectors in index order as a prepared states.npy
@@ -599,6 +699,11 @@ namespace Tests
             Assert.Equal(new AgentMix(0, 0, 1, 0.05, 0.1), settings.Agents);
             Assert.Equal((2, 8, 7, 100), (settings.SiblingGroupsPerMatch, settings.SiblingsPerGroup, settings.Parts, settings.FirstMatch));
             Assert.False(commandLine.CalibrateThreads);
+
+            Assert.True(settings.WriteSaveFiles);
+            Assert.False(CommandLine.Parse(["--no-yaml"]).Settings.WriteSaveFiles);
+            Assert.Equal("some/part_03", CommandLine.Parse(["--regenerate-yaml", "some/part_03"]).RegenerateYaml);
+            Assert.Null(commandLine.RegenerateYaml);
 
             Assert.True(CommandLine.Parse(["--threads", "auto"]).CalibrateThreads);
             Assert.True(CommandLine.Parse(["--calibrate"]).CalibrateOnly);

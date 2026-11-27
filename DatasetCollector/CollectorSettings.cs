@@ -35,6 +35,12 @@ namespace DatasetCollector
         /// </summary>
         public int SiblingsPerGroup { get; init; } = 6;
         public ulong Seed { get; init; } = Seeds.NewRunSeed();
+
+        /// <summary>
+        /// Write each sample's save file (input/*.yaml). Without them (--no-yaml) the labels, vectors and playouts are the
+        /// same, and SaveFileRegeneration rebuilds the files from the seed and the settings in metadata.json.
+        /// </summary>
+        public bool WriteSaveFiles { get; init; } = true;
         public AgentMix Agents { get; init; } = AgentMix.Default;
         public bool CenterDesert { get; init; }
 
@@ -69,7 +75,7 @@ namespace DatasetCollector
     /// </summary>
     public sealed record CommandLine(CollectorSettings Settings, bool CalibrateThreads, bool CalibrateOnly, TimeSpan CalibrationTime, bool ShowHelp,
         (string Seeds, string Output)? RegenerateMaps = null, (string Index, string States, string Output)? RegenerateViews = null,
-        (string Index, string States, string Output, ReanalysisSettings Settings)? Reanalyze = null)
+        (string Index, string States, string Output, ReanalysisSettings Settings)? Reanalyze = null, string? RegenerateYaml = null)
     {
         public const string Usage = """
             Usage: DatasetCollector [options]
@@ -94,6 +100,8 @@ namespace DatasetCollector
               --exploration MIN-MAX  Share of random actions of SimpleAgents and BuilderAgents, drawn per seat
                                      (default 0.1-0.2)
               --center-desert        Generate maps with the desert in the center
+              --no-yaml              Write no save files (input/*.yaml, about 85 % of the bytes): the labels, vectors and
+                                     playouts stay the same, and --regenerate-yaml rebuilds the files from the seeds
               --output DIR           Directory to create the dataset in (default datasets)
               --name NAME            Name of the dataset directory (default from the settings and the time)
               --calibrate            Only calibrate the thread count with the other settings and report it
@@ -104,6 +112,11 @@ namespace DatasetCollector
                                      SEEDS (one per line) and write their ports and tiles to OUT, to extend a
                                      dataset of an older feature layout; needs the run's --agents, --exploration
                                      and --center-desert
+              --regenerate-yaml DIR  Instead of collecting: rebuild the save files (input/*.yaml) of a dataset or part
+                                     collected with --no-yaml (or copied without them) from its metadata.json alone:
+                                     every match is played again from its seed, each entry with a label gets the file
+                                     the collection would have written, after its state is checked against its row in
+                                     the vector chunks (uses --threads)
               --regenerate-views INDEX STATES OUT
                                      Instead of collecting: write the belief-aware inputs (ViewVectorizer) of a
                                      prepared dataset (its dataset_index.csv and states.npy) to OUT (.npy), playing
@@ -137,6 +150,7 @@ namespace DatasetCollector
             TimeSpan calibrationTime = TimeSpan.FromSeconds(20);
             (string, string)? regenerateMaps = null;
             (string, string, string)? regenerateViews = null, reanalyze = null;
+            string? regenerateYaml = null;
             ReanalysisSettings reanalysis = new();
             string agents = "random=0.3,simple=0.35,builder=0.35", exploration = "0.1-0.2";
 
@@ -163,6 +177,8 @@ namespace DatasetCollector
                     case "--agents": agents = Value(); break;
                     case "--exploration": exploration = Value(); break;
                     case "--center-desert": settings = settings with { CenterDesert = true }; break;
+                    case "--no-yaml": settings = settings with { WriteSaveFiles = false }; break;
+                    case "--regenerate-yaml": regenerateYaml = Value(); break;
                     case "--output": settings = settings with { OutputDirectory = Value() }; break;
                     case "--name": settings = settings with { Name = Value() }; break;
                     case "--calibrate": calibrateThreads = calibrateOnly = true; break;
@@ -200,7 +216,7 @@ namespace DatasetCollector
                 reanalysis.Validate();
                 reanalysisRequest = (index, states, output, reanalysis);
             }
-            return new CommandLine(settings, calibrateThreads, calibrateOnly, calibrationTime, showHelp, regenerateMaps, regenerateViews, reanalysisRequest);
+            return new CommandLine(settings, calibrateThreads, calibrateOnly, calibrationTime, showHelp, regenerateMaps, regenerateViews, reanalysisRequest, regenerateYaml);
         }
     }
 }
