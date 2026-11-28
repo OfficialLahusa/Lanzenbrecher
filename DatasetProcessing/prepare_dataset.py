@@ -2,7 +2,8 @@
 Prepare collected datasets for training in one step, without questions (e.g. on a server):
 
 1. Index all datasets below the base path (build_dataset_index.py), stopping if samples and labels don't match
-2. Vectorize: states.npy from the vector chunks (or the YAML samples), win_rates.npy, groups.npy
+2. Vectorize: states.npy from the vector chunks (or the YAML samples), win_rates.npy (the TXT labels, read by
+   --label-threads threads, as small files open slowly on Windows), groups.npy
 3. Labels from the raw playout results (playout_results.py): placements.npy, vp_shares.npy, rounds_left.npy,
    finished_playouts.npy, match_seeds.npy, sibling_groups.npy, actors.npy, chance_moves.npy
 4. Split by group into idx_train.npy, idx_val.npy, idx_test.npy (split_dataset.py)
@@ -11,8 +12,8 @@ Everything is written to the output directory, together with dataset_index.csv. 
     python train.py --states <out>/states.npy --labels <out>/win_rates.npy --train-idx <out>/idx_train.npy
                     --val-idx <out>/idx_val.npy --aux-dir <out> --normalize-inputs
 
-Usage: python prepare_dataset.py <base path> <output directory> [--workers 8] [--test 0.15] [--val 0.15] [--seed 42]
-                                 [--allow-missing]
+Usage: python prepare_dataset.py <base path> <output directory> [--workers 8] [--label-threads 16] [--test 0.15]
+                                 [--val 0.15] [--seed 42] [--allow-missing]
 """
 import argparse
 import os
@@ -26,7 +27,7 @@ from vectorize_indexed_dataset import vectorize_dataset
 
 
 def prepare_dataset(base_path: str, output_dir: str, workers: int = 8, test: float = 0.15, val: float = 0.15,
-                    seed: int = 42, allow_missing: bool = False) -> None:
+                    seed: int = 42, allow_missing: bool = False, label_threads: int = 16) -> None:
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
 
@@ -35,7 +36,7 @@ def prepare_dataset(base_path: str, output_dir: str, workers: int = 8, test: flo
     write_index(index, str(output / "dataset_index.csv"))
 
     print("\n== 2/4 Vectorize")
-    vectorize_dataset(Path(base_path), index, workers, output_dir=output)
+    vectorize_dataset(Path(base_path), index, workers, output_dir=output, label_threads=label_threads)
 
     print("\n== 3/4 Labels from the raw playout results")
     arrays = build_label_arrays(base_path, index)
@@ -53,6 +54,7 @@ def main(argv=None) -> int:
     parser.add_argument("base_path", help="directory with the datasets (at any depth, e.g. the parts of a partial run)")
     parser.add_argument("output_dir")
     parser.add_argument("--workers", type=int, default=8, help="processes for samples without vector chunks")
+    parser.add_argument("--label-threads", type=int, default=16, help="threads reading the TXT labels (1: one by one)")
     parser.add_argument("--test", type=float, default=0.15)
     parser.add_argument("--val", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42, help="seed of the split")
@@ -60,7 +62,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        prepare_dataset(args.base_path, args.output_dir, args.workers, args.test, args.val, args.seed, args.allow_missing)
+        prepare_dataset(args.base_path, args.output_dir, args.workers, args.test, args.val, args.seed, args.allow_missing,
+                        label_threads=args.label_threads)
     except (ValueError, FileNotFoundError) as error:
         print(error, file=sys.stderr)
         return 1

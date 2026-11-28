@@ -1,5 +1,6 @@
 """The one-step dataset pipeline (DatasetProcessing/prepare_dataset.py): finding datasets at any depth, stopping on
-unmatched samples and labels, taking vectors from chunks (extending chunks of the base encoding) and splitting by group.
+unmatched samples and labels, taking vectors from chunks (extending chunks of the base encoding), reading the labels
+with a thread pool and splitting by group.
 
 Run from the repository root:  python -m unittest discover -s Tests/Python -v
 """
@@ -11,15 +12,19 @@ import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 
+import vectorize_indexed_dataset  # noqa: E402
 from build_dataset_index import build_dataset_index, find_datasets  # noqa: E402
-from prepare_dataset import prepare_dataset  # noqa: E402
+from prepare_dataset import main as prepare_dataset_main, prepare_dataset  # noqa: E402
 from state_to_vector import BASE_FEATURE_DIM, FEATURE_DIM, yaml_to_numpy  # noqa: E402
+from vectorize_indexed_dataset import vectorize_win_rates  # noqa: E402
 
 FIXTURES = sorted(glob.glob(os.path.join(REPO, "Tests", "Fixtures", "Vectorizer", "*.yaml")))
 
@@ -192,6 +197,86 @@ class WithoutYamlTest(unittest.TestCase):
             json.dump({"feature_dim": FEATURE_DIM + 7}, file)
         with self.assertRaises(ValueError):
             build_dataset_index(self.base)
+
+
+class LabelThreadsTest(unittest.TestCase):
+    """Reading the TXT labels with a thread pool (--label-threads): the same win_rates.npy as reading them one by one, in
+    blocks whose last one is partial, with every label written to its own index entry's row"""
+
+    def setUp(self):
+        if not FIXTURES:
+            raise unittest.SkipTest("no vectorizer fixtures")
+        self.root = tempfile.mkdtemp()
+        self.base = os.path.join(self.root, "datasets")
+        for part, matches in (("part_00", 5), ("part_01", 4), ("part_02", 3)):
+            write_dataset(os.path.join(self.base, "v3", part), matches=matches, chunk_width=FEATURE_DIM)
+        # Every label distinct, in every column (multiples of 1/64, exact in float16), so a label in the wrong row or a
+        # shifted column shows
+        self.expected = {}
+        for k, path in enumerate(sorted(glob.glob(os.path.join(self.base, "v3", "part_*", "output", "*.txt")))):
+            values = [(k * 4 + column) / 64 for column in range(4)]
+            with open(path, "w") as file:
+                file.write("".join(f"{value!r}\n" for value in values))
+            part, name = path.split(os.sep)[-3], os.path.splitext(os.path.basename(path))[0]
+            self.expected["v3/" + part, name] = np.array(values, dtype=np.float16)
+        # The index in reverse order: entry_idx no longer equals the position in the list
+        self.index = build_dataset_index(self.base)[::-1]
+        self.assertEqual(24, len(self.index))
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def win_rates(self, threads, block):
+        output = os.path.join(self.root, f"out-{threads}-{block}")
+        os.makedirs(output, exist_ok=True)
+        vectorize_win_rates(Path(self.base), self.index, output_dir=Path(output), threads=threads, block=block)
+        return np.load(os.path.join(output, "win_rates.npy"))
+
+    def test_threaded_labels_equal_the_serial_ones_and_the_files(self):
+        expected = np.zeros((24, 4), dtype=np.float16)
+        for entry_idx, _, subdir_name, entry_name in self.index:
+            expected[entry_idx] = self.expected[subdir_name, entry_name]
+        # Blocks of 5 leave a partial last block (24 = 4 * 5 + 4), blocks of 1 and of more than the index too
+        real_pool = vectorize_indexed_dataset.ThreadPoolExecutor
+        for threads, block in ((1, 5), (4, 5), (3, 1), (4, 100)):
+            pools = []
+            with mock.patch("vectorize_indexed_dataset.ThreadPoolExecutor", lambda max_workers: pools.append(max_workers) or real_pool(max_workers)):
+                np.testing.assert_array_equal(expected, self.win_rates(threads, block), err_msg=f"{threads} threads, blocks of {block}")
+            # A pool of that many threads reads them, none with one thread
+            self.assertEqual([threads] if threads > 1 else [], pools)
+
+    def test_a_bad_or_missing_label_stops_threaded_and_serial(self):
+        entry_idx, _, subdir_name, entry_name = self.index[17]
+        label = os.path.join(self.base, subdir_name, "output", entry_name + ".txt")
+        with open(label, "w") as file:
+            file.write("0.25\n0.25\n0.25\n")
+        for threads in (1, 4):
+            with self.assertRaises(ValueError, msg=f"{threads} threads"):
+                self.win_rates(threads, 5)
+        os.remove(label)
+        for threads in (1, 4):
+            with self.assertRaises(FileNotFoundError, msg=f"{threads} threads"):
+                self.win_rates(threads, 5)
+
+    def test_the_option_reaches_the_labels(self):
+        # prepare_dataset.py --label-threads goes to the label reading (the default reads with a pool of 16), and the
+        # prepared labels are the files' either way
+        calls = []
+        real = vectorize_indexed_dataset.vectorize_win_rates
+
+        def spy(*args, **kwargs):
+            calls.append(kwargs.get("threads"))
+            return real(*args, **kwargs)
+        with mock.patch("vectorize_indexed_dataset.vectorize_win_rates", spy):
+            for argv, threads in (([], 16), (["--label-threads", "3"], 3)):
+                output = os.path.join(self.root, f"prepared-{threads}")
+                self.assertEqual(0, prepare_dataset_main([self.base, output, "--workers", "1", "--test", "0.25", "--val", "0.25"] + argv))
+                self.assertEqual(threads, calls[-1], argv)
+                win_rates = np.load(os.path.join(output, "win_rates.npy"))
+                with open(os.path.join(output, "dataset_index.csv")) as file:
+                    rows = [line.strip().split(",") for line in file.readlines()[1:]]
+                for entry_idx, _, subdir_name, entry_name in rows:
+                    np.testing.assert_array_equal(self.expected[subdir_name, entry_name], win_rates[int(entry_idx)])
 
 
 if __name__ == "__main__":
