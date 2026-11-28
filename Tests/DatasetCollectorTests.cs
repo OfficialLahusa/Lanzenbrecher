@@ -351,18 +351,24 @@ namespace Tests
                 Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
                 Assert.False(Directory.Exists(Path.Combine(directory, "input")) && Directory.EnumerateFileSystemEntries(Path.Combine(directory, "input")).Any());
 
-                // A stored row that differs from its replayed state, here the last feature of the last row
+                // A stored row that differs from its replayed state in its last feature: a sampled state's row, then a sibling's
                 File.WriteAllText(metadata, original);
                 string chunk = Directory.GetFiles(Path.Combine(directory, "vectors"), "*.f16").Single();
+                string[] names = File.ReadAllLines(Path.ChangeExtension(chunk, ".txt"));
+                int rowBytes = StateVectorizer.FeatureDim * sizeof(ushort);
                 byte[] rows = File.ReadAllBytes(chunk);
-                rows[^1] ^= 0x40;
-                File.WriteAllBytes(chunk, rows);
-                Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
-                Assert.False(Directory.Exists(Path.Combine(directory, "input")) && Directory.EnumerateFileSystemEntries(Path.Combine(directory, "input")).Any());
+                foreach (int row in new[] { Array.IndexOf(names, "r0_s0"), Array.FindIndex(names, name => name.Contains("_c")) })
+                {
+                    Assert.True(row >= 0);
+                    rows[row * rowBytes + rowBytes - 1] ^= 0x40;
+                    File.WriteAllBytes(chunk, rows);
+                    Assert.Throws<InvalidOperationException>(() => SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
+                    Assert.False(Directory.Exists(Path.Combine(directory, "input")) && Directory.EnumerateFileSystemEntries(Path.Combine(directory, "input")).Any());
+                    rows[row * rowBytes + rowBytes - 1] ^= 0x40;
+                    File.WriteAllBytes(chunk, rows);
+                }
 
-                // With the row restored it goes through
-                rows[^1] ^= 0x40;
-                File.WriteAllBytes(chunk, rows);
+                // With the rows as stored it goes through
                 Assert.Equal(Directory.GetFiles(Path.Combine(directory, "output")).Length, SaveFileRegeneration.Run(directory, 2, TextWriter.Null));
             }
             finally
