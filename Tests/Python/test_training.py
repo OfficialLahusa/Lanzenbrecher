@@ -6,6 +6,7 @@ Run from the repository root:  python -m unittest discover -s Tests/Python -v
 """
 
 import json
+import mmap
 import os
 import sys
 import tempfile
@@ -21,8 +22,8 @@ try:
     import torch
     from export_onnx import export_model, output_difference
     from state_value_net import StateValueModule, masked_kl, policy_cross_entropy, sibling_ranking
-    from train import (GroupBatchSampler, MixedDataset, MixSampler, StateDataset, build_parser, default_num_workers, policy_dirs,
-                       td_targets, widen_state_dict)
+    from train import (GroupBatchSampler, MixedDataset, MixSampler, StateDataset, advise_random, build_parser, default_num_workers,
+                       mapping_base, policy_dirs, prefetch_rows, row_page_ranges, td_targets, widen_state_dict)
 except ImportError as error:  # pragma: no cover - depends on the environment
     IMPORT_ERROR = error
 else:
@@ -151,6 +152,53 @@ class TrainingTest(unittest.TestCase):
         torch.testing.assert_close(same["model.net.0.weight"], old.state_dict()["model.net.0.weight"])
         with self.assertRaises(ValueError):
             widen_state_dict(wide.state_dict(), 8)
+
+    def test_the_read_hint_ranges_cover_exactly_the_pages_of_the_rows(self):
+        # Rows of 3930 bytes after a 128-byte header: some on one page, some across two, neighbors sharing a page, rows 0 and 2
+        # on touching pages (one range), the first row of the array and isolated ones further on
+        page, row_bytes, base = 4096, 3930, 128
+        rows = np.array([0, 2, 7, 8, 100, 101, 103, 500, 999])
+        starts, lengths = row_page_ranges(base, row_bytes, rows, page)
+        self.assertTrue(np.all(starts % page == 0) and np.all(lengths % page == 0) and np.all(lengths > 0))
+        self.assertTrue(np.all(starts[1:] > starts[:-1] + lengths[:-1]), "sorted, separate ranges, touching ones merged")
+        covered = {p for s, n in zip(starts.tolist(), lengths.tolist()) for p in range(s // page, (s + n) // page)}
+        needed = {p for r in rows.tolist() for p in range((base + r * row_bytes) // page, (base + (r + 1) * row_bytes - 1) // page + 1)}
+        self.assertEqual(covered, needed)
+        self.assertEqual(len(starts), 5, "rows 0 and 2, 7 and 8, 100 to 103 each in one range, 500 and 999 alone")
+        none = row_page_ranges(base, row_bytes, np.array([], dtype=np.int64), page)
+        self.assertEqual((len(none[0]), len(none[1])), (0, 0))
+
+    def test_the_prefetch_advises_the_pages_of_the_batch_rows_in_the_mapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "states.npy")
+            data = np.random.default_rng(5).random((50, 1965)).astype(np.float16)
+            np.save(path, data)
+            with open(path, "rb") as f:
+                version = np.lib.format.read_magic(f)
+                (np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0)(f)
+                header = f.tell()
+            states = np.load(path, mmap_mode="r")
+            raw = np.frombuffer(states._mmap, dtype=np.uint8)
+            try:
+                # The rows start right after the .npy header in the mapping (np.load maps the file from its start)
+                self.assertEqual(mapping_base(states), header)
+                for r in (0, 1, 49):
+                    self.assertEqual(raw[header + r * 3930:header + (r + 1) * 3930].tobytes(), data[r].tobytes())
+
+                calls = []
+                rows = np.array([3, 4, 20, 49])
+                prefetch_rows(states, rows, advise=lambda start, length: calls.append((start, length)))
+                page = mmap.PAGESIZE
+                advised = {p for s, n in calls for p in range(s // page, -(-(s + n) // page))}
+                needed = {p for r in rows.tolist() for p in range((header + r * 3930) // page, (header + (r + 1) * 3930 - 1) // page + 1)}
+                self.assertEqual(advised, needed)
+                # The real hints (Linux) or nothing (no madvise), the last row's page ends beyond the file
+                advise_random(states)
+                prefetch_rows(states, rows)
+                np.testing.assert_array_equal(states[rows], data[rows])
+            finally:
+                # Windows keeps memory-mapped files open until the arrays are gone, also when an assertion failed
+                del raw, states
 
     def test_the_loaders_start_8_workers_on_windows_and_16_elsewhere(self):
         # On Windows every worker commits ~5.9 GB, and the train and validation loader each start this many

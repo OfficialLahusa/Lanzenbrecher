@@ -1,5 +1,6 @@
 import argparse
 import json
+import mmap
 import os
 import numpy as np
 import torch
@@ -84,6 +85,55 @@ def read_policy_target(directory):
     return kind
 
 
+# Lesehinweise für die Memory Maps (Linux, madvise): ohne sie liest jeder Page Fault 128 KB um die fehlende Seite herum. Mit
+# mehr Arrays als RAM (v2 + v3 + v4: 157 GB auf 61 GB) verdrängte das nützliche Seiten, das Training stand im I/O
+# (17 statt 48 Schritte/s bei 2,7 GB/s Lesen). Unter Windows gibt es kein madvise, dort bleibt alles wie es war.
+MADVISE = hasattr(mmap, "MADV_RANDOM") and hasattr(mmap, "MADV_WILLNEED")
+
+
+def mapping_base(array):
+    """Byte-Offset der ersten Zeile eines Memory-mapped Arrays in seinem Mapping (np.load legt den .npy-Header davor)"""
+    return array.ctypes.data - np.frombuffer(array._mmap, dtype=np.uint8).ctypes.data
+
+
+def row_page_ranges(base, row_bytes, rows, page=mmap.PAGESIZE):
+    """Seitengenaue Bereiche (Start, Länge) im Mapping, die genau die Seiten der gegebenen aufsteigenden Zeilen eines Arrays ab
+    Byte base abdecken. Überlappende und aneinanderstoßende Bereiche werden zusammengefasst."""
+    rows = np.asarray(rows, dtype=np.int64)
+    if len(rows) == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    first = base + rows * row_bytes
+    first -= first % page
+    last = -(-(base + (rows + 1) * row_bytes) // page) * page
+    # Aufsteigende Zeilen: ein neuer Bereich beginnt, wo die Seite hinter dem Ende des vorigen liegt
+    breaks = np.flatnonzero(first[1:] > last[:-1]) + 1
+    starts = first[np.r_[0, breaks]]
+    ends = last[np.r_[breaks - 1, len(rows) - 1]]
+    return starts, ends - starts
+
+
+def advise_random(array):
+    """Kein Vorauslesen mehr bei Page Faults in diesem Mapping: jeder Fault liest nur seine Seite"""
+    mm = getattr(array, "_mmap", None)
+    if MADVISE and mm is not None and len(mm) > 0:
+        mm.madvise(mmap.MADV_RANDOM)
+
+
+def prefetch_rows(array, rows, advise=None):
+    """Stößt das Lesen aller Seiten der gegebenen aufsteigenden Zeilen auf einmal an (MADV_WILLNEED), damit die Kopie danach
+    auf parallele Lesevorgänge wartet statt auf einen Page Fault nach dem anderen. advise(start, length) ersetzt madvise (Tests)."""
+    mm = getattr(array, "_mmap", None)
+    if mm is None:
+        return
+    if advise is None:
+        if not MADVISE:
+            return
+        advise = lambda start, length: mm.madvise(mmap.MADV_WILLNEED, start, length)  # noqa: E731
+    starts, lengths = row_page_ranges(mapping_base(array), array.strides[0], rows)
+    for start, length in zip(starts.tolist(), lengths.tolist()):
+        advise(start, length)
+
+
 class StateDataset(Dataset):
     def __init__(self, states_path, labels_path, aux_dir=None, augment_rotation=False, augment_numbers=False, augment_board=False,
                  target_lambda=None, policy_temperature=1.0, policy_dir=None, policy_max_moves=None, td_lambda=None):
@@ -158,8 +208,9 @@ class StateDataset(Dataset):
             raise ValueError(f"{directory}: the policy offsets (from {offsets[0]} to {offsets[-1]}) don't cover the moves {moves}")
 
     def _open(self):
-        # Memory mapped NP Arrays
+        # Memory mapped NP Arrays. Die States ohne Vorauslesen (zufälliger Zugriff), die kleinen Arrays bleiben ganz im Page Cache
         self.states = np.load(self.states_path, mmap_mode='r')
+        advise_random(self.states)
         self.labels = np.load(self.labels_path, mmap_mode='r')
         self.aux = {name: np.load(path, mmap_mode='r') for name, path in self.aux_paths.items()}
         self.targets = {name: np.load(path, mmap_mode='r') for name, path in self.target_paths.items()}
@@ -200,7 +251,8 @@ class StateDataset(Dataset):
         def take(array, dtype):
             return np.asarray(array[sorted_indices], dtype=dtype)[restore]
 
-        # Im gespeicherten Typ (meist float16), das Modell rechnet sie in float32 um
+        # Im gespeicherten Typ (meist float16), das Modell rechnet sie in float32 um. Die Seiten des Batches vorher alle anfordern
+        prefetch_rows(self.states, sorted_indices)
         x = take(self.states, self.states.dtype)
         if self.target_lambda is None:
             y = take(self.labels, self.labels.dtype)
