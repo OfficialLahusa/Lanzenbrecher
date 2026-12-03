@@ -57,6 +57,9 @@ namespace Arena
 
         // Trades between players (FreeTrade), off in a mirror duel unless asked, always on at a table
         public bool FreeTrade { get; init; }
+
+        // A mirror duel counts the positions that repeat within a turn in its open-hand searches (see TurnTranspositions)
+        public bool CountTranspositions { get; init; }
     }
 
     /// <summary>
@@ -151,7 +154,26 @@ namespace Arena
             else if (cancellation.IsCancellationRequested) reason = "cancelled";
             else if (stop.IsCancellationRequested) reason = "time limit";
             Write($"{reason}: {Summary()}");
+            if (settings.CountTranspositions)
+                foreach (AgentSpec side in new[] { settings.Challenger, settings.Baseline })
+                    Write($"transpositions within a turn, {side.Name}: {Transpositions(side.Name)}");
             return Statistics;
+        }
+
+        // The positions that repeat within a turn in each side's searches, summed over its decisions (CountTranspositions)
+        private readonly Dictionary<string, TurnTranspositions> _transpositions = [];
+
+        private void CountTranspositions(string side, TurnTranspositions count)
+        {
+            lock (_lock) _transpositions[side] = _transpositions.GetValueOrDefault(side) + count;
+        }
+
+        /// <summary>
+        /// A side's count of positions repeated within a turn so far (see DuelSettings.CountTranspositions)
+        /// </summary>
+        public TurnTranspositions Transpositions(string side)
+        {
+            lock (_lock) return _transpositions.GetValueOrDefault(side);
         }
 
         private string? PlayGame(int game, Dictionary<AgentSpec, SideNets> nets, CancellationToken cancellation,
@@ -170,7 +192,7 @@ namespace Arena
                 if (_seating.Name(seats[seat].Name, agents[seat]) is string line) Write(line);
             try
             {
-                return Play(state, agents, seats, cancellation, out seconds);
+                return Play(state, agents, seats, cancellation, out seconds, settings.CountTranspositions ? CountTranspositions : null);
             }
             finally
             {
@@ -178,7 +200,8 @@ namespace Arena
             }
         }
 
-        private static string? Play(GameState state, Agent[] agents, AgentSpec[] seats, CancellationToken cancellation, out double seconds)
+        private static string? Play(GameState state, Agent[] agents, AgentSpec[] seats, CancellationToken cancellation, out double seconds,
+            System.Action<string, TurnTranspositions>? countTranspositions = null)
         {
             var stopwatch = Stopwatch.StartNew();
             while (!state.HasEnded && state.Turn.RoundCounter < 300)
@@ -187,8 +210,13 @@ namespace Arena
                 sbyte acting = 0;
                 for (sbyte player = 0; player < 4; player++)
                     if (state.CanPlayerAct(player)) { acting = player; break; }
+                // The statistics of the agent's last search, to tell a decision it searched from one decided without a search
+                SearchStatistics? before = countTranspositions != null && agents[acting] is MCTSAgent searching ? searching.LastSearch : null;
                 Action action = agents[acting].Act(state, cancellation);
                 cancellation.ThrowIfCancellationRequested();
+                // Counted on the tree of this decision, before the agents move it on to the next position
+                if (countTranspositions != null && agents[acting] is MCTSAgent search && search.LastSearch is SearchStatistics after && !ReferenceEquals(after, before))
+                    countTranspositions(seats[acting].Name, search.CountTurnTranspositions());
                 // Offers and counteroffers are made outside the legal move lists, so every move is checked before it is played
                 if (!action.IsValidFor(state)) throw new InvalidOperationException($"seat {acting + 1} made an illegal move: {action}");
                 action.Apply(state);

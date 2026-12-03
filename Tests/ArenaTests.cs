@@ -89,6 +89,63 @@ namespace Tests
         }
 
         [Fact]
+        public void AnAgentSpecReadsTypeFirstAndALeaderDistance()
+        {
+            // ld is read as a prefix with a number; the defaults (no type level, distance 2) are not shown
+            AgentSpec spec = AgentSpec.Parse("T=a.onnx=tf=ld3");
+            Assert.True(spec.TypeFirst);
+            Assert.Equal(3, spec.LeaderDistance);
+            Assert.Equal("T a.onnx MaxN tf ld3", spec.ToString());
+            AgentSpec plain = AgentSpec.Parse("T=a.onnx");
+            Assert.Equal((false, TradeDecisions.DefaultLeaderDistance), (plain.TypeFirst, plain.LeaderDistance));
+            Assert.Equal("T a.onnx MaxN", plain.ToString());
+            Assert.Equal(0, AgentSpec.Parse("T=a.onnx=ld0").LeaderDistance);
+            Assert.Throws<ArgumentException>(() => AgentSpec.Parse("T=a.onnx=ld-1"));
+
+            // The agents it creates search and trade with them, under hidden information too (the search it wraps trades)
+            StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);
+            GameState state = TestUtil.NewGame();
+            var agent = (MCTSAgent)AgentSpec.Parse($"T={PolicyModelPath}=tf=ld3").Create(0, state, net, 16, 0);
+            Assert.Equal((true, 3), (agent.TypeFirst, agent.LeaderDistance));
+            Assert.IsType<InformationSetMCTSAgent>(AgentSpec.Parse($"T={PolicyModelPath}=is=ld3").Create(0, state, net, 16, 0));
+
+            // The type level belongs to the open-hand tree's PUCT: not under hidden information, not with Gumbel's selection
+            // and not with the Random opponent model (UCT on one value, no priors)
+            foreach (string option in new[] { "is", "d4", "gi", "gr16", "Random" })
+                Assert.Throws<ArgumentException>(() => AgentSpec.Parse($"T={PolicyModelPath}=tf={option}").Create(0, state, net, 800, 0));
+        }
+
+        [Fact]
+        public void AMirrorDuelCountsTranspositionsWhenAsked()
+        {
+            Assert.True(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--transpositions"]).Settings!.CountTranspositions);
+            Assert.False(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx"]).Settings!.CountTranspositions);
+            // A table has no count
+            Assert.Throws<ArgumentException>(() => CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--transpositions"]));
+
+            var settings = new DuelSettings
+            {
+                // The information set agent is no open-hand search, so its side counts no decision
+                Challenger = AgentSpec.Parse($"P={PolicyModelPath}=b8=tf"),
+                Baseline = AgentSpec.Parse($"Q={PolicyModelPath}=b8=is"),
+                Iterations = 16,
+                MaxGames = 2,
+                SeedBase = 77,
+                Provider = InferenceProvider.CPU,
+                CountTranspositions = true,
+            };
+            var log = new StringWriter();
+            PairStatistics result = new MirrorDuel(settings, log).Run();
+
+            Assert.Equal(1, result.Pairs);
+            // One line per side at the end, after the summary of the pairs
+            string[] lines = log.ToString().TrimEnd().Split('\n').Select(line => line.TrimEnd()).ToArray();
+            Assert.Contains(lines, line => line.Contains("transpositions within a turn, P:"));
+            Assert.Contains(lines, line => line.EndsWith("transpositions within a turn, Q: 0 decisions, 0 positions of the turn (0.0 per decision), 0 repeat another (n/a), surplus visits n/a of 0, decisions with a repeat n/a"));
+            Assert.Matches(@"transpositions within a turn, P: [1-9]\d* decisions, [1-9]\d* positions", lines.First(line => line.Contains("transpositions within a turn, P:")));
+        }
+
+        [Fact]
         public void AnAgentWithABudgetFactorSearchesItsMultipleOfTheBudget()
         {
             StateValueNet net = new(PolicyModelPath, provider: InferenceProvider.CPU);

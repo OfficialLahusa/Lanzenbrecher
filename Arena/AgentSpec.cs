@@ -18,7 +18,8 @@ namespace Arena
     /// from its resolved visits only (open-hand MCTS only, see MCTSTree.ResolvedMean), grK the Gumbel root over at most K
     /// candidates instead of PUCT at the root (open-hand MCTS with MaxN and an iteration budget only, see MCTSSearch.GumbelConsidered;
     /// without noise, the move played the best the search found), gi Gumbel MuZero's selection below the root instead of PUCT
-    /// (open-hand MCTS with MaxN only, see MCTSSearch.GumbelInterior; with grK or PUCT at the root), dN hidden information:
+    /// (open-hand MCTS with MaxN only, see MCTSSearch.GumbelInterior; with grK or PUCT at the root), tf selection by move type
+    /// first, then the move (open-hand MCTS with MaxN or Paranoid and PUCT only, see MCTSTree.TypeFirst), dN hidden information:
     /// only its seat's view, searched as N determinizations (PIMC, see DeterminizedMCTSAgent), is hidden information searched
     /// as one tree over the seat's information sets (see InformationSetMCTSAgent), isfull the same search on the true position
     /// (an ablation); without these the agent sees every hand. Ablations of the search: norm or nonorm selects with or without values scaled to
@@ -36,7 +37,8 @@ namespace Arena
     /// all); pfX expects partners to need X times its gain (default 0, any gain); nolearn (ISMCTS) ignores the cards others' offers
     /// and answers show. Answers: afX accepts an offer only if it gains at least X times what the offerer gains (default 1,
     /// af0 any gain above the margin), amX accepts an offer from a gain above X (default 0.002), noco answers
-    /// an offer it turns down without a counteroffer (co with one, the default).
+    /// an offer it turns down without a counteroffer (co with one, the default). ldN stops answering, offering and countering
+    /// to players N victory points short of the win or closer (default 2, see TradeOffers.LeaderDistance).
     /// </summary>
     internal sealed record AgentSpec(string Name, string ModelPath, OpponentModel OpponentModel, double Exploration, int? LeavesPerBatch,
         double FirstPlayReduction, double PlacementWeight, bool UniformPriors, int Determinizations = 0, bool InformationSets = false,
@@ -45,7 +47,8 @@ namespace Arena
         double OfferMargin = 0.005, int MaxOffers = 3, int OfferWorlds = 8, bool TwoForTwo = false, double AnswerMargin = 0.002, bool Counters = true,
         bool ThreeForOne = false, double AnswerFairness = 1, bool LearnsFromTrades = true, int MaxCards = 3, int Prune = 16, double PartnerFairness = 0,
         double SetupBudget = 1, string? Command = null, double PriorTemperature = 1, double BudgetFactor = 1, double FinalMoveScale = 0,
-        bool ResolvedMean = false, int GumbelConsidered = 0, bool GumbelInterior = false)
+        bool ResolvedMean = false, int GumbelConsidered = 0, bool GumbelInterior = false, bool TypeFirst = false,
+        int LeaderDistance = TradeDecisions.DefaultLeaderDistance)
     {
         /// <summary>
         /// Whether an Open Seat Agent plays the side: a process started from Command (see OpenSeatAgentProxy), given as
@@ -199,6 +202,7 @@ namespace Arena
                     "o31" => result with { ThreeForOne = true },
                     "nolearn" => result with { LearnsFromTrades = false },
                     "rm" => result with { ResolvedMean = true },
+                    "tf" => result with { TypeFirst = true },
                     // Before the one-letter g (the reuse decay)
                     "gi" => result with { GumbelInterior = true },
                     // Options with a number after a two-letter prefix, before the one-letter ones (pf would otherwise be read as p)
@@ -207,6 +211,8 @@ namespace Arena
                     ['o', 'p', ..] => result with { Prune = int.Parse(option[2..], CultureInfo.InvariantCulture) },
                     ['a', 'f', ..] => result with { AnswerFairness = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
                     ['p', 'f', ..] => result with { PartnerFairness = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
+                    ['l', 'd', ..] => int.Parse(option[2..], CultureInfo.InvariantCulture) is int distance and >= 0 ? result with { LeaderDistance = distance }
+                        : throw new ArgumentException($"The leader distance \"{option}\" in agent \"{spec}\" is negative."),
                     ['a', 'm', ..] => result with { AnswerMargin = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
                     ['o', 'm', ..] => result with { OfferMargin = double.Parse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture) },
                     ['o', 'n', ..] => result with { MaxOffers = int.Parse(option[2..], CultureInfo.InvariantCulture) },
@@ -250,6 +256,7 @@ namespace Arena
             if (ResolvedMean) options.Add("rm");
             if (GumbelConsidered != 0) options.Add($"gr{GumbelConsidered}");
             if (GumbelInterior) options.Add("gi");
+            if (TypeFirst) options.Add("tf");
             if (PlacementWeight != 0) options.Add($"p{PlacementWeight.ToString(CultureInfo.InvariantCulture)}");
             if (UniformPriors) options.Add("u");
             if (PriorTemperature != 1) options.Add($"pt{PriorTemperature.ToString(CultureInfo.InvariantCulture)}");
@@ -277,6 +284,7 @@ namespace Arena
             if (!LearnsFromTrades) options.Add("nolearn");
             if (MaxCards != 3) options.Add($"oc{MaxCards}");
             if (Prune != 16) options.Add($"op{Prune}");
+            if (LeaderDistance != TradeDecisions.DefaultLeaderDistance) options.Add($"ld{LeaderDistance}");
             return $"{Name} {Path.GetFileName(ModelPath)} {string.Join(" ", options)}";
         }
 
@@ -302,7 +310,7 @@ namespace Arena
                 UniformPriors = UniformPriors, FirstPlayReduction = FirstPlayReduction, NormalizeValues = NormalizeValues ?? true, ReuseTree = ReuseTree,
                 EvaluateNewLeaves = EvaluateNewLeaves, PlayForcedMovesAtOnce = PlayForcedMovesAtOnce, SetupBudgetFactor = SetupBudget,
                 PriorTemperature = PriorTemperature, FinalMoveScale = FinalMoveScale, ResolvedMean = ResolvedMean, GumbelConsidered = GumbelConsidered,
-                GumbelInterior = GumbelInterior
+                GumbelInterior = GumbelInterior, TypeFirst = TypeFirst
             };
             // Offers and counteroffers (TradeOffers), then the answers (MCTSAgent)
             search.Offers.Enabled = MakeOffers;
@@ -317,6 +325,7 @@ namespace Arena
             search.AnswerMargin = (float)AnswerMargin;
             search.AnswerFairness = (float)AnswerFairness;
             search.Offers.PartnerFairness = (float)PartnerFairness;
+            search.LeaderDistance = LeaderDistance;
 
             // The final move by the improved policy is the open-hand tree's; the hidden information agents pick theirs otherwise
             if (FinalMoveScale > 0 && (InformationSets || Determinizations > 0))
@@ -336,6 +345,15 @@ namespace Arena
                 throw new ArgumentException($"Agent {Name}: Gumbel's selection below the root (gi) applies to open-hand MCTS only, not under hidden information.");
             if (GumbelInterior && OpponentModel != OpponentModel.MaxN)
                 throw new ArgumentException($"Agent {Name}: Gumbel's selection below the root (gi) needs the MaxN opponent model, not {OpponentModel}.");
+
+            // The type level is part of the open-hand tree's PUCT: not the information set tree's, not Gumbel's selection and not
+            // the Random model's UCT on the owner's value
+            if (TypeFirst && (InformationSets || Determinizations > 0))
+                throw new ArgumentException($"Agent {Name}: selection by move type first (tf) applies to open-hand MCTS only, not under hidden information.");
+            if (TypeFirst && (GumbelConsidered > 0 || GumbelInterior))
+                throw new ArgumentException($"Agent {Name}: selection by move type first (tf) is PUCT's, not with the Gumbel root (gr) or Gumbel's selection below it (gi).");
+            if (TypeFirst && OpponentModel == OpponentModel.Random)
+                throw new ArgumentException($"Agent {Name}: selection by move type first (tf) needs PUCT, which the Random opponent model doesn't select by.");
 
             // Under hidden information the agent sees only its seat's view: one tree over its information sets, or the
             // iterations split between its determinizations

@@ -33,6 +33,18 @@ namespace Agents
         public int MaxPerTurn { get; set; } = 3;
 
         /// <summary>
+        /// Players this many victory points short of the win or closer (by their public points) get no offers or counteroffers
+        /// from the agent (TradeDecisions.DefaultLeaderDistance by default). Whether the agent offers when it is close to the
+        /// win itself is up to the others' rule, so that check keeps the default
+        /// </summary>
+        public int LeaderDistance
+        {
+            get => _leaderDistance;
+            set => _leaderDistance = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "The leader distance must not be negative.");
+        }
+        private int _leaderDistance = TradeDecisions.DefaultLeaderDistance;
+
+        /// <summary>
         /// Worlds drawn from the agent's beliefs to judge an offer under hidden information
         /// </summary>
         public int Worlds { get; set; } = 8;
@@ -105,7 +117,7 @@ namespace Agents
             // Every trade the own hand can pay (the heuristic only up to two cards a side) to everyone not about to win, if an
             // offer is possible at all; without terms already offered this turn
             (byte recipients, List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> all) =
-                OfferCandidates(state, player, TwoForTwo, utilities == null, ThreeForOne, utilities == null ? 2 : MaxCards);
+                OfferCandidates(state, player, TwoForTwo, utilities == null, ThreeForOne, utilities == null ? 2 : MaxCards, LeaderDistance);
             if (recipients == 0) return null;
             CardSet<ResourceCardType> hand = state.Players[player].ResourceCards;
             List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates = all
@@ -138,16 +150,16 @@ namespace Agents
         /// trade. The defaults are those of an agent with a value function (any trade up to three cards for three).
         /// </summary>
         public static (byte recipients, List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates) OfferCandidates(GameState state, sbyte player,
-            bool twoForTwo = false, bool askNoMore = false, bool threeForOne = false, int maxCards = 3)
+            bool twoForTwo = false, bool askNoMore = false, bool threeForOne = false, int maxCards = 3, int leaderDistance = TradeDecisions.DefaultLeaderDistance)
         {
             // Only the player on turn after the roll
             if (!OfferTradeAction.IsTurnValid(state, player)) return (0, []);
             // Offering gives up the roads of a Road Building card not placed yet
             if (state.Players[player].BuildingStock.FreeRoads > 0) return (0, []);
-            // Nobody helps a player about to win
-            if (IsAboutToWin(state, player)) return (0, []);
-            // Everyone else not about to win; none left, no offer
-            byte recipients = Recipients(state, player);
+            // Nobody helps a player about to win (by the others' rule, the default)
+            if (IsAboutToWin(state, player, TradeDecisions.DefaultLeaderDistance)) return (0, []);
+            // Everyone else not about to win by the agent's own distance; none left, no offer
+            byte recipients = Recipients(state, player, leaderDistance);
             if (recipients == 0) return (0, []);
             // Every trade the hand can pay; none, no offer
             List<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates =
@@ -165,7 +177,7 @@ namespace Agents
             // Only the player whose answer is due
             if (!Counters || state.Turn.PendingTrade is not TradeOffer offer || !RespondToTradeAction.MayAnswer(state, player)) return null;
             // Nobody helps a player about to win
-            if (IsAboutToWin(state, offer.Offerer)) return null;
+            if (IsAboutToWin(state, offer.Offerer, LeaderDistance)) return null;
 
             // In the offerer's terms: it gives what the agent asks for and gets cards of the agent's hand; the offer's own terms
             // are no counteroffer
@@ -431,23 +443,23 @@ namespace Agents
         }
 
         /// <summary>
-        /// The other players the agent offers to: all but those about to win
+        /// The other players the agent offers to: all but those leaderDistance points short of the win or closer
         /// </summary>
-        public static byte Recipients(GameState state, int player)
+        public static byte Recipients(GameState state, int player, int leaderDistance = TradeDecisions.DefaultLeaderDistance)
         {
             // One bit per player, as OfferTradeAction takes them
             byte recipients = 0;
             for (int other = 0; other < state.Players.Length; other++)
-                if (other != player && !IsAboutToWin(state, other)) recipients |= (byte)(1 << other);
+                if (other != player && !IsAboutToWin(state, other, leaderDistance)) recipients |= (byte)(1 << other);
             return recipients;
         }
 
         // By the points everyone sees (without hidden victory point cards), so it reads nothing hidden from the true position;
         // answers (TradeDecisions.Decide) count the total of the position they judge instead, for ISMCTS a drawn world
-        private static bool IsAboutToWin(GameState state, int player)
+        private static bool IsAboutToWin(GameState state, int player, int leaderDistance)
         {
             VictoryPointTracker points = state.Players[player].VictoryPoints;
-            return points.Total - points.DevelopmentCardPoints >= state.Settings.VictoryPoints - TradeDecisions.LeaderDistance;
+            return points.Total - points.DevelopmentCardPoints >= state.Settings.VictoryPoints - leaderDistance;
         }
     }
 }

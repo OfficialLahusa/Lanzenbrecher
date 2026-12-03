@@ -66,6 +66,17 @@ namespace Agents.MCTS
         public double FirstPlayReduction { get; set; } = 0.1;
 
         /// <summary>
+        /// Selection picks the move type first, then the move (Dobre 2019): at a node with priors, PUCT over the move types
+        /// (bank and port trades as one type), each rated by the visit-weighted mean of its moves' results and explored by
+        /// the sum of their priors, then PUCT among the chosen type's moves, with their priors renormalized to the type, the
+        /// type's visits in place of the node's and unvisited moves counted from the type's mean minus FirstPlayReduction. A
+        /// node whose moves are all of one type selects as without it. Applies where selection uses PUCT (the opponent models
+        /// with every player's values, with priors), not to the Gumbel root or Gumbel's interior selection. The move played
+        /// after the search is the most visited move of the most visited type (GetMostPromisingMove).
+        /// </summary>
+        public bool TypeFirst { get; set; }
+
+        /// <summary>
         /// A leaf the search reaches for the first time is evaluated itself, and expanded only when it is reached again (with
         /// the priors of its evaluation). Otherwise every leaf is expanded at once and one of its moves is evaluated instead,
         /// picked with uniform priors, so a move that wasn't the first one tried under its parent is valued by a random reply
@@ -164,9 +175,29 @@ namespace Agents.MCTS
                 && RootNode.DeciderIndex >= 0)
                 return HandOut(children[ImprovedPolicyMove(children)].LastAction!);
 
+            // Under TypeFirst the most visited type first, then its most visited move (as a tree with a node per type would pick)
+            if (TypeFirst && RootNode.HasPriors && Model != OpponentModel.Random)
+                return HandOut(MostVisitedOfMostVisitedType(children).LastAction!);
+
             // Return the child with the highest visit count
             MCTSNode bestChild = RootNode.Children.OrderByDescending(c => c.VisitCount).First();
             return HandOut(bestChild.LastAction!);
+        }
+
+        /// <summary>
+        /// The most visited move of the move type with the most visits (see TypeFirst); ties go to the first in the children's order
+        /// </summary>
+        private static MCTSNode MostVisitedOfMostVisitedType(MCTSNode[] children)
+        {
+            Span<long> visits = stackalloc long[MoveGroupCount];
+            foreach (MCTSNode child in children) visits[MoveGroupOf(child)] += child.VisitCount;
+            int type = MoveGroupOf(children[0]);
+            foreach (MCTSNode child in children)
+                if (visits[MoveGroupOf(child)] > visits[type]) type = MoveGroupOf(child);
+            MCTSNode best = children.First(child => MoveGroupOf(child) == type);
+            foreach (MCTSNode child in children)
+                if (MoveGroupOf(child) == type && child.VisitCount > best.VisitCount) best = child;
+            return best;
         }
 
         /// <summary>
@@ -670,7 +701,7 @@ namespace Agents.MCTS
                 // Below the root Gumbel MuZero's rule if it is on (it implies MaxN, so the value player is the decider)
                 if (_gumbelInteriorScale > 0 && node != RootNode)
                     return SelectByGumbelInterior(node, children, decider);
-                return SelectByPUCT(node, children, valuePlayer, invert, range);
+                return TypeFirst ? SelectByTypeFirst(node, children, valuePlayer, invert, range) : SelectByPUCT(node, children, valuePlayer, invert, range);
             }
 
             double logVisits = Math.Log(node.VisitCount);
@@ -709,6 +740,105 @@ namespace Agents.MCTS
             {
                 // Tie-break jitter as above: unvisited children share firstPlayValue, so it decides which of them goes first
                 double value = child.GetPUCT(_explorationParameter, sqrtVisits, range, valuePlayer, invert, firstPlayValue, ResolvedMean) + _random.NextDouble() * 1e-5;
+                if (value > chosenValue)
+                {
+                    chosen = child;
+                    chosenValue = value;
+                }
+            }
+            return chosen;
+        }
+
+        // Groups of the type level: one per move type, the three kinds of bank and port trades in one (see TypeFirst)
+        private const int MoveGroupCount = ActionEncoding.MoveTypeCount;
+
+        private static int MoveGroupOf(MCTSNode child)
+        {
+            int group = child.MoveGroup;
+            if (group < 0)
+            {
+                group = ActionEncoding.TypeOf(child.LastAction!) switch
+                {
+                    ActionEncoding.MoveType.ThreeToOneTrade or ActionEncoding.MoveType.TwoToOneTrade => (int)ActionEncoding.MoveType.FourToOneTrade,
+                    ActionEncoding.MoveType type => (int)type,
+                };
+                child.MoveGroup = (sbyte)group;
+            }
+            return group;
+        }
+
+        /// <summary>
+        /// The move type by PUCT on its moves' summed statistics, then the move of that type by PUCT within it (see TypeFirst)
+        /// </summary>
+        private MCTSNode SelectByTypeFirst(MCTSNode node, MCTSNode[] children, int valuePlayer, bool invert, MinMaxStats.Range? range)
+        {
+            // Per type: the summed priors, visits, resolved visits and the value player's results of its moves
+            Span<double> priors = stackalloc double[MoveGroupCount], scores = stackalloc double[MoveGroupCount];
+            Span<uint> visits = stackalloc uint[MoveGroupCount], resolvedVisits = stackalloc uint[MoveGroupCount];
+            Span<bool> present = stackalloc bool[MoveGroupCount];
+            int types = 0;
+            foreach (MCTSNode child in children)
+            {
+                int group = MoveGroupOf(child);
+                if (!present[group])
+                {
+                    present[group] = true;
+                    types++;
+                }
+                // One snapshot of the visits, so the resolved ones never exceed them (as in GetPUCT)
+                uint childVisits = child.VisitCount;
+                priors[group] += child.Prior;
+                visits[group] += childVisits;
+                resolvedVisits[group] += Math.Min(child.ResolvedVisitCount, childVisits);
+                scores[group] += child.PlayerScore(valuePlayer);
+            }
+            // Moves of one type: plain PUCT, with the same tie-break draws
+            if (types == 1) return SelectByPUCT(node, children, valuePlayer, invert, range);
+
+            // The node's mean and first play value as in SelectByPUCT
+            uint resolved = node.ResolvedVisitCount;
+            double parentMean = resolved == 0 ? 0.5 : node.PlayerScore(valuePlayer) / resolved;
+            if (range != null) parentMean = range.Value.Normalize(parentMean);
+            if (invert) parentMean = 1 - parentMean;
+            double firstPlayValue = parentMean - FirstPlayReduction;
+            double sqrtVisits = Math.Sqrt(Math.Max(node.VisitCount, 1));
+
+            int chosenType = -1;
+            double chosenTypeValue = double.NegativeInfinity;
+            for (int group = 0; group < MoveGroupCount; group++)
+            {
+                if (!present[group]) continue;
+                double mean = MCTSNode.MeanValue(scores[group], visits[group], resolvedVisits[group], range, invert, firstPlayValue, ResolvedMean);
+                // The tie-break jitter of SelectByPUCT, from the tree's source
+                double value = mean + _explorationParameter * priors[group] * sqrtVisits / (1 + visits[group]) + _random.NextDouble() * 1e-5;
+                if (value > chosenTypeValue)
+                {
+                    chosenType = group;
+                    chosenTypeValue = value;
+                }
+            }
+
+            // Within the type: its resolved mean (the node's while it has none) for unvisited moves, its visits as the parent's,
+            // the priors as shares of the type's
+            uint typeResolved = resolvedVisits[chosenType];
+            double typeMean = parentMean;
+            if (typeResolved > 0)
+            {
+                typeMean = scores[chosenType] / typeResolved;
+                if (range != null) typeMean = range.Value.Normalize(typeMean);
+                if (invert) typeMean = 1 - typeMean;
+            }
+            double typeFirstPlayValue = typeMean - FirstPlayReduction;
+            double sqrtTypeVisits = Math.Sqrt(Math.Max(visits[chosenType], 1));
+            double priorScale = priors[chosenType] > 0 ? 1 / priors[chosenType] : 0;
+
+            MCTSNode chosen = children[0];
+            double chosenValue = double.NegativeInfinity;
+            foreach (MCTSNode child in children)
+            {
+                if (MoveGroupOf(child) != chosenType) continue;
+                double value = child.GetPUCT(_explorationParameter, sqrtTypeVisits, range, valuePlayer, invert, typeFirstPlayValue, ResolvedMean, priorScale)
+                    + _random.NextDouble() * 1e-5;
                 if (value > chosenValue)
                 {
                     chosen = child;

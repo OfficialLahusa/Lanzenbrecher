@@ -95,7 +95,10 @@ namespace Arena
             three too), opN (all judged in one world, the N best there in all; default 16, op0 all in all), nolearn (ISMCTS
             ignores the cards offers and answers show), pfX (partners expected to need X times its gain, default 0); answers:
             afX (accept only a gain of at least X times the offerer's, default 1, af0 any gain),
-            amX (accept from a gain above X, default 0.002), noco (no counteroffers to offers turned down; co, the default).
+            amX (accept from a gain above X, default 0.002), noco (no counteroffers to offers turned down; co, the default);
+            ldN (no answers, offers or counteroffers that trade with a player N victory points short of the win or closer,
+            default 2). Search: tf (MCTS picks the move type first, then the move: PUCT over the types with their summed
+            priors and visit-weighted means, then within the type; open-hand MaxN or Paranoid, not with gr or gi).
 
               --challenger AGENT     The agent tested
               --baseline AGENT       The agent it is compared with
@@ -114,6 +117,8 @@ namespace Arena
               --provider cpu|dml|cuda  Where the nets run (default: the GPU if available)
               --free-trade           Trades between players in a mirror duel too (on at a table unless --no-free-trade)
               --no-free-trade        No trades between players at a table (e.g. against Open Seat Agents that can't trade)
+              --transpositions       Mirror duel: after every search of an open-hand MCTS agent, counts how often positions
+                                     of the turn repeat in its tree; one line per side at the end (see TurnTranspositions)
               --help                 Show this help
             """;
 
@@ -155,6 +160,7 @@ namespace Arena
                     case "--sprt": settings = settings with { Elo0 = DoubleValue(), Elo1 = DoubleValue() }; sprt = true; break;
                     case "--free-trade": settings = settings with { FreeTrade = true }; break;
                     case "--no-free-trade": noFreeTrade = true; break;
+                    case "--transpositions": settings = settings with { CountTranspositions = true }; break;
                     case "--alpha": settings = settings with { Alpha = DoubleValue() }; break;
                     case "--beta": settings = settings with { Beta = DoubleValue() }; break;
                     case "--max-minutes": settings = settings with { MaxDuration = TimeSpan.FromMinutes(DoubleValue()) }; break;
@@ -179,6 +185,7 @@ namespace Arena
             // A table has free trade unless --no-free-trade; without --sprt it tests a win rate of 25% against 28%
             if (table)
             {
+                if (settings.CountTranspositions) throw new ArgumentException("--transpositions counts in a mirror duel only.");
                 settings = settings with { FreeTrade = !noFreeTrade };
                 if (!sprt) settings = settings with { Elo0 = 0, Elo1 = 3 };
             }

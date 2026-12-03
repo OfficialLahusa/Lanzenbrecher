@@ -116,6 +116,34 @@ namespace Agents.Inference
             return count;
         }
 
+        /// <summary>
+        /// The type of a move: the first token Encode writes for it
+        /// </summary>
+        public static MoveType TypeOf(Action action) => action switch
+        {
+            // In Encode's order, so a move class that derives from another is typed as there
+            EndTurnAction => MoveType.EndTurn,
+            RollAction => MoveType.Roll,
+            BuyDevelopmentCardAction => MoveType.BuyDevelopmentCard,
+            KnightAction => MoveType.Knight,
+            RoadBuildingAction => MoveType.RoadBuilding,
+            RoadAction => MoveType.Road,
+            SettlementAction => MoveType.Settlement,
+            CityAction => MoveType.City,
+            FirstInitialSettlementAction => MoveType.FirstInitialSettlement,
+            SecondInitialSettlementAction => MoveType.SecondInitialSettlement,
+            FirstInitialRoadAction => MoveType.FirstInitialRoad,
+            SecondInitialRoadAction => MoveType.SecondInitialRoad,
+            RobberAction => MoveType.Robber,
+            MonopolyAction => MoveType.Monopoly,
+            YearOfPlentyAction => MoveType.YearOfPlenty,
+            FourToOneTradeAction => MoveType.FourToOneTrade,
+            ThreeToOneTradeAction => MoveType.ThreeToOneTrade,
+            TwoToOneTradeAction => MoveType.TwoToOneTrade,
+            DiscardAction => MoveType.Discard,
+            _ => throw new ArgumentException($"No move type for {action.GetType().Name}", nameof(action)),
+        };
+
         private static void Put(Span<short> tokens, Span<float> weights, ref int count, int token, float weight = 1)
         {
             tokens[count] = (short)token;

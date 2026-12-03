@@ -126,7 +126,17 @@ namespace Agents.MCTS
         /// <summary>
         /// The agent's answer or pick in an open trade between players, decided outside the tree (see TradeDecisions), or null
         /// </summary>
-        public Action? DecideTrade(GameState state) => TradeDecisions.Decide(state, PlayerIndex, TradeUtility, AnswerMargin, AnswerFairness);
+        public Action? DecideTrade(GameState state) => TradeDecisions.Decide(state, PlayerIndex, TradeUtility, AnswerMargin, AnswerFairness, LeaderDistance);
+
+        /// <summary>
+        /// How many victory points short of the win a player has to be for the agent to stop helping them: no answer, offer
+        /// or counteroffer that trades with them (TradeDecisions.DefaultLeaderDistance by default; see TradeOffers.LeaderDistance)
+        /// </summary>
+        public int LeaderDistance
+        {
+            get => Offers.LeaderDistance;
+            set => Offers.LeaderDistance = value;
+        }
 
         /// <summary>
         /// The share of the offerer's gain an offer has to give the agent for it to accept (0: any gain above AnswerMargin; by
@@ -188,6 +198,11 @@ namespace Agents.MCTS
         public bool ResolvedMean { get; set; }
 
         /// <summary>
+        /// Whether selection picks the move type first, then the move (see MCTSTree.TypeFirst); off by default
+        /// </summary>
+        public bool TypeFirst { get; set; }
+
+        /// <summary>
         /// Above 0, the search's root spreads the budget by the Gumbel root over at most this many candidates, without noise,
         /// and plays the best the search found (see MCTSSearch.GumbelConsidered); needs an iteration budget and MaxN. 0, the
         /// default, is PUCT at the root.
@@ -210,6 +225,13 @@ namespace Agents.MCTS
 
         // The tree of the last decision, for tests
         internal MCTSTree? CurrentTree => _tree;
+
+        /// <summary>
+        /// How often the positions of the turn repeat in the tree of the last decision (see TurnTranspositions); call it
+        /// right after a search, before the tree moves on
+        /// </summary>
+        public TurnTranspositions CountTurnTranspositions() =>
+            TurnTranspositions.Of(_tree ?? throw new InvalidOperationException("The agent has not searched yet."));
 
         /// <summary>
         /// Whether selection scales each player's values to the range seen in the tree (see MCTSTree, MinMaxStats)
@@ -378,6 +400,7 @@ namespace Agents.MCTS
             _tree.EvaluateNewLeaves = EvaluateNewLeaves;
             _tree.FinalMoveScale = FinalMoveScale;
             _tree.ResolvedMean = ResolvedMean;
+            _tree.TypeFirst = TypeFirst;
 
             // The budget of this decision (more for the initial placements, see SetupBudgetFactor)
             (double seconds, long iterations) = BudgetFor(state);

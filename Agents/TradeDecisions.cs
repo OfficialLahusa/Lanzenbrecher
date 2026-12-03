@@ -22,8 +22,10 @@ namespace Agents
         /// </summary>
         public const float DefaultFairness = 1f;
 
-        // Victory points short of the win from which agents stop helping a player
-        internal const int LeaderDistance = 2;
+        /// <summary>
+        /// Victory points short of the win from which agents stop helping a player by default (JSettlers' embargo at 8 of 10)
+        /// </summary>
+        public const int DefaultLeaderDistance = 2;
 
         /// <summary>
         /// The agent's move in an open trade, or null if there is no open trade it has to act in
@@ -32,7 +34,9 @@ namespace Agents
         /// <param name="margin">How much better a trade has to be by the value function to accept it</param>
         /// <param name="fairness">With a value function, an offer is only accepted if it raises the agent's value by at least
         /// this share of what it raises the offerer's (0: any gain above the margin)</param>
-        public static Action? Decide(GameState state, sbyte player, Func<GameState, int, float>? value = null, float margin = ValueMargin, float fairness = 0)
+        /// <param name="leaderDistance">An offer from a player this many points short of the win or closer is turned down</param>
+        public static Action? Decide(GameState state, sbyte player, Func<GameState, int, float>? value = null, float margin = ValueMargin, float fairness = 0,
+            int leaderDistance = DefaultLeaderDistance)
         {
             if (state.Turn.PendingTrade is not TradeOffer offer) return null;
 
@@ -44,7 +48,7 @@ namespace Agents
                 if (!accept.IsValidFor(state)) return reject;
 
                 // No help for a player who is about to win
-                if (state.Players[offer.Offerer].VictoryPoints.Total >= state.Settings.VictoryPoints - LeaderDistance) return reject;
+                if (state.Players[offer.Offerer].VictoryPoints.Total >= state.Settings.VictoryPoints - leaderDistance) return reject;
 
                 // The position if it accepts and the offerer picks it
                 GameState traded = AfterTrade(state, offer.Offerer, player, offer.Give, offer.Get);

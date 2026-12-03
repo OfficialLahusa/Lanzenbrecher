@@ -175,48 +175,50 @@ namespace Agents.MCTS
         /// firstPlayValue), and the pending ones count in the exploration term only, as in ISMCTSTree.
         /// </summary>
         internal double GetPUCT(double explorationParameter, double sqrtParentVisits, MinMaxStats.Range? valueRange, int player, bool invert, double firstPlayValue,
-            bool resolvedMean = false)
+            bool resolvedMean = false, double priorScale = 1)
         {
             uint visitCountSnapshot = VisitCount;
-            double meanValue;
-            if (visitCountSnapshot == 0)
-            {
-                meanValue = firstPlayValue;
-            }
-            else if (resolvedMean)
+            // Only the resolved mean and the inverted one read the resolved visits (spared in selection's inner loop otherwise)
+            uint resolved = resolvedMean || invert ? Math.Min(ResolvedVisitCount, visitCountSnapshot) : 0;
+            double meanValue = MeanValue(PlayerScore(player), visitCountSnapshot, resolved, valueRange, invert, firstPlayValue, resolvedMean);
+            // priorScale renormalizes the prior within a share of its siblings (see MCTSTree.TypeFirst)
+            return meanValue + explorationParameter * Prior * priorScale * sqrtParentVisits / (1 + visitCountSnapshot);
+        }
+
+        /// <summary>
+        /// The mean of results under PUCT (see GetPUCT) from their sum, the visits and the resolved visits among them: of one
+        /// move, or summed over several (a move type, see MCTSTree.TypeFirst)
+        /// </summary>
+        internal static double MeanValue(double score, uint visits, uint resolved, MinMaxStats.Range? valueRange, bool invert, double firstPlayValue, bool resolvedMean)
+        {
+            if (visits == 0) return firstPlayValue;
+            if (resolvedMean)
             {
                 // The results that came back, normalized, turned around for a player who wants them low
-                uint resolved = Math.Min(ResolvedVisitCount, visitCountSnapshot);
-                if (resolved == 0)
-                {
-                    meanValue = firstPlayValue;
-                }
-                else
-                {
-                    meanValue = PlayerScore(player) / resolved;
-                    if (valueRange != null)
-                        meanValue = valueRange.Value.Normalize(meanValue);
-                    if (invert) meanValue = 1 - meanValue;
-                }
+                if (resolved == 0) return firstPlayValue;
+                double mean = score / resolved;
+                if (valueRange != null)
+                    mean = valueRange.Value.Normalize(mean);
+                return invert ? 1 - mean : mean;
             }
-            else if (invert)
+            if (invert)
             {
                 // As in GetUCT: pending visits count as 0 after inverting
-                uint resolved = Math.Min(ResolvedVisitCount, visitCountSnapshot);
-                double resolvedAverage = resolved == 0 ? 0 : PlayerScore(player) / resolved;
+                double resolvedAverage = resolved == 0 ? 0 : score / resolved;
                 if (valueRange != null)
                     resolvedAverage = valueRange.Value.Normalize(resolvedAverage);
-                meanValue = resolved == 0 ? 0 : (1 - resolvedAverage) * resolved / visitCountSnapshot;
+                return resolved == 0 ? 0 : (1 - resolvedAverage) * resolved / visits;
             }
-            else
-            {
-                meanValue = PlayerScore(player) / visitCountSnapshot;
-                if (valueRange != null)
-                    meanValue = valueRange.Value.Normalize(meanValue);
-            }
-
-            return meanValue + explorationParameter * Prior * sqrtParentVisits / (1 + visitCountSnapshot);
+            // Pending visits count as results of 0 (virtual loss)
+            double average = score / visits;
+            return valueRange != null ? valueRange.Value.Normalize(average) : average;
         }
+
+        /// <summary>
+        /// The move type group of the node's move under MCTSTree.TypeFirst, or -1 until selection first asks for it (written
+        /// by any thread that does, always the same value)
+        /// </summary>
+        internal sbyte MoveGroup = -1;
 
         /// <summary>
         /// Sum of the player's results
