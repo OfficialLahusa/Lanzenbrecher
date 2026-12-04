@@ -200,7 +200,7 @@ namespace Arena
             }
         }
 
-        private static string? Play(GameState state, Agent[] agents, AgentSpec[] seats, CancellationToken cancellation, out double seconds,
+        internal static string? Play(GameState state, Agent[] agents, AgentSpec[] seats, CancellationToken cancellation, out double seconds,
             System.Action<string, TurnTranspositions>? countTranspositions = null)
         {
             var stopwatch = Stopwatch.StartNew();

@@ -20,7 +20,7 @@ namespace Arena
                 return 1;
             }
 
-            if (commandLine.Settings == null)
+            if (commandLine.Settings == null && commandLine.Tuning == null)
             {
                 Console.WriteLine(CommandLine.Usage);
                 return 0;
@@ -34,15 +34,23 @@ namespace Arena
                 cancellation.Cancel();
             };
 
+            // A tuning ends with the tuned options; it measured nothing if not one pair finished
+            if (commandLine.Tuning != null)
+            {
+                SPSA spsa = new SPSATuning(commandLine.Tuning, Console.Out).Run(cancellation.Token);
+                if (spsa.Updates == 0) Console.Error.WriteLine("Not one pair of games finished: nothing was tuned.");
+                return spsa.Updates == 0 ? 2 : 0;
+            }
+
             int verdict, counted;
             if (commandLine.Table)
             {
-                GroupStatistics groups = new TableDuel(commandLine.Settings, Console.Out).Run(cancellation.Token);
+                GroupStatistics groups = new TableDuel(commandLine.Settings!, Console.Out).Run(cancellation.Token);
                 (verdict, counted) = (groups.Verdict, groups.Groups);
             }
             else
             {
-                PairStatistics pairs = new MirrorDuel(commandLine.Settings, Console.Out).Run(cancellation.Token);
+                PairStatistics pairs = new MirrorDuel(commandLine.Settings!, Console.Out).Run(cancellation.Token);
                 (verdict, counted) = (pairs.Verdict, pairs.Pairs);
             }
             if (counted == 0) Console.Error.WriteLine("Not one pair or group of games counted: nothing was measured.");
@@ -57,13 +65,14 @@ namespace Arena
     }
 
     /// <summary>
-    /// What the command line asks for; no settings for the help
+    /// What the command line asks for: a duel's settings or a tuning's, neither for the help
     /// </summary>
-    internal sealed record CommandLine(DuelSettings? Settings, bool Table = false)
+    internal sealed record CommandLine(DuelSettings? Settings, bool Table = false, SPSASettings? Tuning = null)
     {
         public const string Usage = """
             Usage: Arena mirror --challenger AGENT --baseline AGENT [options]
                    Arena table --challenger AGENT --baseline AGENT [options]
+                   Arena spsa --agent AGENT --tune OPTION=LOW..HIGH[:log] [--tune ...] [options]
 
             mirror: duel of two MCTS agents with two seats each: every map is played twice with the sides swapped. Stops when
             the SPRT on the map pairs decides, after --max-games or after --max-minutes. Exit code 10 if H1 is accepted (the
@@ -73,6 +82,21 @@ namespace Arena
             table: the challenger against three copies of the baseline with trades between players, every map four times with
             the challenger in each seat once; the SPRT tests its win rate 25% + ELO0 against 25% + ELO1 percentage points
             (default 0 3), on the share of each map's four games it won. Same stops and exit codes.
+
+            spsa: tunes options of an agent's search by SPSA in mirror games against itself: each pair of games plays the
+            options shifted along a random direction against them shifted the other way, on positions from 0 to 1 over each
+            option's range, and moves them toward the side that scored. Its values of the tuned options are the start. Stops
+            after --max-pairs or --max-minutes; the last line gives the mean of the second half of the updates as options
+            (tuned options: ...). Exit code 0, or 2 if not one pair finished.
+              --agent AGENT          The agent tuned
+              --tune OPTION=LOW..HIGH[:log]  An option tuned (c, pt, f, su or p) in its range, scaled logarithmically with
+                                     :log; once per option
+              --shift C              SPSA's shift of the two sides on the positions (above 0, below 0.5; default 0.1)
+              --step A               SPSA's step per pair, moving the positions by A / C times the pair's result from -1
+                                     to 1 (default 0.0006)
+              --max-pairs N          Most pairs (default 100000)
+              --iterations, --parallel, --max-minutes, --name, --seed-base and --provider as in a duel (the maps and the
+              directions come from the seed)
 
             An AGENT is NAME=command:COMMAND LINE (an Open Seat Agent process per game and seat, see Bridges/PROTOCOL.md)
             or NAME=MODEL.onnx[=OPTION...] with the options MaxN, Paranoid or Random (opponent model, default MaxN),
@@ -126,6 +150,8 @@ namespace Arena
         {
             if (args.Length == 0 || args.Any(a => a is "--help" or "-h"))
                 return new CommandLine((DuelSettings?)null);
+            if (args[0] == "spsa")
+                return new CommandLine(null, Tuning: ParseTuning(args));
             if (args[0] is not ("mirror" or "table"))
                 throw new ArgumentException($"Unknown mode \"{args[0]}\".");
             bool table = args[0] == "table";
@@ -164,18 +190,7 @@ namespace Arena
                     case "--alpha": settings = settings with { Alpha = DoubleValue() }; break;
                     case "--beta": settings = settings with { Beta = DoubleValue() }; break;
                     case "--max-minutes": settings = settings with { MaxDuration = TimeSpan.FromMinutes(DoubleValue()) }; break;
-                    case "--provider":
-                        settings = settings with
-                        {
-                            Provider = Value() switch
-                            {
-                                "cpu" => InferenceProvider.CPU,
-                                "dml" => InferenceProvider.DirectML,
-                                "cuda" => InferenceProvider.CUDA,
-                                string other => throw new ArgumentException($"Unknown provider \"{other}\" (cpu, dml or cuda)."),
-                            }
-                        };
-                        break;
+                    case "--provider": settings = settings with { Provider = ProviderOf(Value()) }; break;
                     default: throw new ArgumentException($"Unknown option \"{args[i]}\".");
                 }
             }
@@ -204,6 +219,64 @@ namespace Arena
                 Seconds = seconds ?? settings.Seconds,
                 SeedBase = seedBase ?? (name == null ? settings.SeedBase : SeedOf(name)),
             }, table);
+        }
+
+        private static InferenceProvider ProviderOf(string name) => name switch
+        {
+            "cpu" => InferenceProvider.CPU,
+            "dml" => InferenceProvider.DirectML,
+            "cuda" => InferenceProvider.CUDA,
+            _ => throw new ArgumentException($"Unknown provider \"{name}\" (cpu, dml or cuda)."),
+        };
+
+        /// <summary>
+        /// The settings of an SPSA tuning (Arena spsa); the start, shift and step are checked here, before any net is loaded
+        /// </summary>
+        private static SPSASettings ParseTuning(string[] args)
+        {
+            AgentSpec? agent = null;
+            List<TunedParameter> tuned = [];
+            string? name = null;
+            int? seedBase = null;
+            var settings = new SPSASettings { Agent = null!, Parameters = [] };
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                string Value() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
+                int IntValue() => int.Parse(Value(), CultureInfo.InvariantCulture);
+                double DoubleValue() => Value() is string text && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                    ? value : throw new ArgumentException($"\"{args[i]}\" is not a number (with a decimal point).");
+
+                switch (args[i])
+                {
+                    case "--agent": agent = AgentSpec.Parse(Value()); break;
+                    case "--tune": tuned.Add(TunedParameter.Parse(Value())); break;
+                    case "--iterations": settings = settings with { Iterations = long.Parse(Value(), CultureInfo.InvariantCulture) }; break;
+                    case "--parallel": settings = settings with { Parallel = IntValue() }; break;
+                    case "--max-pairs": settings = settings with { MaxPairs = IntValue() }; break;
+                    case "--max-minutes": settings = settings with { MaxDuration = TimeSpan.FromMinutes(DoubleValue()) }; break;
+                    case "--shift": settings = settings with { Shift = DoubleValue() }; break;
+                    case "--step": settings = settings with { Step = DoubleValue() }; break;
+                    case "--name": name = Value(); break;
+                    case "--seed-base": seedBase = IntValue(); break;
+                    case "--provider": settings = settings with { Provider = ProviderOf(Value()) }; break;
+                    default: throw new ArgumentException($"Unknown option \"{args[i]}\" for spsa.");
+                }
+            }
+
+            if (agent == null) throw new ArgumentException("A tuning needs --agent.");
+            if (agent.IsOpenSeatAgent) throw new ArgumentException("A tuning needs an MCTS agent with a net, not an Open Seat Agent.");
+            if (tuned.Count == 0) throw new ArgumentException("A tuning needs at least one --tune.");
+            if (tuned.Select(parameter => parameter.Option).Distinct().Count() != tuned.Count)
+                throw new ArgumentException("Each option can be tuned only once.");
+            if (settings.Iterations <= 0) throw new ArgumentException("A tuning needs --iterations above 0.");
+            if (settings.MaxPairs < 1 || settings.Parallel < 1)
+                throw new ArgumentException("--max-pairs and --parallel need at least 1.");
+
+            settings = settings with { Agent = agent, Parameters = tuned, SeedBase = seedBase ?? (name == null ? settings.SeedBase : SeedOf(name)) };
+            // The start inside the ranges, the shift and the step as SPSA takes them
+            _ = new SPSA(tuned, SPSATuning.StartOf(agent, tuned), settings.Shift, settings.Step, settings.SeedBase);
+            return settings;
         }
 
         /// <summary>
