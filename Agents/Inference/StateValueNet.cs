@@ -95,11 +95,17 @@ namespace Agents.Inference
         /// </summary>
         public PolicyHead? Policy { get; }
 
+        /// <summary>
+        /// The file the net was loaded from (a relative path resolved next to the executable)
+        /// </summary>
+        public string ModelPath { get; }
+
         public StateValueNet(string modelPath, int intraOpThreads = 0, InferenceProvider provider = InferenceProvider.Auto, int fixedBatchSize = DefaultFixedBatchSize)
         {
             string resolvedPath = ResolveModelPath(modelPath);
             if (!File.Exists(resolvedPath))
                 throw new FileNotFoundException($"Value net not found at \"{resolvedPath}\". Place it in Agents/Artifacts (see StateValueNetModel in Agents.csproj) and rebuild.", resolvedPath);
+            ModelPath = resolvedPath;
 
             // A provider asked for by name (or by the environment) that can't load is an error, or a run would go on on the
             // CPU without a word; the automatic choice falls back to the CPU
@@ -206,7 +212,7 @@ namespace Agents.Inference
         /// <summary>
         /// Relative model paths are resolved next to the executable instead of against the working directory
         /// </summary>
-        private static string ResolveModelPath(string modelPath)
+        internal static string ResolveModelPath(string modelPath)
         {
             return Path.IsPathRooted(modelPath) ? modelPath : Path.Combine(AppContext.BaseDirectory, modelPath);
         }

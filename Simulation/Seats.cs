@@ -128,8 +128,13 @@ namespace Simulation
             if (kind == SeatKind.Human) kind = valueNetAvailable ? SeatKind.MCTSMedium : SeatKind.Builder;
             if (NeedsValueNet(kind) && !valueNetAvailable) kind = SeatKind.Builder;
 
-            MCTSAgent Search() => new MCTSAgent(seat, state, timeLimitSeconds: settings.SecondsForAll ?? PresetSeconds(kind), opponentModel: settings.OpponentModel,
-                iterationLimit: settings.IterationsForAll);
+            // The search with the deployed net, at the settings tuned for it (the agent's defaults for a net without them)
+            MCTSAgent Search()
+            {
+                TunedSearch tuned = TunedSearch.ForModel(StateValueNet.DefaultModelPath);
+                return tuned.ApplyTo(new MCTSAgent(seat, state, explorationParameter: tuned.Exploration, timeLimitSeconds: settings.SecondsForAll ?? PresetSeconds(kind),
+                    opponentModel: settings.OpponentModel, iterationLimit: settings.IterationsForAll));
+            }
             return kind switch
             {
                 SeatKind.Random => new RandomAgent(seat),

@@ -27,8 +27,14 @@ namespace OpenSeat
     /// sees it.
     /// </summary>
     internal sealed class SeatAgent(StateValueNet net, long iterations, double seconds, TextWriter log, int? leavesPerBatch = null,
-        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false, AcceptanceModel? acceptance = null)
+        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false, AcceptanceModel? acceptance = null,
+        TunedSearch? search = null)
     {
+        /// <summary>
+        /// The search settings of every game: as given, else the ones tuned for the net (TunedSearch)
+        /// </summary>
+        public TunedSearch SearchSettings { get; } = search ?? TunedSearch.For(net);
+
         /// <summary>
         /// Leaves per batch of the search: as given, else as in the Arena, MCTSAgent.LeavesFor an iteration budget (100 tree
         /// updates per decision; 5000 iterations: 32) and MCTSAgent.DefaultLeavesPerBatch for a time budget
@@ -174,7 +180,7 @@ namespace OpenSeat
                     log.WriteLine(new JsonObject { ["type"] = "stats", ["game_id"] = _gameId, ["seat"] = _seat, ["decisions"] = _decisions, ["searched"] = _searched,
                         ["patches"] = _patches, ["fallbacks"] = _fallbacks, ["rebuilds"] = _rebuilds, ["lost"] = _lost, ["lost_why"] = _lostWhy,
                         ["searches"] = _searches, ["iterations"] = _iterations, ["distinct_leaves"] = _distinctLeaves, ["search_seconds"] = Math.Round(_searchSeconds, 3),
-                        ["fair"] = fair, ["resyncs"] = _resyncs, ["resyncs_asked"] = _resyncsAsked,
+                        ["fair"] = fair, ["search"] = SearchSettings.ToString(), ["resyncs"] = _resyncs, ["resyncs_asked"] = _resyncsAsked,
                         ["cpu_seconds"] = Math.Round((System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - _cpuAtStart).TotalSeconds, 3) }.ToJsonString());
                     log.Flush();
                     return null;
@@ -213,8 +219,9 @@ namespace OpenSeat
             // A time-based search keeps within the budget's time per decision, with a fifth of it to spare; an iteration budget
             // doesn't watch it, so for a replay the referee has to allow the time
             double budgetSeconds = before["budget"]?["decide_ms"] is JsonValue ms && ms.TryGetValue(out int decideMs) ? decideMs * 0.8 / 1000 : double.MaxValue;
-            _agent = new MCTSAgent(_seat, _replica.State, timeLimitSeconds: seconds > 0 ? Math.Min(seconds, budgetSeconds) : seconds, valueNet: net,
-                iterationLimit: iterations, leavesPerBatch: LeavesPerBatch, parallelSelection: parallelSelection, seed: gameSeed);
+            _agent = SearchSettings.ApplyTo(new MCTSAgent(_seat, _replica.State, explorationParameter: SearchSettings.Exploration,
+                timeLimitSeconds: seconds > 0 ? Math.Min(seconds, budgetSeconds) : seconds, valueNet: net, iterationLimit: iterations, leavesPerBatch: LeavesPerBatch,
+                parallelSelection: parallelSelection, seed: gameSeed));
             // The fair agent's worlds and trees draw from a stream of their own, also from the game's seed: mixed, since two
             // sources from one seed draw the same numbers (its worlds would follow the MCTS agent's tree seeds)
             _fair = fair ? new InformationSetMCTSAgent(_agent, _replica.State, seed: gameSeed is int fairSeed ? fairSeed ^ 0x2545F491 : null) : null;
