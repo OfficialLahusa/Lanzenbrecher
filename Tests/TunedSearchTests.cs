@@ -111,9 +111,13 @@ namespace Tests
             Assert.Equal(deployed, SettingsOf(Assert.IsType<InformationSetMCTSAgent>(Seats.CreateAgent(SeatKind.PIMCHard, 2, state, new AgentSettings(null, 500, OpponentModel.MaxN), true)).Search));
         }
 
-        // The before message of a game, as a referee sends it
-        private static JsonNode Before() =>
-            Replay.Read(TestUtil.FixturePath("OpenSeat", "jsettlers-trading.jsonl.gz")).First(m => m["type"]!.GetValue<string>() == "before").DeepClone();
+        // The before message of a game, as a referee sends it, for seat 3 (the recording names no seat)
+        private static JsonNode Before()
+        {
+            JsonNode before = Replay.Read(TestUtil.FixturePath("OpenSeat", "jsettlers-trading.jsonl.gz")).First(m => m["type"]!.GetValue<string>() == "before").DeepClone();
+            before["seat"] = 3;
+            return before;
+        }
 
         [Fact]
         public void TheOpenSeatAgentSearchesWithTheSettingsItIsGivenInEveryGame()
