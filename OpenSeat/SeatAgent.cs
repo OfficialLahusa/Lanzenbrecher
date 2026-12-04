@@ -31,9 +31,11 @@ namespace OpenSeat
         TunedSearch? search = null)
     {
         /// <summary>
-        /// The search settings of every game: as given, else the ones tuned for the net (TunedSearch)
+        /// The search settings of every game: as given, else the ones tuned for the net (TunedSearch), looked up when first
+        /// needed (the net's file is read once)
         /// </summary>
-        public TunedSearch SearchSettings { get; } = search ?? TunedSearch.For(net);
+        public TunedSearch SearchSettings => _searchSettings ??= search ?? TunedSearch.For(net);
+        private TunedSearch? _searchSettings;
 
         /// <summary>
         /// Leaves per batch of the search: as given, else as in the Arena, MCTSAgent.LeavesFor an iteration budget (100 tree
