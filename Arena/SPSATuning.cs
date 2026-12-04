@@ -184,12 +184,22 @@ namespace Arena
             }
         }
 
-        // The game of a seat list: the pair's map, dice and cards from its seed in both games (as in MirrorDuel)
-        private TuningGame RealGame(SideNets nets) => (int game, AgentSpec[] seats, CancellationToken cancellation, out string details) =>
+        /// <summary>
+        /// A game's start on the calling thread: the map, and the dice and cards the thread draws from then on, from the
+        /// pair's seed, the same in both games of a pair (as in MirrorDuel), no trades between players
+        /// </summary>
+        internal GameState NewGame(int game)
         {
             Utils.Random.SeedCurrentThread(settings.SeedBase + game / 2);
             var state = new GameState(MapGenerator.GenerateRandomClassic(), 4);
             state.Settings.FreeTrade = false;
+            return state;
+        }
+
+        // The game of a seat list, from its start (NewGame) to the end
+        private TuningGame RealGame(SideNets nets) => (int game, AgentSpec[] seats, CancellationToken cancellation, out string details) =>
+        {
+            GameState state = NewGame(game);
             GameState start = state;
             Agent[] agents = Seating.Create(4, seat => seats[seat].Create((sbyte)seat, start, nets.Net, settings.Iterations, 0, nets.Leaves,
                 $"{game + 1}", settings.SeedBase + game), settings.SeedBase + game, Write);

@@ -234,6 +234,21 @@ namespace Tests
         }
 
         [Fact]
+        public void BothGamesOfAPairStartOnTheSameMapWithTheSameDice()
+        {
+            var tuning = new SPSATuning(Settings(2, 1, Exploration), new StringWriter());
+            Assert.Equal(tuning.NewGame(0), tuning.NewGame(1));
+            Assert.Equal(tuning.NewGame(2), tuning.NewGame(3));
+            // Another pair, another map
+            Assert.NotEqual(tuning.NewGame(1), tuning.NewGame(2));
+            // The dice and cards drawn after the start are the pair's too
+            tuning.NewGame(2);
+            int[] first = Enumerable.Range(0, 20).Select(_ => Common.Utils.Random.NextDie()).ToArray();
+            tuning.NewGame(3);
+            Assert.Equal(first, Enumerable.Range(0, 20).Select(_ => Common.Utils.Random.NextDie()));
+        }
+
+        [Fact]
         public void AGameWithoutAWinnerCountsHalfForEachSide()
         {
             // The plus side wins the first game, the second ends without a winner: three quarters of the pair
