@@ -26,7 +26,7 @@ namespace Arena
         public double Shift { get; init; } = 0.1;
         public double Step { get; init; } = 0.0006;
 
-        // Pair n plays the maps of seed SeedBase + n; the directions come from SeedBase too
+        // Pair n plays the maps of seed SeedBase + n, and the directions come from SeedBase too
         public int SeedBase { get; init; } = 30_000;
 
         public InferenceProvider Provider { get; init; } = InferenceProvider.Auto;
@@ -44,7 +44,7 @@ namespace Arena
     /// SPSA tuning of an agent's search options (see SPSA) in mirror games of the agent against itself: every pair of games
     /// plays one map twice, the plus side in seats 1 and 3, then in seats 2 and 4, against the minus side, both fixed when
     /// the pair's first game starts. Each finished pair updates the position, while other pairs are still being played with
-    /// the sides they started with. Stops after MaxPairs or MaxDuration; games still running then are cancelled and their
+    /// the sides they started with. Stops after MaxPairs or MaxDuration, and games still running then are cancelled and their
     /// pairs not counted. The log has a line per game, one per pair with its sides and the position after the update, and
     /// at the end the mean of the second half of the updates as the options to give the agent.
     /// </summary>
@@ -79,7 +79,7 @@ namespace Arena
         }
 
         /// <summary>
-        /// The positions of the agent's own values of the tuned options; a value outside its range can't start
+        /// The positions of the agent's own values of the tuned options (a value outside its range can't start)
         /// </summary>
         public static double[] StartOf(AgentSpec agent, IReadOnlyList<TunedParameter> parameters) => parameters.Select(parameter =>
         {
@@ -105,7 +105,7 @@ namespace Arena
                 + (nets != null ? MergedLeaves.Describe(nets, nets) : "")
                 + $"; maps and directions from seed {settings.SeedBase}; at most {settings.MaxPairs} pairs and {settings.MaxDuration.TotalMinutes:F0} min");
 
-            // The searches print every decision; the tuning's lines go to the log
+            // The searches print every decision, the tuning's lines go to the log
             TextWriter console = Console.Out;
             if (play == null) Console.SetOut(TextWriter.Null);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -118,11 +118,11 @@ namespace Arena
                 {
                     while (!stop.IsCancellationRequested && queue.TryDequeue(out int index))
                     {
-                        Pair pair = PairOf(index / 2, spsa);
-                        // The plus side in seats 1 and 3 in the pair's first game, in seats 2 and 4 in its second
-                        AgentSpec[] seats = index % 2 == 0 ? [pair.Plus, pair.Minus, pair.Plus, pair.Minus] : [pair.Minus, pair.Plus, pair.Minus, pair.Plus];
                         try
                         {
+                            Pair pair = PairOf(index / 2, spsa);
+                            // The plus side in seats 1 and 3 in the pair's first game, in seats 2 and 4 in its second
+                            AgentSpec[] seats = index % 2 == 0 ? [pair.Plus, pair.Minus, pair.Plus, pair.Minus] : [pair.Minus, pair.Plus, pair.Minus, pair.Plus];
                             string? winner = game(index, seats, stop.Token, out string details);
                             Record(index, pair, winner, details, spsa);
                         }
@@ -154,7 +154,7 @@ namespace Arena
             return spsa;
         }
 
-        // The pair's sides, fixed by its first game from the position then; the second game plays the same
+        // The pair's sides, fixed by its first game from the position then (the second game plays the same)
         private Pair PairOf(int pair, SPSA spsa)
         {
             lock (_lock)

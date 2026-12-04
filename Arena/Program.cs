@@ -34,7 +34,7 @@ namespace Arena
                 cancellation.Cancel();
             };
 
-            // A tuning ends with the tuned options; it measured nothing if not one pair finished
+            // A tuning ends with the tuned options, and measured nothing if not one pair finished
             if (commandLine.Tuning != null)
             {
                 SPSA spsa = new SPSATuning(commandLine.Tuning, Console.Out).Run(cancellation.Token);
@@ -86,11 +86,11 @@ namespace Arena
             spsa: tunes options of an agent's search by SPSA in mirror games against itself: each pair of games plays the
             options shifted along a random direction against them shifted the other way, on positions from 0 to 1 over each
             option's range, and moves them toward the side that scored. Its values of the tuned options are the start. Stops
-            after --max-pairs or --max-minutes; the last line gives the mean of the second half of the updates as options
+            after --max-pairs or --max-minutes. The last line gives the mean of the second half of the updates as options
             (tuned options: ...). Exit code 0, or 2 if not one pair finished.
               --agent AGENT          The agent tuned
               --tune OPTION=LOW..HIGH[:log]  An option tuned (c, pt, f, su or p) in its range, scaled logarithmically with
-                                     :log; once per option
+                                     :log, once per option
               --shift C              SPSA's shift of the two sides on the positions (above 0, below 0.5; default 0.1)
               --step A               SPSA's step per pair, moving the positions by A / C times the pair's result from -1
                                      to 1 (default 0.0006)
@@ -230,7 +230,7 @@ namespace Arena
         };
 
         /// <summary>
-        /// The settings of an SPSA tuning (Arena spsa); the start, shift and step are checked here, before any net is loaded
+        /// The settings of an SPSA tuning (Arena spsa), with the start, shift and step checked here, before any net is loaded
         /// </summary>
         private static SPSASettings ParseTuning(string[] args)
         {
