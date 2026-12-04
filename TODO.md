@@ -480,6 +480,9 @@
 	- DouZero (ohne Suche: Monte-Carlo-RL mit Nets und Action Encoding, 3 Spieler) => Zha et al.: "DouZero: Mastering DouDizhu with Self-Play Deep Reinforcement Learning" (ICML 2021) https://arxiv.org/abs/2106.06135
 	- Suphx (Riichi Mahjong, 4 Spieler: Oracle Guiding, globale Reward-Vorhersage, Anpassung der Policy zur Laufzeit) => Li et al.: "Suphx: Mastering Mahjong with Deep Reinforcement Learning" (arXiv 2020) https://arxiv.org/abs/2003.13590
 	- Cicero (Diplomacy, 7 Spieler, Verhandeln in Sprache plus strategisches Planen) => Meta FAIR Diplomacy Team: "Human-level play in the game of Diplomacy by combining language models with strategic reasoning" (Science 2022) https://doi.org/10.1126/science.ade9097
+- Parameter-Tuning
+	- SPSA (alle Parameter gleichzeitig in zufälliger Richtung verschoben, Plus- gegen Minus-Seite gemessen, zwei Messungen pro Schritt für beliebig viele Parameter, Arena spsa) => Spall: "Multivariate stochastic approximation using a simultaneous perturbation gradient approximation" (IEEE Transactions on Automatic Control 1992) https://doi.org/10.1109/9.119632
+	- SPSA in Fishtest (Stockfish, Partien der verschobenen Seiten gegeneinander, Vorbild für Arena spsa) => https://official-stockfish.github.io/docs/fishtest-wiki/Fishtest-Mathematics.html
 - MCTS Tree State Hashes => https://github.com/uranium62/xxHash
 - Interfacing => https://github.com/dnmfarrell/Settlers-Game-Notation
 - Interfacing => https://en.wikipedia.org/wiki/Universal_Chess_Interface
