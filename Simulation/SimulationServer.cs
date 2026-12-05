@@ -313,18 +313,20 @@ namespace Simulation
 
         /// <summary>
         /// Serves a web client: the session's events applied to its own copy of the match away from the match's thread, and a
-        /// view of that copy (WebView) sent whenever no further events wait, so a burst of moves costs one view. The browser
-        /// sends no moves yet: its messages are read and dropped until it closes.
+        /// view of that copy (WebView) sent whenever no further events wait, so a burst of moves costs one view. The page's
+        /// moves come as descriptions (WebMoves), matched on the same thread against that copy's position and handed to the
+        /// match as the session's moves, which the match checks as any client's.
         /// </summary>
         private async Task ServeWebAsync(Connection connection)
         {
             SessionInfo session = connection.Session;
-            Channel<MatchEvent> events = Channel.CreateUnbounded<MatchEvent>();
+            // The match's events and the page's moves, in the order they came
+            Channel<object> work = Channel.CreateUnbounded<object>();
             Action<MatchEvent, string?> listener = (e, to) =>
             {
                 if (!Match.IsFor(to, session)) return;
-                events.Writer.TryWrite(e);
-                if (events.Reader.Count > MaxQueuedMessages) connection.Closing.Cancel();
+                work.Writer.TryWrite(e);
+                if (work.Reader.Count > MaxQueuedMessages) connection.Closing.Cancel();
             };
 
             lock (_lock)
@@ -334,8 +336,8 @@ namespace Simulation
             }
             _match.Subscribe(session, listener, snapshot =>
             {
-                events.Writer.TryWrite(new WelcomeEvent(session));
-                events.Writer.TryWrite(snapshot);
+                work.Writer.TryWrite(new WelcomeEvent(session));
+                work.Writer.TryWrite(snapshot);
             });
             SendSessionsToAdmins();
 
@@ -353,10 +355,31 @@ namespace Simulation
                 ClientGame game = new();
                 try
                 {
-                    while (await events.Reader.WaitToReadAsync(connection.Closing.Token))
+                    while (await work.Reader.WaitToReadAsync(connection.Closing.Token))
                     {
-                        while (events.Reader.TryRead(out MatchEvent? e)) game.Apply(e);
-                        connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
+                        bool changed = false;
+                        while (work.Reader.TryRead(out object? item))
+                        {
+                            if (item is MatchEvent e)
+                            {
+                                game.Apply(e);
+                                changed = true;
+                            }
+                            else if (item is JsonNode move)
+                            {
+                                // Only a seat's own moves, and only one the position allows now; a malformed description is
+                                // refused like an impossible one, without closing the connection
+                                Common.Actions.Action? action = null;
+                                try
+                                {
+                                    if (who.HumanSeat is int seat && session.Role == Role.Player) action = WebMoves.Find(game.Record.State, seat, move);
+                                }
+                                catch (Exception error) when (error is FormatException or InvalidOperationException or ArgumentException) { }
+                                if (action != null) _match.Handle(session, new PlayMove(action));
+                                else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "That move isn't possible now." }.ToJsonString());
+                            }
+                        }
+                        if (changed) connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
                     }
                 }
                 catch (OperationCanceledException)
@@ -375,7 +398,19 @@ namespace Simulation
             {
                 while (!connection.Closing.IsCancellationRequested)
                 {
-                    if (await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes) == null) break;
+                    string? text = await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes);
+                    if (text == null) break;
+                    JsonNode? message;
+                    try
+                    {
+                        message = JsonNode.Parse(text);
+                    }
+                    catch (System.Text.Json.JsonException)
+                    {
+                        message = null;
+                    }
+                    if ((string?)message?["type"] == "move" && message["move"] is JsonNode move) work.Writer.TryWrite(move.DeepClone());
+                    else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "Invalid message." }.ToJsonString());
                 }
             }
             catch (Exception e) when (e is WebSocketException or OperationCanceledException)
@@ -386,7 +421,7 @@ namespace Simulation
             {
                 _match.Published -= listener;
                 lock (_lock) _connections.Remove(session.Id);
-                events.Writer.TryComplete();
+                work.Writer.TryComplete();
                 await viewing;
                 connection.Outgoing.Writer.TryComplete();
                 await sending;

@@ -53,8 +53,30 @@ namespace Simulation
                 ["actions"] = ActionsView(state, who, human),
                 ["roll"] = RollView(game, state, who),
                 ["hand"] = HandView(state, who),
+                // The human's moves now (WebMoves), and an open trade offer, which everyone sees
+                ["legal"] = human is int p ? WebMoves.Legal(state, p) : null,
+                ["pendingTrade"] = state.Turn.PendingTrade is TradeOffer offer ? TradeView(offer) : null,
             };
         }
+
+        private static JsonObject Cards(CardSet<ResourceCardType> cards)
+        {
+            JsonObject json = [];
+            foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes) json[type.ToString()] = cards.Get(type);
+            return json;
+        }
+
+        /// <summary>
+        /// An open trade offer: who offers what for what, each seat's answer so far, who answers next
+        /// </summary>
+        private static JsonObject TradeView(TradeOffer offer) => new()
+        {
+            ["offerer"] = offer.Offerer,
+            ["give"] = Cards(offer.Give),
+            ["get"] = Cards(offer.Get),
+            ["responses"] = new JsonArray([.. offer.Responses.Select(r => (JsonNode)r.ToString())]),
+            ["next"] = offer.NextResponder,
+        };
 
         /// <summary>
         /// Whose knowledge the panels show (GameScreen.ShownObserver): in Play mode the viewer's, in Spectate mode its chosen
@@ -99,7 +121,7 @@ namespace Simulation
 
         public static JsonObject BoardView(Board board, IEnumerable<int> rolled)
         {
-            BoardGeometry geometry = new(board);
+            BoardLayout geometry = new(board);
             JsonArray tiles = [];
             for (int x = 0; x < board.Map.Width; x++)
             {
@@ -121,7 +143,7 @@ namespace Simulation
             JsonArray ports = [];
             foreach (Port port in board.Ports)
             {
-                (float left, float right) = BoardGeometry.PortAngles(port);
+                (float left, float right) = BoardLayout.PortAngles(port);
                 ports.Add(new JsonObject
                 {
                     ["type"] = port.Type.ToString(),

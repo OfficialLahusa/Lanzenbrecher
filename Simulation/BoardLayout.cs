@@ -9,7 +9,7 @@ namespace Simulation
     /// side, borders and roads 20 wide): tile centers, intersections, the six points of a road, the corners a port's bridges
     /// start from. The same float arithmetic in the same order, so the web client's view matches the client's to the bit.
     /// </summary>
-    public sealed class BoardGeometry(Board board, float sideLength = 120, float borderWidth = 20)
+    public sealed class BoardLayout(Board board, float sideLength = 120, float borderWidth = 20)
     {
         public float SideLength { get; } = sideLength;
         public float BorderWidth { get; } = borderWidth;
