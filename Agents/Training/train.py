@@ -628,7 +628,7 @@ def build_parser():
     parser.add_argument("--policy-weight", type=float, default=0.0)
     parser.add_argument("--policy-dim", type=int, default=64)
     # Readout of the policy: token (query per move type times token embeddings) or hybrid (location_policy.py: plus scorers
-    # that read the codes of the place a move names; only with --structured, exported without the policy for now)
+    # that read the codes of the place a move names, exported with its place table after the queries; only with --structured)
     parser.add_argument("--policy-head", choices=["token", "hybrid"], default="token")
     # v2.2 additions of the structured encoder, comma-separated: reach (free road steps per player and intersection, buildable
     # roads), hop2 (a second neighbor round on the codes), pool (mean and maximum of the codes as context), see structured_net.py
