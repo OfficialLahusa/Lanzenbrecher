@@ -48,17 +48,24 @@ namespace Tests
         /// each move got its visits, all with the same result for seat 0 (0.25 for the others)
         /// </summary>
         private static (MCTSTree tree, MCTSNode node, MCTSNode[] children) Node(bool typeFirst, int seed, bool normalize,
+            params (Action move, float prior, int visits, double mean)[] moves) => Node(OpponentModel.MaxN, 0, typeFirst, seed, normalize, moves);
+
+        /// <summary>
+        /// The same node under an opponent model, decided by a given seat (the tree is seat 0's: under Paranoid another seat
+        /// picks the move worst for seat 0)
+        /// </summary>
+        private static (MCTSTree tree, MCTSNode node, MCTSNode[] children) Node(OpponentModel model, sbyte decider, bool typeFirst, int seed, bool normalize,
             params (Action move, float prior, int visits, double mean)[] moves)
         {
             TestUtil.Seed(seed);
-            MCTSTree tree = new(TestUtil.NewGame(), 0, C, normalizeValues: normalize, model: OpponentModel.MaxN, random: new Random(seed))
+            MCTSTree tree = new(TestUtil.NewGame(), 0, C, normalizeValues: normalize, model: model, random: new Random(seed))
             {
                 TypeFirst = typeFirst,
                 FirstPlayReduction = Reduction,
             };
-            MCTSNode node = new(0, tree.RootNode);
+            MCTSNode node = new(decider, tree.RootNode);
             MCTSNode[] children = moves.Select(m => new MCTSNode(MCTSNode.UnknownPlayer, node, m.move) { Prior = m.prior }).ToArray();
-            node.PublishChildren(children, ownerDecides: true, 0);
+            node.PublishChildren(children, ownerDecides: decider == 0, decider);
             node.HasPriors = true;
             node.IncrementVisitCount();
             node.AddResults([0.5, 0.25, 0.25, 0.25]);
@@ -169,12 +176,17 @@ namespace Tests
 
         /// <summary>
         /// The rule written out on the node's statistics, independently of the tree's code: types by the moves' classes
-        /// (bank trades together), all visits resolved. Also returns how far the chosen type and move lead the next best
+        /// (bank trades together), all visits resolved. Also returns how far the chosen type and move lead the next best. With
+        /// invert the decider wants seat 0's value low (Paranoid): every mean of seat 0 counts turned around, 1 - mean
         /// </summary>
-        private static (MCTSNode move, double typeLead, double moveLead) Reference(MCTSTree tree, MCTSNode node)
+        private static (MCTSNode move, double typeLead, double moveLead) Reference(MCTSTree tree, MCTSNode node, bool invert = false)
         {
             MinMaxStats.Range? range = tree.PlayerBounds?[0].GetRange();
-            double Normalize(double value) => range is MinMaxStats.Range r && r.Max > r.Min ? (value - r.Min) / (r.Max - r.Min) : value;
+            double Normalize(double value)
+            {
+                double normalized = range is MinMaxStats.Range r && r.Max > r.Min ? (value - r.Min) / (r.Max - r.Min) : value;
+                return invert ? 1 - normalized : normalized;
+            }
             string TypeOf(MCTSNode child) => child.LastAction is FourToOneTradeAction or ThreeToOneTradeAction or TwoToOneTradeAction ? "bank" : child.LastAction!.GetType().Name;
 
             double parentMean = Normalize(node.PlayerScore(0) / node.VisitCount);
@@ -198,7 +210,17 @@ namespace Tests
         }
 
         [Fact]
-        public void SelectionFollowsTheRuleOnRandomNodes()
+        public void SelectionFollowsTheRuleOnRandomNodes() => SelectionFollowsTheRule(OpponentModel.MaxN, 0, invert: false);
+
+        [Fact]
+        public void UnderParanoidAnotherSeatSelectsByTheRuleOnSeat0sValueTurnedAround() =>
+            SelectionFollowsTheRule(OpponentModel.Paranoid, 1, invert: true);
+
+        // Under Paranoid a node decided by seat 0 selects as under MaxN
+        [Fact]
+        public void UnderParanoidSeat0SelectsByTheRuleOnItsOwnValue() => SelectionFollowsTheRule(OpponentModel.Paranoid, 0, invert: false);
+
+        private static void SelectionFollowsTheRule(OpponentModel model, sbyte decider, bool invert)
         {
             Random random = new Random(11);
             Action[] pool =
@@ -218,7 +240,7 @@ namespace Tests
                 float total = priors.Sum();
                 var moves = picked.Select((move, i) => Move(move, priors[i] / total, random.Next(3) == 0 ? 0 : random.Next(1, 12), random.NextDouble())).ToArray();
                 bool normalize = round % 2 == 1;
-                (MCTSTree tree, MCTSNode node, MCTSNode[] children) = Node(true, 2000 + round, normalize, moves);
+                (MCTSTree tree, MCTSNode node, MCTSNode[] children) = Node(model, decider, true, 2000 + round, normalize, moves);
                 // A range narrower than the results, as a tree would have seen while they came in
                 if (normalize)
                 {
@@ -226,7 +248,7 @@ namespace Tests
                     tree.PlayerBounds![0].Update(0.7 + 0.2 * random.NextDouble());
                 }
 
-                (MCTSNode expected, double typeLead, double moveLead) = Reference(tree, node);
+                (MCTSNode expected, double typeLead, double moveLead) = Reference(tree, node, invert);
                 // Near ties are the tie-break jitter's to decide
                 if (typeLead < 1e-4 || moveLead < 1e-4) continue;
                 checkedCases++;

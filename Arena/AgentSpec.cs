@@ -21,7 +21,7 @@ namespace Arena
     /// candidates instead of PUCT at the root (open-hand MCTS with MaxN and an iteration budget only, see MCTSSearch.GumbelConsidered;
     /// without noise, the move played the best the search found), gi Gumbel MuZero's selection below the root instead of PUCT
     /// (open-hand MCTS with MaxN only, see MCTSSearch.GumbelInterior; with grK or PUCT at the root), tf selection by move type
-    /// first, then the move (open-hand MCTS with MaxN or Paranoid and PUCT only, see MCTSTree.TypeFirst), dN hidden information:
+    /// first, then the move (open-hand MCTS with MaxN or Paranoid and PUCT only, without fqX, see MCTSTree.TypeFirst), dN hidden information:
     /// only its seat's view, searched as N determinizations (PIMC, see DeterminizedMCTSAgent), is hidden information searched
     /// as one tree over the seat's information sets (see InformationSetMCTSAgent), isfull the same search on the true position
     /// (an ablation); without these the agent sees every hand. Ablations of the search: norm or nonorm selects with or without values scaled to
@@ -370,6 +370,9 @@ namespace Arena
                 throw new ArgumentException($"Agent {Name}: selection by move type first (tf) is PUCT's, not with the Gumbel root (gr) or Gumbel's selection below it (gi).");
             if (TypeFirst && OpponentModel == OpponentModel.Random)
                 throw new ArgumentException($"Agent {Name}: selection by move type first (tf) needs PUCT, which the Random opponent model doesn't select by.");
+            // The final move by the improved policy is decided before the type level's (MCTSTree.GetMostPromisingMove)
+            if (TypeFirst && FinalMoveScale > 0)
+                throw new ArgumentException($"Agent {Name}: selection by move type first (tf) plays the most visited move of the most visited type, the final move by the improved policy (fq) would replace it.");
 
             // Under hidden information the agent sees only its seat's view: one tree over its information sets, or the
             // iterations split between its determinizations

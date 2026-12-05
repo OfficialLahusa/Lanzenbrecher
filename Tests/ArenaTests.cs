@@ -110,8 +110,9 @@ namespace Tests
             Assert.IsType<InformationSetMCTSAgent>(AgentSpec.Parse($"T={PolicyModelPath}=is=ld3").Create(0, state, net, 16, 0));
 
             // The type level belongs to the open-hand tree's PUCT: not under hidden information, not with Gumbel's selection
-            // and not with the Random opponent model (UCT on one value, no priors)
-            foreach (string option in new[] { "is", "d4", "gi", "gr16", "Random" })
+            // and not with the Random opponent model (UCT on one value, no priors). Nor with the final move by the improved
+            // policy, which would replace the type level's final move
+            foreach (string option in new[] { "is", "d4", "gi", "gr16", "Random", "fq1" })
                 Assert.Throws<ArgumentException>(() => AgentSpec.Parse($"T={PolicyModelPath}=tf={option}").Create(0, state, net, 800, 0));
         }
 
