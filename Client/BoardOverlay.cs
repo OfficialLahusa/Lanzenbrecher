@@ -90,6 +90,12 @@ namespace Client
         /// <summary>
         /// Lights up the tiles that produced on a roll
         /// </summary>
+        /// <summary>
+        /// The tiles of the last roll with their rings, and the seconds since it (the flash fades over the first 0.8)
+        /// </summary>
+        public IReadOnlyList<int> RolledTiles => _rolledTiles;
+        public float RollAge => _rollAge;
+
         public void ShowRoll(IEnumerable<int> tileIndices)
         {
             _rolledTiles.Clear();

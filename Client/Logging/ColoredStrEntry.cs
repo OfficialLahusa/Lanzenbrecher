@@ -13,6 +13,8 @@ namespace Client.Logging
         private string _text;
         private Color _color;
 
+        public Color Color => _color;
+
         public ColoredStrEntry(string text, Color color)
         {
             _text = text;

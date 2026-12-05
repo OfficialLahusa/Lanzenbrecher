@@ -55,6 +55,9 @@ namespace Client
         private float _sideLength;
         private float _borderWidth;
 
+        // Width of the tile borders and roads, in map units
+        public float BorderWidth => _borderWidth;
+
         // Outer circle radius
         public float SideLength
         {

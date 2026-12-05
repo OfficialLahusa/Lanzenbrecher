@@ -425,6 +425,46 @@ namespace Client
         #region Banner
         private void DrawBanner()
         {
+            (string headline, string detail, int colorSeat, string? chip) = BannerContent();
+
+            Vector2 headSize = Theme.TextSize(Theme.Bold20, headline);
+            Vector2 detailSize = Theme.TextSize(Theme.Regular17, detail);
+            float chipWidth = chip != null ? Theme.TextSize(Theme.Regular13, chip).X + 22 : 0;
+            float width = 70 + headSize.X + detailSize.X + (chip != null ? chipWidth + 14 : 0);
+            Vector2 min = new Vector2(Display.X / 2 - width / 2, 8);
+            Vector2 size = new Vector2(width, 50);
+
+            ImDrawListPtr dl = Theme.BeginHUD("##banner", min - new Vector2(10, 4), size + new Vector2(20, 16));
+            Color color = Theme.PlayerColor(colorSeat);
+            Theme.DrawPanel(dl, min, min + size, color, 25, null, 2.5f);
+            Vector2 dot = min + new Vector2(30, 25);
+            dl.AddCircleFilled(dot, 11, Theme.U32(color), 24);
+            dl.AddCircle(dot, 11, Theme.U32(Color.White), 24, 2);
+            if (_sim.Game.ThinkingSeat != null)
+            {
+                // A spinner around the dot while an agent thinks
+                float start = (float)(_thinkingClock.Elapsed.TotalSeconds * 6 % (2 * Math.PI));
+                dl.PathArcTo(dot, 17, start, start + 2.2f, 20);
+                dl.PathStroke(Theme.U32(color), false, 3);
+            }
+            Theme.DrawText(dl, Theme.Bold20, min + new Vector2(54, 25 - headSize.Y / 2), Theme.Text, headline);
+            Theme.DrawText(dl, Theme.Regular17, min + new Vector2(54 + headSize.X, 25 - detailSize.Y / 2), Theme.TextMuted, detail);
+            if (chip != null)
+            {
+                Vector2 c = new Vector2(min.X + width - 16 - chipWidth, min.Y + 12);
+                dl.RoundRectFilled(c, c + new Vector2(chipWidth, 26), Theme.U32(new Color(34, 51, 106)), 6);
+                dl.RoundRect(c, c + new Vector2(chipWidth, 26), Theme.U32(Theme.BorderLight), 6);
+                Theme.TextCentered(dl, Theme.Regular13, c + new Vector2(chipWidth / 2, 13), Theme.TextSoft, chip);
+            }
+            ImGui.End();
+        }
+
+        /// <summary>
+        /// What the banner says: the headline, the detail after it, the seat whose color it wears and the chip at its end
+        /// (also sent to the web client, see ExportView)
+        /// </summary>
+        private (string headline, string detail, int colorSeat, string? chip) BannerContent()
+        {
             int acting = ActingPlayer;
             string headline, detail = "";
             int colorSeat = Math.Max(0, acting);
@@ -472,36 +512,7 @@ namespace Client
                 headline = acting >= 0 ? $"{Theme.PlayerName(acting)}'s turn" : "";
             }
 
-            Vector2 headSize = Theme.TextSize(Theme.Bold20, headline);
-            Vector2 detailSize = Theme.TextSize(Theme.Regular17, detail);
-            float chipWidth = chip != null ? Theme.TextSize(Theme.Regular13, chip).X + 22 : 0;
-            float width = 70 + headSize.X + detailSize.X + (chip != null ? chipWidth + 14 : 0);
-            Vector2 min = new Vector2(Display.X / 2 - width / 2, 8);
-            Vector2 size = new Vector2(width, 50);
-
-            ImDrawListPtr dl = Theme.BeginHUD("##banner", min - new Vector2(10, 4), size + new Vector2(20, 16));
-            Color color = Theme.PlayerColor(colorSeat);
-            Theme.DrawPanel(dl, min, min + size, color, 25, null, 2.5f);
-            Vector2 dot = min + new Vector2(30, 25);
-            dl.AddCircleFilled(dot, 11, Theme.U32(color), 24);
-            dl.AddCircle(dot, 11, Theme.U32(Color.White), 24, 2);
-            if (_sim.Game.ThinkingSeat != null)
-            {
-                // A spinner around the dot while an agent thinks
-                float start = (float)(_thinkingClock.Elapsed.TotalSeconds * 6 % (2 * Math.PI));
-                dl.PathArcTo(dot, 17, start, start + 2.2f, 20);
-                dl.PathStroke(Theme.U32(color), false, 3);
-            }
-            Theme.DrawText(dl, Theme.Bold20, min + new Vector2(54, 25 - headSize.Y / 2), Theme.Text, headline);
-            Theme.DrawText(dl, Theme.Regular17, min + new Vector2(54 + headSize.X, 25 - detailSize.Y / 2), Theme.TextMuted, detail);
-            if (chip != null)
-            {
-                Vector2 c = new Vector2(min.X + width - 16 - chipWidth, min.Y + 12);
-                dl.RoundRectFilled(c, c + new Vector2(chipWidth, 26), Theme.U32(new Color(34, 51, 106)), 6);
-                dl.RoundRect(c, c + new Vector2(chipWidth, 26), Theme.U32(Theme.BorderLight), 6);
-                Theme.TextCentered(dl, Theme.Regular13, c + new Vector2(chipWidth / 2, 13), Theme.TextSoft, chip);
-            }
-            ImGui.End();
+            return (headline, detail, colorSeat, chip);
         }
 
         #endregion

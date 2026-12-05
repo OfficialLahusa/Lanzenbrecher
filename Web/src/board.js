@@ -1,0 +1,225 @@
+// The board, ported from the client's BoardRenderer.cs and the roll rings of BoardOverlay.cs. The view gives the geometry in
+// map coordinates (tile centers, road points, building spots) and the map view's center and size, which map it onto the
+// screen as the client's SFML view does.
+
+import { Sprite, spriteRect, tinted } from "./atlas.js";
+import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor } from "./theme.js";
+
+const TokenFace = rgba(230, 230, 120), TokenRim = rgba(200, 196, 100);
+
+const dir = (degrees) => ({ x: Math.cos((degrees / 180) * Math.PI), y: Math.sin((degrees / 180) * Math.PI) });
+const add = (p, d, k = 1) => ({ x: p.x + d.x * k, y: p.y + d.y * k });
+const pt = (a) => ({ x: a[0], y: a[1] });
+
+function polygon(ctx, points) {
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+  ctx.closePath();
+}
+
+function hexPoints(center, radius) {
+  return [0, 1, 2, 3, 4, 5].map((i) => add(center, dir(30 + 60 * i), radius));
+}
+
+// A sprite stretched over a rect in map coordinates, tinted (the board's RectangleShapes and overlay quads)
+function sprite(ctx, id, x, y, size, tint) {
+  const rect = spriteRect(id);
+  ctx.save();
+  ctx.globalAlpha = tint.a / 255;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(tinted(id, tint), 0, 0, rect.w, rect.h, x, y, size, size);
+  ctx.restore();
+}
+
+// SFML's CircleShape with an outline: the ring lies outside the radius
+function ring(ctx, center, radius, thickness, color) {
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius + thickness / 2, 0, 2 * Math.PI);
+  ctx.strokeStyle = css(color);
+  ctx.lineWidth = thickness;
+  ctx.stroke();
+}
+
+function disc(ctx, center, radius, color) {
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, 0, 2 * Math.PI);
+  ctx.fillStyle = css(color);
+  ctx.fill();
+}
+
+// A quarter of the offset of a number's ink centroid from the middle of its ink box, measured once from a large rendering
+// (BoardRenderer.OpticalShift)
+const opticalShifts = new Map();
+function opticalShift(number) {
+  if (opticalShifts.has(number)) return opticalShifts.get(number);
+  const size = 200;
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 300;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.font = `${size}px "OS Bold"`;
+  ctx.fillStyle = "white";
+  ctx.textBaseline = "alphabetic";
+  const m = ctx.measureText(String(number));
+  ctx.fillText(String(number), 20, 250);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let weight = 0, sum = 0;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const alpha = data[4 * (y * canvas.width + x) + 3];
+      weight += alpha;
+      sum += alpha * (x + 0.5);
+    }
+  }
+  const left = 20 - m.actualBoundingBoxLeft, right = 20 + m.actualBoundingBoxRight;
+  const centroid = weight > 0 ? sum / weight : (left + right) / 2;
+  const shift = (0.25 * (centroid - (left + right) / 2)) / size;
+  opticalShifts.set(number, shift);
+  return shift;
+}
+
+export function drawBoard(ctx, view) {
+  const board = view.board;
+  const [width, height] = view.display;
+  const center = pt(view.mapView.center), size = pt(view.mapView.size);
+  const k = width / size.x;
+  const zoom = size.x / width;
+  const toScreen = (p) => ({ x: (p.x - (center.x - size.x / 2)) * k, y: (p.y - (center.y - size.y / 2)) * (height / size.y) });
+  const side = board.sideLength, border = board.borderWidth;
+  const iconSize = (side * 7) / 15;
+  const tokenRadius = side / 3;
+
+  ctx.save();
+  ctx.setTransform(k, 0, 0, height / size.y, -(center.x - size.x / 2) * k, -(center.y - size.y / 2) * (height / size.y));
+
+  // Tiles, then the beige borders around the land
+  for (const tile of board.tiles) {
+    const color = tileColor(tile.type);
+    if (!color) continue;
+    ctx.beginPath();
+    polygon(ctx, hexPoints(pt(tile.center), side));
+    ctx.fillStyle = css(color);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  for (const tile of board.tiles) {
+    if (tile.type === "Water" || tile.type === "NonPlayable") continue;
+    polygon(ctx, hexPoints(pt(tile.center), side + border / 2));
+    polygon(ctx, hexPoints(pt(tile.center), side - border / 2).reverse());
+  }
+  ctx.fillStyle = css(Palette.TileBorder);
+  ctx.fill("nonzero");
+
+  // Port bridges from the coast to the port's tile
+  ctx.beginPath();
+  for (const port of board.ports) {
+    const c = pt(port.center), l = dir(port.leftAngle), r = dir(port.rightAngle);
+    polygon(ctx, [add(c, l, side - border / 2), add(c, r, side - border / 2), add(c, r, side * 0.75), add(c, l, side * 0.75)]);
+  }
+  ctx.fillStyle = css(Palette.PortBrown);
+  ctx.fill();
+
+  // Roads, with pointed ends that meet the neighboring roads
+  for (const road of board.roads) {
+    const p = Object.fromEntries(["left", "right", "leftInset", "rightInset", "leftOutset", "rightOutset"].map((n) => [n, pt(road[n])]));
+    ctx.beginPath();
+    polygon(ctx, [p.leftInset, p.leftOutset, p.rightInset]);
+    polygon(ctx, [p.leftOutset, p.rightOutset, p.rightInset]);
+    polygon(ctx, [p.left, p.leftInset, p.leftOutset]);
+    polygon(ctx, [p.right, p.rightInset, p.rightOutset]);
+    ctx.fillStyle = css(playerColor(road.owner));
+    ctx.fill();
+  }
+
+  // Icons: two per land tile, then each port's ship below and its type above
+  for (const tile of board.tiles) {
+    if (tile.type === "Water" || tile.type === "NonPlayable") continue;
+    const c = pt(tile.center);
+    const id = Sprite[tile.type];
+    for (const i of [-1, 1]) sprite(ctx, id, c.x - iconSize / 2, c.y - iconSize / 2 + i * (side / 1.75), iconSize, tileIconColor(tile.type));
+  }
+  for (const port of board.ports) {
+    const c = pt(port.center);
+    sprite(ctx, Sprite.Port, c.x - iconSize / 2, c.y - iconSize / 2 + side / 2.5, iconSize, Palette.PortBrown);
+    sprite(ctx, port.type === "Generic" ? Sprite.QuestionMark : Sprite[port.type], c.x - iconSize / 2, c.y - iconSize / 2 - side / 2.5, iconSize, portIconColor(port.type));
+  }
+
+  // Number tokens: a soft shadow, a rim and the face
+  const tokens = [];
+  for (const tile of board.tiles) {
+    if (tile.number == null) continue;
+    const c = pt(tile.center);
+    disc(ctx, { x: c.x + 3, y: c.y + 3 }, tokenRadius + 1, rgba(0, 0, 0, 70));
+    disc(ctx, c, tokenRadius, TokenRim);
+    disc(ctx, c, tokenRadius - 2, TokenFace);
+    tokens.push({ center: c, number: tile.number, pips: tile.pips, ink: tile.number === 6 || tile.number === 8 ? rgba(255, 0, 0) : rgba(0, 0, 0) });
+  }
+
+  // The numbers and pips in screen pixels, snapped to whole pixels
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const characterSize = Math.max(1, Math.round((side * 0.35) / zoom));
+  const pipSize = Math.max(2, 2 * Math.round(side / 42 / zoom));
+  const pipSpacing = Math.max(pipSize + 2, 2 * Math.round(tokenRadius / 12 / zoom));
+  ctx.font = `${characterSize}px "OS Bold"`;
+  ctx.fontKerning = "none";
+  ctx.textBaseline = "alphabetic";
+  for (const token of tokens) {
+    const s = toScreen(token.center);
+    const cx = Math.round(s.x);
+    const numberY = Math.round(s.y - (token.pips > 0 ? (tokenRadius * 0.08) / zoom : 0));
+    const text = String(token.number);
+    const m = ctx.measureText(text);
+    // SFML's text bounds are the ink box; it is centered on the point, shifted toward the ink's centroid
+    const left = -m.actualBoundingBoxLeft, inkWidth = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+    const top = -m.actualBoundingBoxAscent, inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const originX = Math.round(left + inkWidth / 2 + opticalShift(token.number) * characterSize);
+    const originY = Math.round(top + inkHeight / 2);
+    ctx.fillStyle = css(token.ink);
+    ctx.fillText(text, cx - originX, numberY - originY);
+    if (token.pips === 0) continue;
+    const pipLeft = cx - ((token.pips - 1) * pipSpacing + pipSize) / 2;
+    const pipTop = Math.round(s.y + (tokenRadius * 0.64) / zoom - pipSize / 2);
+    for (let i = 0; i < token.pips; i++) {
+      if (pipSize <= 2) {
+        ctx.fillRect(pipLeft + i * pipSpacing, pipTop, pipSize, pipSize);
+      } else {
+        ctx.beginPath();
+        ctx.arc(pipLeft + i * pipSpacing + pipSize / 2, pipTop + pipSize / 2, pipSize / 2, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.setTransform(k, 0, 0, height / size.y, -(center.x - size.x / 2) * k, -(center.y - size.y / 2) * (height / size.y));
+
+  // Buildings, the robber twice beside its tile's token, the ports' trade ratios
+  for (const building of board.buildings) {
+    const c = pt(building.center), s = side * 0.5;
+    sprite(ctx, building.type === "City" ? Sprite.City : Sprite.Settlement, c.x - s / 2, c.y - s / 2, s, playerColor(building.owner));
+  }
+  if (board.robber) {
+    const c = pt(board.robber);
+    const offset = side / 2.5 + iconSize / 3.25;
+    sprite(ctx, Sprite.Robber, c.x - offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
+    sprite(ctx, Sprite.Robber, c.x + offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
+  }
+  ctx.font = `${Math.round((side * 8) / 30)}px "OS Regular"`;
+  ctx.fillStyle = "white";
+  for (const port of board.ports) {
+    const text = port.type === "Generic" ? "3:1" : "2:1";
+    const m = ctx.measureText(text);
+    const c = pt(port.center);
+    const originX = -m.actualBoundingBoxLeft + (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2;
+    const originY = -m.actualBoundingBoxAscent + (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2;
+    ctx.fillText(text, c.x - 2 - originX, c.y - originY);
+  }
+
+  // The last roll's tiles: a flash right after the roll that settles into a steady ring
+  const flash = board.rollAge == null ? 0 : Math.max(0, 1 - board.rollAge / 0.8);
+  const radius = side / 3 + 7 + 10 * flash;
+  for (const rolled of board.rolled) {
+    ring(ctx, pt(rolled), radius + 6, 6, withAlpha(Theme.Highlight, 0.18 + 0.3 * flash));
+    ring(ctx, pt(rolled), radius, 4, withAlpha(Theme.Highlight, 0.95));
+  }
+  ctx.restore();
+}

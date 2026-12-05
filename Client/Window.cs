@@ -17,7 +17,7 @@ namespace Client
 
         /// <summary>
         /// Options: --scene NAME [--seed N] starts in a preset situation (see GameScreen.Scenes), --size WIDTHxHEIGHT sets
-        /// the window size instead of maximizing it, --screenshot FILE [--after SECONDS] saves a screenshot after a while and quits,
+        /// the window size instead of maximizing it, --screenshot FILE [--after SECONDS] saves a screenshot after a while and quits (--export-view FILE also writes the web client's view of that frame),
         /// --host PORT (or localhost:PORT) hosts the game for others, --join ADDRESS [--name N] [--role player|spectator|admin|agent] [--seat 1-4]
         /// [--token T, or LANZENBRECHER_TOKEN] [--fingerprint F] joins a game on a server (F: the certificate fingerprint for wss), --network opens the network window, --admin [TAB] the admin panel, --menu [PAGE] a page of the main menu (local, host, join, settings), --view all|hidden|1-4 the hands shown in Spectate mode
         /// </summary>
@@ -31,6 +31,7 @@ namespace Client
             string? Option(string name) => Array.IndexOf(args, name) is int i && i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
             string? scene = Option("--scene");
             string? screenshot = Option("--screenshot");
+            string? exportView = Option("--export-view");
             double after = double.Parse(Option("--after") ?? "3", CultureInfo.InvariantCulture);
             int seed = int.Parse(Option("--seed") ?? "7", CultureInfo.InvariantCulture);
             string? size = Option("--size");
@@ -60,6 +61,7 @@ namespace Client
             GameScreen gameScreen = new GameScreen(window, showMenu: !setUp);
             screen = gameScreen;
             if (scene != null) gameScreen.RunScene(scene, seed);
+            gameScreen.ExportViewPath = exportView;
             if (Option("--host") is string host) gameScreen.HostFromCommandLine(host);
             if (Option("--join") is string join)
                 // The token may also come from LANZENBRECHER_TOKEN, which keeps it out of process lists and shell history

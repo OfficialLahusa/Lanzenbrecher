@@ -68,6 +68,11 @@ namespace Client.Logging
             ImGui.EndChild();
         }
 
+        /// <summary>
+        /// Every line in the order they are drawn: the closed sections, then the open one
+        /// </summary>
+        public IEnumerable<ILogEntry> Entries => _sections.SelectMany(section => section).Concat(_lines);
+
         public void WriteLine(params ILogEntry[] entries)
         {
             if (entries.Length == 1)

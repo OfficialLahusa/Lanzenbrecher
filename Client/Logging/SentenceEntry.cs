@@ -21,6 +21,11 @@ namespace Client.Logging
             _knownTo = knownTo;
         }
 
+        /// <summary>
+        /// The pieces the log's viewer may see (the web client's view sends them, see GameScreen.ExportView)
+        /// </summary>
+        public IReadOnlyList<(string text, Color color)> VisibleSegments => Visible;
+
         private (string text, Color color)[] Visible =>
             _publicSegments == null || EventLog.Viewer is not int viewer || _knownTo.Contains(viewer) ? _segments : _publicSegments;
 
