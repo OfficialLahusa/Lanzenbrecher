@@ -82,43 +82,101 @@ namespace Tests
             return (state, active);
         }
 
+        // Every candidate's expected gain in one world under the model, written out: the partners who hold the asked cards and
+        // with whom we gain more than the margin, best gain first, answering independently, the best accepting one trading.
+        // Our public points are this world's
+        private static double[] ExpectedInWorld(GameState world, sbyte active, byte recipients,
+            IReadOnlyList<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates, out int negativePartners)
+        {
+            double[] before = HandValues([world]), expected = new double[candidates.Count];
+            VictoryPointTracker ours = world.Players[active].VictoryPoints;
+            int points = (int)(ours.Total - ours.DevelopmentCardPoints);
+            negativePartners = 0;
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                var partners = new List<(double gain, double q)>();
+                for (int p = 0; p < 4; p++)
+                {
+                    if ((recipients & 1 << p) == 0 || !world.Players[p].ResourceCards.Contains(candidates[c].get)) continue;
+                    double[] after = HandValues([TradeDecisions.AfterTrade(world, active, p, candidates[c].give, candidates[c].get)]);
+                    double own = after[active] - before[active], partner = after[p] - before[p];
+                    if (own <= TradeDecisions.ValueMargin) continue;
+                    if (partner < 0) negativePartners++;
+                    partners.Add((own, Expected(partner, own, points, (int)candidates[c].give.Count(), (int)candidates[c].get.Count())));
+                }
+                double noneYet = 1;
+                foreach ((double gain, double q) in partners.OrderByDescending(x => x.gain))
+                {
+                    expected[c] += noneYet * q * gain;
+                    noneYet *= 1 - q;
+                }
+            }
+            return expected;
+        }
+
+        // The rule without a model, written out: the best gain among the partners who hold the asked cards and gain more than
+        // the answer margin themselves, if it beats the margin of a pick (0 if nobody accepts)
+        private static double[] RuleInWorld(GameState world, sbyte active, byte recipients,
+            IReadOnlyList<(CardSet<ResourceCardType> give, CardSet<ResourceCardType> get)> candidates)
+        {
+            double[] before = HandValues([world]), best = new double[candidates.Count];
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                for (int p = 0; p < 4; p++)
+                {
+                    if ((recipients & 1 << p) == 0 || !world.Players[p].ResourceCards.Contains(candidates[c].get)) continue;
+                    double[] after = HandValues([TradeDecisions.AfterTrade(world, active, p, candidates[c].give, candidates[c].get)]);
+                    double own = after[active] - before[active], partner = after[p] - before[p];
+                    if (partner > TradeDecisions.ValueMargin && own > TradeDecisions.ValueMargin && own > best[c]) best[c] = own;
+                }
+            }
+            return best;
+        }
+
         [Fact]
         public void AnOfferIsWorthTheExpectedGainOfTheBestAcceptingPartner()
         {
             (GameState state, sbyte active) = Table();
             (byte recipients, var candidates) = TradeOffers.OfferCandidates(state, active);
             double[] gains = TradeOffers.ExpectedGains([state], active, recipients, candidates, HandValues, acceptance: Model);
-            double[] before = HandValues([state]);
             VictoryPointTracker ours = state.Players[active].VictoryPoints;
-            int points = (int)(ours.Total - ours.DevelopmentCardPoints), negativePartners = 0;
-            Assert.True(points >= 4, "our public points should carry weight in the test");
-            for (int c = 0; c < candidates.Count; c++)
-            {
-                // The partners who hold the asked cards and with whom we gain more than the margin, best gain first
-                var partners = new List<(double gain, double q)>();
-                for (int p = 0; p < 4; p++)
-                {
-                    if ((recipients & 1 << p) == 0 || !state.Players[p].ResourceCards.Contains(candidates[c].get)) continue;
-                    double[] after = HandValues([TradeDecisions.AfterTrade(state, active, p, candidates[c].give, candidates[c].get)]);
-                    double own = after[active] - before[active], partner = after[p] - before[p];
-                    if (own <= 0.002) continue;
-                    if (partner < 0) negativePartners++;
-                    partners.Add((own, Expected(partner, own, points, (int)candidates[c].give.Count(), (int)candidates[c].get.Count())));
-                }
-                // Independent answers, the best accepting partner trades
-                double expected = 0, noneYet = 1;
-                foreach ((double gain, double q) in partners.OrderByDescending(x => x.gain))
-                {
-                    expected += noneYet * q * gain;
-                    noneYet *= 1 - q;
-                }
-                Assert.Equal(expected, gains[c], 10);
-            }
+            Assert.True(ours.Total - ours.DevelopmentCardPoints >= 4, "our public points should carry weight in the test");
+            double[] expected = ExpectedInWorld(state, active, recipients, candidates, out int negativePartners);
+            for (int c = 0; c < candidates.Count; c++) Assert.Equal(expected[c], gains[c], 10);
             // Partners who lose by the trade still accept sometimes, so they count
             Assert.True(negativePartners > 0, "no partner loses by a trade with a gain for us, so that case goes untested");
             Assert.Contains(gains, g => g > 0);
-            // Without the model the rule of the margin decides, as before
-            Assert.Equal(TradeOffers.ExpectedGains([state], active, recipients, candidates, HandValues), TradeOffers.ExpectedGains([state], active, recipients, candidates, HandValues, acceptance: null));
+            // Without the model the rule of the margin decides, as before, and it values the offers otherwise than the model
+            double[] rule = TradeOffers.ExpectedGains([state], active, recipients, candidates, HandValues), ruleExpected = RuleInWorld(state, active, recipients, candidates);
+            for (int c = 0; c < candidates.Count; c++) Assert.Equal(ruleExpected[c], rule[c], 10);
+            Assert.Contains(Enumerable.Range(0, candidates.Count), c => Math.Abs(rule[c] - gains[c]) > 1e-6);
+        }
+
+        [Fact]
+        public void OverSeveralWorldsAnOfferIsWorthItsMeanGainWithOurPointsInEachWorld()
+        {
+            (GameState state, sbyte active) = Table();
+            // A second world (as the fair seat draws them): other hands for two partners and fewer public points for us, so the
+            // same offer gains and is accepted otherwise there
+            GameState other = new(state);
+            other.Players[Seat(active, 2)].ResourceCards = Cards((Lumber, 2), (Ore, 2));
+            other.Players[Seat(active, 3)].ResourceCards = Cards((Brick, 2), (ResourceCardType.Wool, 1), (ResourceCardType.Grain, 2));
+            other.Players[active].VictoryPoints.SettlementPoints = 2;
+            Assert.Equal(4, state.Players[active].VictoryPoints.SettlementPoints);
+            (byte recipients, var candidates) = TradeOffers.OfferCandidates(state, active);
+
+            double[] gains = TradeOffers.ExpectedGains([state, other], active, recipients, candidates, HandValues, acceptance: Model);
+            double[] first = ExpectedInWorld(state, active, recipients, candidates, out _), second = ExpectedInWorld(other, active, recipients, candidates, out _);
+            for (int c = 0; c < candidates.Count; c++) Assert.Equal((first[c] + second[c]) / 2, gains[c], 10);
+            // Both worlds have offers worth something and they differ, so a sum instead of the mean or one world's points or
+            // hands for both would show
+            Assert.Contains(Enumerable.Range(0, candidates.Count), c => first[c] > 0 && second[c] > 0 && Math.Abs(first[c] - second[c]) > 1e-4);
+
+            // The rule averages over the worlds the same way
+            double[] rule = TradeOffers.ExpectedGains([state, other], active, recipients, candidates, HandValues);
+            double[] ruleFirst = RuleInWorld(state, active, recipients, candidates), ruleSecond = RuleInWorld(other, active, recipients, candidates);
+            for (int c = 0; c < candidates.Count; c++) Assert.Equal((ruleFirst[c] + ruleSecond[c]) / 2, rule[c], 10);
+            Assert.Contains(Enumerable.Range(0, candidates.Count), c => ruleFirst[c] != ruleSecond[c]);
         }
 
         [Fact]
