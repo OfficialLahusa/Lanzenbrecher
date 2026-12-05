@@ -25,6 +25,11 @@ namespace Client
         public void ExportView(string path)
         {
             File.WriteAllText(path, BuildView().ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            // The match as a snapshot beside it (SCENE.snapshot.json), from which the server's WebView builds its view of the
+            // same game, for the test that the two agree
+            Simulation.SnapshotEvent snapshot = new(State, [.. History], [.. Redo], [.. Seats], _sim.Game.Playback, _sim.Game.AgentSettings);
+            string snapshotPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + ".snapshot.json");
+            File.WriteAllText(snapshotPath, Simulation.Protocol.Serialize(snapshot));
         }
 
         private static JsonArray Point(Vector2f p) => [Math.Round(p.X, 3), Math.Round(p.Y, 3)];

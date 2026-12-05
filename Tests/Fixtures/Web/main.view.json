@@ -1,0 +1,8800 @@
+{
+  "version": 1,
+  "display": [
+    1920,
+    1080
+  ],
+  "uiScale": 1,
+  "mode": "play",
+  "mapView": {
+    "center": [
+      623.538,
+      540
+    ],
+    "size": [
+      2530.301,
+      1423.294
+    ]
+  },
+  "board": {
+    "sideLength": 120,
+    "borderWidth": 20,
+    "width": 7,
+    "height": 7,
+    "tiles": [
+      {
+        "x": 0,
+        "y": 0,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          103.923,
+          0
+        ]
+      },
+      {
+        "x": 0,
+        "y": 1,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          0,
+          180
+        ]
+      },
+      {
+        "x": 0,
+        "y": 2,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          103.923,
+          360
+        ]
+      },
+      {
+        "x": 0,
+        "y": 3,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          0,
+          540
+        ]
+      },
+      {
+        "x": 0,
+        "y": 4,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          103.923,
+          720
+        ]
+      },
+      {
+        "x": 0,
+        "y": 5,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          0,
+          900
+        ]
+      },
+      {
+        "x": 0,
+        "y": 6,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          103.923,
+          1080
+        ]
+      },
+      {
+        "x": 1,
+        "y": 0,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          311.769,
+          0
+        ]
+      },
+      {
+        "x": 1,
+        "y": 1,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          207.846,
+          180
+        ]
+      },
+      {
+        "x": 1,
+        "y": 2,
+        "type": "Brick",
+        "number": 10,
+        "pips": 3,
+        "center": [
+          311.769,
+          360
+        ]
+      },
+      {
+        "x": 1,
+        "y": 3,
+        "type": "Desert",
+        "number": null,
+        "pips": 0,
+        "center": [
+          207.846,
+          540
+        ]
+      },
+      {
+        "x": 1,
+        "y": 4,
+        "type": "Wool",
+        "number": 8,
+        "pips": 5,
+        "center": [
+          311.769,
+          720
+        ]
+      },
+      {
+        "x": 1,
+        "y": 5,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          207.846,
+          900
+        ]
+      },
+      {
+        "x": 1,
+        "y": 6,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          311.769,
+          1080
+        ]
+      },
+      {
+        "x": 2,
+        "y": 0,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          519.615,
+          0
+        ]
+      },
+      {
+        "x": 2,
+        "y": 1,
+        "type": "Lumber",
+        "number": 9,
+        "pips": 4,
+        "center": [
+          415.692,
+          180
+        ]
+      },
+      {
+        "x": 2,
+        "y": 2,
+        "type": "Grain",
+        "number": 3,
+        "pips": 2,
+        "center": [
+          519.615,
+          360
+        ]
+      },
+      {
+        "x": 2,
+        "y": 3,
+        "type": "Lumber",
+        "number": 4,
+        "pips": 3,
+        "center": [
+          415.692,
+          540
+        ]
+      },
+      {
+        "x": 2,
+        "y": 4,
+        "type": "Ore",
+        "number": 5,
+        "pips": 4,
+        "center": [
+          519.615,
+          720
+        ]
+      },
+      {
+        "x": 2,
+        "y": 5,
+        "type": "Grain",
+        "number": 9,
+        "pips": 4,
+        "center": [
+          415.692,
+          900
+        ]
+      },
+      {
+        "x": 2,
+        "y": 6,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          519.615,
+          1080
+        ]
+      },
+      {
+        "x": 3,
+        "y": 0,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          727.461,
+          0
+        ]
+      },
+      {
+        "x": 3,
+        "y": 1,
+        "type": "Wool",
+        "number": 10,
+        "pips": 3,
+        "center": [
+          623.538,
+          180
+        ]
+      },
+      {
+        "x": 3,
+        "y": 2,
+        "type": "Grain",
+        "number": 12,
+        "pips": 1,
+        "center": [
+          727.461,
+          360
+        ]
+      },
+      {
+        "x": 3,
+        "y": 3,
+        "type": "Ore",
+        "number": 4,
+        "pips": 3,
+        "center": [
+          623.538,
+          540
+        ]
+      },
+      {
+        "x": 3,
+        "y": 4,
+        "type": "Lumber",
+        "number": 3,
+        "pips": 2,
+        "center": [
+          727.461,
+          720
+        ]
+      },
+      {
+        "x": 3,
+        "y": 5,
+        "type": "Wool",
+        "number": 6,
+        "pips": 5,
+        "center": [
+          623.538,
+          900
+        ]
+      },
+      {
+        "x": 3,
+        "y": 6,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          727.461,
+          1080
+        ]
+      },
+      {
+        "x": 4,
+        "y": 0,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          935.307,
+          0
+        ]
+      },
+      {
+        "x": 4,
+        "y": 1,
+        "type": "Brick",
+        "number": 6,
+        "pips": 5,
+        "center": [
+          831.384,
+          180
+        ]
+      },
+      {
+        "x": 4,
+        "y": 2,
+        "type": "Lumber",
+        "number": 5,
+        "pips": 4,
+        "center": [
+          935.307,
+          360
+        ]
+      },
+      {
+        "x": 4,
+        "y": 3,
+        "type": "Grain",
+        "number": 8,
+        "pips": 5,
+        "center": [
+          831.384,
+          540
+        ]
+      },
+      {
+        "x": 4,
+        "y": 4,
+        "type": "Brick",
+        "number": 2,
+        "pips": 1,
+        "center": [
+          935.307,
+          720
+        ]
+      },
+      {
+        "x": 4,
+        "y": 5,
+        "type": "Ore",
+        "number": 11,
+        "pips": 2,
+        "center": [
+          831.384,
+          900
+        ]
+      },
+      {
+        "x": 4,
+        "y": 6,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          935.307,
+          1080
+        ]
+      },
+      {
+        "x": 5,
+        "y": 0,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1143.154,
+          0
+        ]
+      },
+      {
+        "x": 5,
+        "y": 1,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1039.23,
+          180
+        ]
+      },
+      {
+        "x": 5,
+        "y": 2,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1143.154,
+          360
+        ]
+      },
+      {
+        "x": 5,
+        "y": 3,
+        "type": "Wool",
+        "number": 11,
+        "pips": 2,
+        "center": [
+          1039.23,
+          540
+        ]
+      },
+      {
+        "x": 5,
+        "y": 4,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1143.154,
+          720
+        ]
+      },
+      {
+        "x": 5,
+        "y": 5,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1039.23,
+          900
+        ]
+      },
+      {
+        "x": 5,
+        "y": 6,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1143.154,
+          1080
+        ]
+      },
+      {
+        "x": 6,
+        "y": 0,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1351,
+          0
+        ]
+      },
+      {
+        "x": 6,
+        "y": 1,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1247.077,
+          180
+        ]
+      },
+      {
+        "x": 6,
+        "y": 2,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1351,
+          360
+        ]
+      },
+      {
+        "x": 6,
+        "y": 3,
+        "type": "Water",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1247.077,
+          540
+        ]
+      },
+      {
+        "x": 6,
+        "y": 4,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1351,
+          720
+        ]
+      },
+      {
+        "x": 6,
+        "y": 5,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1247.077,
+          900
+        ]
+      },
+      {
+        "x": 6,
+        "y": 6,
+        "type": "NonPlayable",
+        "number": null,
+        "pips": 0,
+        "center": [
+          1351,
+          1080
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "type": "Generic",
+        "center": [
+          103.923,
+          360
+        ],
+        "leftAngle": 330,
+        "rightAngle": 390
+      },
+      {
+        "type": "Ore",
+        "center": [
+          311.769,
+          0
+        ],
+        "leftAngle": 390,
+        "rightAngle": 450
+      },
+      {
+        "type": "Grain",
+        "center": [
+          727.461,
+          0
+        ],
+        "leftAngle": 450,
+        "rightAngle": 150
+      },
+      {
+        "type": "Brick",
+        "center": [
+          1039.23,
+          180
+        ],
+        "leftAngle": 450,
+        "rightAngle": 150
+      },
+      {
+        "type": "Lumber",
+        "center": [
+          1247.077,
+          540
+        ],
+        "leftAngle": 150,
+        "rightAngle": 210
+      },
+      {
+        "type": "Generic",
+        "center": [
+          1039.23,
+          900
+        ],
+        "leftAngle": 210,
+        "rightAngle": 270
+      },
+      {
+        "type": "Generic",
+        "center": [
+          727.461,
+          1080
+        ],
+        "leftAngle": 210,
+        "rightAngle": 270
+      },
+      {
+        "type": "Wool",
+        "center": [
+          311.769,
+          1080
+        ],
+        "leftAngle": 270,
+        "rightAngle": 330
+      },
+      {
+        "type": "Generic",
+        "center": [
+          103.923,
+          720
+        ],
+        "leftAngle": 330,
+        "rightAngle": 390
+      }
+    ],
+    "roads": [
+      {
+        "owner": 1,
+        "left": [
+          623.538,
+          300
+        ],
+        "right": [
+          519.615,
+          240
+        ],
+        "leftInset": [
+          623.538,
+          290
+        ],
+        "rightInset": [
+          528.276,
+          235
+        ],
+        "leftOutset": [
+          614.878,
+          305
+        ],
+        "rightOutset": [
+          519.615,
+          250
+        ]
+      },
+      {
+        "owner": 3,
+        "left": [
+          935.307,
+          120
+        ],
+        "right": [
+          935.307,
+          240
+        ],
+        "leftInset": [
+          926.647,
+          125
+        ],
+        "rightInset": [
+          926.647,
+          235
+        ],
+        "leftOutset": [
+          943.968,
+          125
+        ],
+        "rightOutset": [
+          943.968,
+          235
+        ]
+      },
+      {
+        "owner": 3,
+        "left": [
+          831.384,
+          300
+        ],
+        "right": [
+          935.307,
+          240
+        ],
+        "leftInset": [
+          840.045,
+          305
+        ],
+        "rightInset": [
+          935.307,
+          250
+        ],
+        "leftOutset": [
+          831.384,
+          290
+        ],
+        "rightOutset": [
+          926.647,
+          235
+        ]
+      },
+      {
+        "owner": 3,
+        "left": [
+          623.538,
+          660
+        ],
+        "right": [
+          519.615,
+          600
+        ],
+        "leftInset": [
+          623.538,
+          650
+        ],
+        "rightInset": [
+          528.276,
+          595
+        ],
+        "leftOutset": [
+          614.878,
+          665
+        ],
+        "rightOutset": [
+          519.615,
+          610
+        ]
+      },
+      {
+        "owner": 1,
+        "left": [
+          935.307,
+          600
+        ],
+        "right": [
+          935.307,
+          480
+        ],
+        "leftInset": [
+          943.968,
+          595
+        ],
+        "rightInset": [
+          943.968,
+          485
+        ],
+        "leftOutset": [
+          926.647,
+          595
+        ],
+        "rightOutset": [
+          926.647,
+          485
+        ]
+      },
+      {
+        "owner": 2,
+        "left": [
+          831.384,
+          660
+        ],
+        "right": [
+          727.461,
+          600
+        ],
+        "leftInset": [
+          831.384,
+          650
+        ],
+        "rightInset": [
+          736.122,
+          595
+        ],
+        "leftOutset": [
+          822.724,
+          665
+        ],
+        "rightOutset": [
+          727.461,
+          610
+        ]
+      },
+      {
+        "owner": 0,
+        "left": [
+          311.769,
+          840
+        ],
+        "right": [
+          415.692,
+          780
+        ],
+        "leftInset": [
+          320.429,
+          845
+        ],
+        "rightInset": [
+          415.692,
+          790
+        ],
+        "leftOutset": [
+          311.769,
+          830
+        ],
+        "rightOutset": [
+          407.032,
+          775
+        ]
+      },
+      {
+        "owner": 2,
+        "left": [
+          623.538,
+          780
+        ],
+        "right": [
+          623.538,
+          660
+        ],
+        "leftInset": [
+          632.199,
+          775
+        ],
+        "rightInset": [
+          632.199,
+          665
+        ],
+        "leftOutset": [
+          614.878,
+          775
+        ],
+        "rightOutset": [
+          614.878,
+          665
+        ]
+      },
+      {
+        "owner": 0,
+        "left": [
+          519.615,
+          960
+        ],
+        "right": [
+          415.692,
+          1020
+        ],
+        "leftInset": [
+          510.955,
+          955
+        ],
+        "rightInset": [
+          415.692,
+          1010
+        ],
+        "leftOutset": [
+          519.615,
+          970
+        ],
+        "rightOutset": [
+          424.352,
+          1025
+        ]
+      }
+    ],
+    "buildings": [
+      {
+        "type": "Settlement",
+        "owner": 1,
+        "center": [
+          519.615,
+          240
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 3,
+        "center": [
+          831.384,
+          300
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 1,
+        "center": [
+          935.307,
+          480
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 3,
+        "center": [
+          519.615,
+          600
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 2,
+        "center": [
+          727.461,
+          600
+        ]
+      },
+      {
+        "type": "City",
+        "owner": 0,
+        "center": [
+          415.692,
+          780
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 2,
+        "center": [
+          623.538,
+          780
+        ]
+      },
+      {
+        "type": "Settlement",
+        "owner": 0,
+        "center": [
+          519.615,
+          960
+        ]
+      }
+    ],
+    "robber": [
+      519.615,
+      720
+    ],
+    "rolled": [
+      [
+        415.692,
+        180
+      ],
+      [
+        415.692,
+        900
+      ]
+    ],
+    "rollAge": 4.0006285
+  },
+  "topBar": {
+    "network": "Local game",
+    "networkDot": [
+      111,
+      128,
+      168,
+      255
+    ]
+  },
+  "seats": [
+    {
+      "name": "Blue",
+      "who": "Open-hand MCTS Medium",
+      "tag": null,
+      "acting": false,
+      "selected": false,
+      "victoryPoints": 3,
+      "victoryPointGoal": 10,
+      "hand": {
+        "count": 8,
+        "shown": false,
+        "cards": {
+          "Lumber": 0,
+          "Brick": 0,
+          "Wool": 0,
+          "Grain": 6,
+          "Ore": 0,
+          "Unknown": 2
+        }
+      },
+      "development": {
+        "count": 0,
+        "shown": false,
+        "cards": []
+      },
+      "knights": 0,
+      "largestArmy": false,
+      "roadLength": 1,
+      "longestRoad": false,
+      "winChance": null
+    },
+    {
+      "name": "Red",
+      "who": "Open-hand MCTS Medium",
+      "tag": null,
+      "acting": false,
+      "selected": false,
+      "victoryPoints": 2,
+      "victoryPointGoal": 10,
+      "hand": {
+        "count": 5,
+        "shown": false,
+        "cards": {
+          "Lumber": 3,
+          "Brick": 0,
+          "Wool": 0,
+          "Grain": 2,
+          "Ore": 0,
+          "Unknown": 0
+        }
+      },
+      "development": {
+        "count": 0,
+        "shown": false,
+        "cards": []
+      },
+      "knights": 1,
+      "largestArmy": false,
+      "roadLength": 1,
+      "longestRoad": false,
+      "winChance": null
+    },
+    {
+      "name": "Green",
+      "who": "Open-hand MCTS Medium",
+      "tag": null,
+      "acting": false,
+      "selected": false,
+      "victoryPoints": 2,
+      "victoryPointGoal": 10,
+      "hand": {
+        "count": 5,
+        "shown": false,
+        "cards": {
+          "Lumber": 2,
+          "Brick": 0,
+          "Wool": 0,
+          "Grain": 0,
+          "Ore": 1,
+          "Unknown": 2
+        }
+      },
+      "development": {
+        "count": 1,
+        "shown": false,
+        "cards": [
+          {
+            "type": "Unknown",
+            "count": 1,
+            "new": 0
+          }
+        ]
+      },
+      "knights": 0,
+      "largestArmy": false,
+      "roadLength": 1,
+      "longestRoad": false,
+      "winChance": null
+    },
+    {
+      "name": "You",
+      "who": "Orange, human",
+      "tag": "ON TURN",
+      "acting": true,
+      "selected": false,
+      "victoryPoints": 2,
+      "victoryPointGoal": 10,
+      "hand": {
+        "count": 4,
+        "shown": true,
+        "cards": {
+          "Lumber": 1,
+          "Brick": 0,
+          "Wool": 0,
+          "Grain": 1,
+          "Ore": 2,
+          "Unknown": 0
+        }
+      },
+      "development": {
+        "count": 0,
+        "shown": true,
+        "cards": []
+      },
+      "knights": 1,
+      "largestArmy": false,
+      "roadLength": 2,
+      "longestRoad": false,
+      "winChance": null
+    }
+  ],
+  "banner": {
+    "headline": "Your turn",
+    "detail": " | Build, trade or end your turn",
+    "colorSeat": 3,
+    "chip": null,
+    "thinking": false
+  },
+  "log": {
+    "round": 4,
+    "lines": [
+      {
+        "separator": true
+      },
+      {
+        "wrapped": "Round 0",
+        "color": [
+          201,
+          214,
+          245,
+          255
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "wrapped": "Round 1",
+        "color": [
+          201,
+          214,
+          245,
+          255
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " \u002B2 ore, \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber, \u002B1 grain, \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber, \u002B1 wool, \u002B1 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " placed a settlement",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B1 wool, \u002B1 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " placed a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "wrapped": "Round 2",
+        "color": [
+          201,
+          214,
+          245,
+          255
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rolled 4",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (1\u002B3)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber, \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rolled 5",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (2\u002B3)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber, \u002B1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 ore to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 grain to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rolled 6",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (4\u002B2)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B1 wool",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B1 wool",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " \u002B1 brick",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 2 ore for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " bought a development card",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 grain to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rolled 9",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (5\u002B4)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B2 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 grain to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " accepted",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " traded 1 lumber for 1 grain with ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " accepted",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " traded 1 ore for 1 wool with ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " built a road",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " bought a development card",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (Knight)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "wrapped": "Round 3",
+        "color": [
+          201,
+          214,
+          245,
+          255
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rolled 9",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (6\u002B3)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B2 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 2 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " bought a development card",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rolled 8",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (4\u002B4)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B1 wool",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B1 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 2 lumber for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " traded 4 lumber for 1 ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " bought a development card",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rolled 7",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (6\u002B1)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " moved the robber to 9 (grain)",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " stole a card from ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rolled 7",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (5\u002B2)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " moved the robber to 8 (grain)",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " stole a lumber from ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 grain to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " played a knight",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " moved the robber to 6 (wool)",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " stole a grain from ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "wrapped": "Round 4",
+        "color": [
+          201,
+          214,
+          245,
+          255
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rolled 7",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (5\u002B2)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " moved the robber to 8 (grain)",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " stole a card from ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain, 1 ore for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " played year of plenty: ore, ore",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " upgraded a settlement to a city",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " played a knight",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " moved the robber to 5 (ore)",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " stole a lumber from ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rolled 3",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (2\u002B1)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " \u002B2 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " offered 1 grain for 1 ore to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " rolled 9",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (4\u002B5)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B3 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 lumber for 1 brick to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " offered 1 ore for 1 wool to ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            ", ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " and ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " rejected",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   Nobody took the offer",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "Green",
+            [
+              62,
+              240,
+              62,
+              255
+            ]
+          ],
+          [
+            " ended the turn",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "separator": true
+      },
+      {
+        "segments": [
+          [
+            "Orange",
+            [
+              254,
+              168,
+              1,
+              255
+            ]
+          ],
+          [
+            " rolled 9",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            " (5\u002B4)",
+            [
+              159,
+              176,
+              216,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Blue",
+            [
+              111,
+              140,
+              255,
+              255
+            ]
+          ],
+          [
+            " \u002B3 grain",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      },
+      {
+        "segments": [
+          [
+            "   ",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ],
+          [
+            "Red",
+            [
+              255,
+              96,
+              96,
+              255
+            ]
+          ],
+          [
+            " \u002B1 lumber",
+            [
+              201,
+              214,
+              245,
+              255
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "bank": {
+    "resources": {
+      "Lumber": 12,
+      "Brick": 19,
+      "Wool": 18,
+      "Grain": 9,
+      "Ore": 15
+    },
+    "development": 21
+  },
+  "actions": {
+    "player": 3,
+    "build": [
+      {
+        "available": false,
+        "active": false
+      },
+      {
+        "available": false,
+        "active": false
+      },
+      {
+        "available": false,
+        "active": false
+      },
+      {
+        "available": false,
+        "active": false
+      }
+    ],
+    "canTrade": true,
+    "canPlayDevelopment": false,
+    "canEnd": true,
+    "mustRoll": false
+  },
+  "roll": {
+    "who": "You",
+    "total": 9,
+    "dice": [
+      5,
+      4
+    ],
+    "diceActive": false
+  },
+  "hand": {
+    "seat": 3,
+    "cards": {
+      "Lumber": 1,
+      "Brick": 0,
+      "Wool": 0,
+      "Grain": 1,
+      "Ore": 2
+    },
+    "development": [],
+    "stock": {
+      "roads": 12,
+      "settlements": 3,
+      "cities": 4
+    }
+  }
+}
