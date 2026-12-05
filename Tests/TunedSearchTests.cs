@@ -55,7 +55,7 @@ namespace Tests
             try
             {
                 File.WriteAllText(path, "abc");
-                Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", TunedSearch.Sha256Of(path));
+                Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", TunedSearch.SHA256Of(path));
                 Assert.Equal(TunedSearch.Defaults, TunedSearch.ForModel(path));
             }
             finally
@@ -70,7 +70,7 @@ namespace Tests
         public void TheDeployedNetGetsItsTuningUnderAnyFileName()
         {
             TestUtil.SkipWithoutModel();
-            Skip.IfNot(TunedSearch.Sha256Of(StateValueNet.DefaultModelPath) == Aru1cjq2, "The deployed net is not aru1cjq2.");
+            Skip.IfNot(TunedSearch.SHA256Of(StateValueNet.DefaultModelPath) == Aru1cjq2, "The deployed net is not aru1cjq2.");
             Assert.Equal(Aru1cjq2Tuned, TunedSearch.ForModel(StateValueNet.DefaultModelPath));
             string copy = TempFile("renamed.onnx");
             try

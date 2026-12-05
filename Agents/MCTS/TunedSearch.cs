@@ -42,7 +42,7 @@ namespace Agents.MCTS
         public static TunedSearch ForModel(string path)
         {
             string full = Path.GetFullPath(StateValueNet.ResolveModelPath(path));
-            return File.Exists(full) ? ForHash(Hashes.GetOrAdd(full, Sha256Of)) : Defaults;
+            return File.Exists(full) ? ForHash(Hashes.GetOrAdd(full, SHA256Of)) : Defaults;
         }
 
         /// <summary>
@@ -53,7 +53,7 @@ namespace Agents.MCTS
         /// <summary>
         /// The lower-case hex SHA-256 of a file
         /// </summary>
-        internal static string Sha256Of(string path)
+        internal static string SHA256Of(string path)
         {
             using FileStream stream = File.OpenRead(path);
             return Convert.ToHexStringLower(SHA256.HashData(stream));
