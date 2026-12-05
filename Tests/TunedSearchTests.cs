@@ -229,10 +229,35 @@ namespace Tests
             using TempFolder folder = new();
             // Each refused before the agent reads its first message (standard input stays untouched)
             string[] start = ["agent", "--net", TinyNetPath, "--iterations", "16", "--provider", "cpu"];
-            Assert.Equal(2, OpenSeat.Program.Main(start));
-            Assert.Equal(2, OpenSeat.Program.Main([.. start, "--search"]));
-            Assert.Equal(2, OpenSeat.Program.Main([.. start, "--search", folder.Settings("abc.search.json", Fields(Abc))]));
-            Assert.Equal(2, OpenSeat.Program.Main([.. start, "--search", Path.Combine(folder.Path, "missing.search.json")]));
+            // Each for its own reason, which the agent says on standard error
+            (int code, string said) = StartAgent(start);
+            Assert.Equal(2, code);
+            Assert.Contains("needs --search", said);
+            (code, said) = StartAgent([.. start, "--search"]);
+            Assert.Equal(2, code);
+            Assert.Contains("needs --search", said);
+            (code, said) = StartAgent([.. start, "--search", folder.Settings("abc.search.json", Fields(Abc))]);
+            Assert.Equal(2, code);
+            Assert.Contains("were tuned for the net", said);
+            (code, said) = StartAgent([.. start, "--search", Path.Combine(folder.Path, "missing.search.json")]);
+            Assert.Equal(2, code);
+            Assert.Contains("aren't there", said);
+        }
+
+        // The agent's exit code and what it wrote to standard error (it refuses before it reads standard input)
+        private static (int Code, string Said) StartAgent(params string[] args)
+        {
+            TextWriter error = Console.Error;
+            StringWriter said = new();
+            Console.SetError(said);
+            try
+            {
+                return (OpenSeat.Program.Main(args), said.ToString());
+            }
+            finally
+            {
+                Console.SetError(error);
+            }
         }
 
         [Fact]
