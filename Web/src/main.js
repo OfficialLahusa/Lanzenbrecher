@@ -10,12 +10,13 @@ import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba } from "./theme.js";
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice } from "./hud.js";
+import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput } from "./input.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
 const ProtocolVersion = 4;
 
-export function drawFrame(canvas, view) {
+export function drawFrame(canvas, view, overlay = null) {
   const [width, height] = view.display;
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
@@ -26,7 +27,7 @@ export function drawFrame(canvas, view) {
   ctx.fillStyle = css(Background);
   ctx.fillRect(0, 0, width, height);
 
-  drawBoard(ctx, view);
+  drawBoard(ctx, view, overlay);
   drawDice(ctx, view);
 
   UI.scale = view.uiScale;
@@ -86,14 +87,23 @@ function connect(canvas) {
   const seat = params.has("seat") ? Number(params.get("seat")) - 1 : null;
   const hello = { type: "Hello", name: params.get("name") ?? "Browser", token: params.get("token"), role, seat, sessionId: null, version: ProtocolVersion };
 
-  let latest = null;
+  let latest = null, current = null;
   let rolledKey = "", rolledAt = 0, thinkingSince = null;
+  const started = performance.now();
   const render = () => {
     if (!latest) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
     const uiScale = uiScaleFor(height);
     const view = { ...latest, display: [width, height], uiScale, mapView: fitBoard(latest.board, width, height, uiScale) };
+    current = view;
+    UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
+    // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
+    const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
+    UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength) : null;
+    const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (performance.now() - started) / 1000 };
+    canvas.style.cursor = UIState.hovered ? "pointer" : "default";
+    beginFrame();
     // The roll's rings flash on arrival, the thinking agent's time counts up in the banner's chip
     const key = JSON.stringify(view.board.rolled);
     if (key !== rolledKey) {
@@ -107,26 +117,61 @@ function connect(canvas) {
     } else thinkingSince = null;
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
-    drawFrame(canvas, view);
+    drawFrame(canvas, view, overlay);
   };
   const loop = () => {
-    // Redraw while something moves: the roll's flash, the thinking clock
-    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking)) render();
+    // Redraw while something moves: the roll's flash, the thinking clock, the ghosts' pulse
+    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking || (latest.legal && !UIState.dialog))) render();
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
   window.addEventListener("resize", render);
 
+  // The mouse in device pixels, as the client's window sees it
+  canvas.addEventListener("mousemove", (event) => {
+    const dpr = window.devicePixelRatio || 1;
+    UIState.mouse = { x: event.offsetX * dpr, y: event.offsetY * dpr };
+    render();
+  });
+  canvas.addEventListener("mouseleave", () => {
+    UIState.mouse = { x: -1, y: -1 };
+    render();
+  });
+  canvas.addEventListener("click", () => {
+    click(current);
+    render();
+  });
+  window.addEventListener("keydown", (event) => {
+    key(current, event);
+    render();
+  });
+
+  // For tests and debugging in the browser's console: the view drawn last and the input's state; screenOf maps a point
+  // of the board to the page's CSS pixels
+  window.lanzenbrecher = {
+    get view() { return current; },
+    input: UIState,
+    screenOf([x, y]) {
+      const dpr = window.devicePixelRatio || 1, [w, h] = current.display, [cx, cy] = current.mapView.center, [sx, sy] = current.mapView.size;
+      return [((x - (cx - sx / 2)) / sx) * w / dpr, ((y - (cy - sy / 2)) / sy) * h / dpr];
+    },
+  };
+
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/web`);
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
+  UIState.send = (move) => socket.send(JSON.stringify({ type: "move", move }));
   socket.addEventListener("message", (message) => {
     const data = JSON.parse(message.data);
     if (data.type === "view") {
       latest = data.view;
+      // The human's input belongs to the turn it was made in
+      if (!latest.legal) clearInput();
       showMessage("");
       render();
     } else if (data.type === "ErrorEvent" || data.type === "error") {
       showMessage(data.message);
+      // A refused move is a passing note, a refused connection stays
+      if (data.type === "error") setTimeout(() => showMessage(""), 2500);
     }
   });
   socket.addEventListener("close", () => showMessage("The connection to the match closed. Reload the page to connect again."));

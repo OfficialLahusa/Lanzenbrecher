@@ -79,7 +79,75 @@ function opticalShift(number) {
   return shift;
 }
 
-export function drawBoard(ctx, view) {
+// The ghosts of the human's clickable spots (BoardOverlay): one pulse for all, light gray so they stand out from the pieces,
+// the hovered spot as the piece in the player's color
+const PulsePeriod = 1.6, MinOpacity = 0.45, MaxOpacity = 0.9, MinScale = 0.94, MaxScale = 1.06, MinRoadOpacity = 0.45, MaxRoadOpacity = 0.95;
+const GhostColor = rgba(222, 224, 230);
+const pulseAt = (seconds) => 0.5 - 0.5 * Math.cos((2 * Math.PI * seconds) / PulsePeriod);
+const same = (a, b) => a && b && a.kind === b.kind && a.index === b.index;
+
+function roadShape(ctx, road, color) {
+  const p = Object.fromEntries(["left", "right", "leftInset", "rightInset", "leftOutset", "rightOutset"].map((n) => [n, pt(road[n])]));
+  ctx.beginPath();
+  polygon(ctx, [p.leftInset, p.leftOutset, p.rightInset]);
+  polygon(ctx, [p.leftOutset, p.rightOutset, p.rightInset]);
+  polygon(ctx, [p.left, p.leftInset, p.leftOutset]);
+  polygon(ctx, [p.right, p.rightInset, p.rightOutset]);
+  ctx.fillStyle = css(color);
+  ctx.fill();
+}
+
+function drawRoadGhosts(ctx, overlay) {
+  if (!overlay) return;
+  const opacity = MinRoadOpacity + (MaxRoadOpacity - MinRoadOpacity) * pulseAt(overlay.time);
+  for (const ghost of overlay.ghosts.filter((g) => g.kind === "road"))
+    roadShape(ctx, ghost, same(ghost, overlay.hovered) ? overlay.color : withAlpha(GhostColor, opacity));
+}
+
+function drawPiece(ctx, ghost, overlay, side, iconSize, opacity, scale, hovered) {
+  const c = pt(ghost.center);
+  if (ghost.kind === "robber") {
+    // A ring around the token, the robber itself where it would stand, faint until hovered
+    ring(ctx, c, side * 0.42 * scale, hovered ? 6 : 4, withAlpha(Theme.White, hovered ? 1 : opacity * 0.75));
+    const offset = side / 2.5 + iconSize / 3.25, s = side * 0.5 * 0.93;
+    const alpha = hovered ? 1 : opacity * 0.35;
+    sprite(ctx, Sprite.Robber, c.x - offset - s / 2, c.y - s / 2, s, withAlpha(rgba(25, 25, 25), alpha));
+    sprite(ctx, Sprite.Robber, c.x + offset - s / 2, c.y - s / 2, s, withAlpha(rgba(25, 25, 25), alpha));
+    return;
+  }
+  const radius = side * 0.17;
+  if (hovered) {
+    // The piece itself in the player's color
+    const s = side * 0.5 * 1.1;
+    sprite(ctx, ghost.kind === "city" ? Sprite.City : Sprite.Settlement, c.x - s / 2, c.y - s / 2, s, overlay.color);
+  } else if (ghost.kind === "city") {
+    // A ring around the settlement that would become a city
+    disc(ctx, c, radius * 1.45 * scale + 2, rgba(8, 25, 76, Math.trunc(160 * opacity)));
+    disc(ctx, c, radius * 1.45 * scale, withAlpha(GhostColor, 0.3 + 0.4 * opacity));
+    ring(ctx, c, radius * 1.45 * scale, 5, withAlpha(GhostColor, 0.35 + 0.45 * opacity));
+  } else {
+    // A disc on the free spot, with a dark edge so it reads on light tiles as well
+    disc(ctx, c, radius * scale + 2, rgba(8, 25, 76, Math.trunc(160 * opacity)));
+    disc(ctx, c, radius * scale, withAlpha(GhostColor, opacity * 0.8));
+  }
+}
+
+function drawGhosts(ctx, overlay, side, iconSize) {
+  if (!overlay) return;
+  const pulse = pulseAt(overlay.time);
+  const opacity = MinOpacity + (MaxOpacity - MinOpacity) * pulse, scale = MinScale + (MaxScale - MinScale) * pulse;
+  const seen = new Set();
+  for (const ghost of overlay.ghosts) {
+    // One ghost per spot (several victims share a tile), the hovered one solid on top
+    const key = `${ghost.kind}:${ghost.index}`;
+    if (ghost.kind === "road" || seen.has(key) || same(ghost, overlay.hovered)) continue;
+    seen.add(key);
+    drawPiece(ctx, ghost, overlay, side, iconSize, opacity, scale, false);
+  }
+  if (overlay.hovered && overlay.hovered.kind !== "road") drawPiece(ctx, overlay.hovered, overlay, side, iconSize, 1, 1.1, true);
+}
+
+export function drawBoard(ctx, view, overlay = null) {
   const board = view.board;
   const [width, height] = view.display;
   const center = pt(view.mapView.center), size = pt(view.mapView.size);
@@ -192,6 +260,9 @@ export function drawBoard(ctx, view) {
   }
   ctx.setTransform(k, 0, 0, height / size.y, -(center.x - size.x / 2) * k, -(center.y - size.y / 2) * (height / size.y));
 
+  // Under the buildings: the road ghosts
+  drawRoadGhosts(ctx, overlay);
+
   // Buildings, the robber twice beside its tile's token, the ports' trade ratios
   for (const building of board.buildings) {
     const c = pt(building.center), s = side * 0.5;
@@ -221,5 +292,6 @@ export function drawBoard(ctx, view) {
     ring(ctx, pt(rolled), radius + 6, 6, withAlpha(Theme.Highlight, 0.18 + 0.3 * flash));
     ring(ctx, pt(rolled), radius, 4, withAlpha(Theme.Highlight, 0.95));
   }
+  drawGhosts(ctx, overlay, side, iconSize);
   ctx.restore();
 }

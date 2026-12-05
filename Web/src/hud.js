@@ -3,6 +3,8 @@
 // Everything is in HUD units: the canvas is scaled by the UI scale, as the client scales ImGui's vertices.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "./input.js";
+import { drawDialogs } from "./dialogs.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, line, drawText, textSize, textCentered, textRight,
@@ -24,10 +26,12 @@ export function drawHUD(ctx, view, display) {
     drawHandPanel(ctx, view, display);
   }
   drawRollLabel(ctx, view, display);
+  drawDialogs(ctx, view, display);
 }
 
 function drawTopBar(ctx, view) {
   const o = v2(Margin, Margin);
+  block(o, v2(860, 50));
   // Menu button
   drawPanel(ctx, o, v2(o.x + 46, o.y + 46), Theme.Border, 12);
   for (let i = 0; i < 3; i++) line(ctx, o.x + 12, o.y + 13 + 10 * i, o.x + 34, o.y + 13 + 10 * i, rgba(223, 231, 255), 3.5);
@@ -60,6 +64,7 @@ function drawSeatPanels(ctx, view) {
     const min = v2(Margin, SeatTop + index * (SeatHeight + SeatGap));
     const max = v2(min.x + ColumnWidth, min.y + SeatHeight);
     const color = playerColor(index);
+    block(min, v2(ColumnWidth, SeatHeight));
 
     if (seat.acting) glow(ctx, min, max, color, Theme.Rounding, 1.2);
     const border = seat.acting ? color : seat.selected ? Theme.White : Theme.Border;
@@ -168,14 +173,27 @@ function drawSeatStats(ctx, seat, pos) {
   drawText(ctx, seat.longestRoad ? Fonts.Bold15 : Fonts.Regular15, pos.x + x + 30, pos.y + 2, seat.longestRoad ? Theme.Highlight : Theme.TextSoft, String(seat.roadLength));
 }
 
+// The prompt for the human with this page's own input (GameScreen.HumanPrompt): the build mode, the victim's choice
+function bannerContent(view) {
+  let { headline, detail, colorSeat, chip } = view.banner;
+  if (view.legal && headline === "Your turn") {
+    const prompt = UIState.dialog === "victim" ? "Choose whom to rob"
+      : { road: "Build a road: pick a highlighted edge", settlement: "Build a settlement: pick a highlighted spot", city: "Build a city: pick one of your settlements" }[UIState.buildMode];
+    if (prompt && detail === " | Build, trade or end your turn" || UIState.dialog === "victim") detail = " | " + prompt;
+    if (UIState.buildMode) chip = "Esc";
+  }
+  return { headline, detail, colorSeat, chip };
+}
+
 function drawBanner(ctx, view, display) {
-  const { headline, detail, colorSeat, chip } = view.banner;
+  const { headline, detail, colorSeat, chip } = bannerContent(view);
   const head = textSize(ctx, Fonts.Bold20, headline);
   const det = textSize(ctx, Fonts.Regular17, detail);
   const chipWidth = chip != null ? textSize(ctx, Fonts.Regular13, chip).x + 22 : 0;
   const width = 70 + head.x + det.x + (chip != null ? chipWidth + 14 : 0);
   const min = v2(display.x / 2 - width / 2, 8);
   const color = playerColor(colorSeat);
+  block(min, v2(width, 50));
   drawPanel(ctx, min, v2(min.x + width, min.y + 50), color, 25, null, 2.5);
   circleFilled(ctx, min.x + 30, min.y + 25, 11, color);
   circle(ctx, min.x + 30, min.y + 25, 11, Theme.White, 2);
@@ -193,6 +211,7 @@ function drawLogPanel(ctx, view, display, top, bottom) {
   const x = display.x - Margin - ColumnWidth;
   bottom = Math.max(top + 160, bottom);
   const min = v2(x, top), size = v2(ColumnWidth, bottom - top);
+  block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y));
   drawText(ctx, Fonts.Bold17, min.x + 20, min.y + 14, Theme.Text, "Game log");
   textRight(ctx, Fonts.Regular13, min.x + size.x - 20, min.y + 18, Theme.TextMuted, `Round ${view.log.round}`);
@@ -255,6 +274,7 @@ function drawBank(ctx, view, display, top) {
   const size = v2(ColumnWidth, 40);
   const slot = (size.x - 22 - labelWidth) / slots;
   const min = v2(display.x - Margin - ColumnWidth, top);
+  block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.Border, 10, rgba(15, 33, 86, 235));
   const midY = min.y + size.y / 2;
   drawText(ctx, Fonts.SemiBold15, min.x + 14, midY - textSize(ctx, Fonts.SemiBold15, "Bank").y / 2, Theme.TextMuted, "Bank");
@@ -272,10 +292,12 @@ function drawBank(ctx, view, display, top) {
   slotDraw(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, cardSize, true, alpha));
 }
 
-function drawButton(ctx, min, size, label, enabled, fill, border, font, key = null) {
+export function drawButton(ctx, min, size, label, enabled, fill, border, font, key = null, action = null) {
+  const hovered = hitArea(min, size, enabled ? action : null);
   const alpha = enabled ? 1 : 0.42;
+  const f = hovered && enabled ? lerp(fill, Theme.White, 0.08) : fill;
   // Disabled: dimmed but opaque, so the board doesn't show through
-  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), enabled ? border : lerp(border, Theme.Panel, 0.6), 12, enabled ? fill : lerp(fill, rgba(15, 33, 86), 0.6));
+  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), enabled ? border : lerp(border, Theme.Panel, 0.6), 12, enabled ? f : lerp(f, rgba(15, 33, 86), 0.6));
   textCentered(ctx, font, min.x + size.x / 2, min.y + size.y / 2, withAlpha(Theme.Text, alpha), label);
   if (key != null) {
     const kw = textSize(ctx, Fonts.Regular13, key).x + 18;
@@ -301,11 +323,14 @@ function drawActionPanel(ctx, view, display) {
     { label: "Dev card", sprite: Sprite.Development, cost: ["Wool", "Grain", "Ore"] },
   ];
   const w = (ColumnWidth - 3 * 9) / 4;
+  const modes = ["road", "settlement", "city", null];
   buttons.forEach((button, i) => {
-    const state = actions.build[i];
+    const state = { ...actions.build[i], active: actions.build[i].active || (modes[i] != null && UIState.buildMode === modes[i]) };
     const min = v2(x + i * (w + 9), buildTop), size = v2(w, 132);
+    const onClick = i < 3 ? () => toggleBuildMode(view, modes[i]) : () => sendMove({ kind: "buy" });
+    const hovered = hitArea(min, size, state.available || state.active ? onClick : null);
     const alpha = state.available || state.active ? 1 : 0.42;
-    const fill = state.active ? Theme.PanelActive : Theme.PanelRaised;
+    const fill = state.active ? Theme.PanelActive : hovered && state.available ? rgba(32, 52, 112) : Theme.PanelRaised;
     const dimmed = lerp(fill, rgba(15, 33, 86), 0.6);
     drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), state.active ? playerColor(actions.player) : alpha < 1 ? Theme.Border : Theme.BorderLight, 12, alpha < 1 ? dimmed : fill, state.active ? 3 : 1);
     const iconColor = withAlpha(i === 3 ? rgba(200, 160, 230) : playerColor(actions.player), alpha);
@@ -315,9 +340,12 @@ function drawActionPanel(ctx, view, display) {
   });
 
   const half = (ColumnWidth - 10) / 2;
-  drawButton(ctx, v2(x, tradeTop), v2(half, 48), "Trade", actions.canTrade, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17);
-  drawButton(ctx, v2(x + half + 10, tradeTop), v2(half, 48), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17);
-  drawButton(ctx, v2(x, endTop), v2(ColumnWidth, 64), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold22, "Space");
+  // Offers to players aren't in the web client yet: Trade opens the bank's trades
+  const bankTrades = (view.legal?.trades.length ?? 0) > 0;
+  drawButton(ctx, v2(x, tradeTop), v2(half, 48), "Trade", bankTrades, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17, null, () => { UIState.dialog = "trade"; });
+  drawButton(ctx, v2(x + half + 10, tradeTop), v2(half, 48), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17, null, () => { UIState.dialog = "development"; });
+  drawButton(ctx, v2(x, endTop), v2(ColumnWidth, 64), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold22, "Space",
+    () => { clearInput(); sendMove({ kind: actions.mustRoll ? "roll" : "end" }); });
 }
 
 function drawRollLabel(ctx, view, display) {
@@ -346,6 +374,7 @@ function drawHandPanel(ctx, view, display) {
   size.x = Math.max(size.x, Math.min(maxWidth, fixedWidth + extra * shift));
 
   const color = playerColor(hand.seat);
+  block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 16, null, 2);
   circleFilled(ctx, min.x + 26, min.y + 28, 10, color);
   circle(ctx, min.x + 26, min.y + 28, 10, Theme.White, 2);

@@ -1,0 +1,153 @@
+// The human's input, ported from the client's GameScreen.Input.cs: the build mode and the open dialog with its choices,
+// hit areas the HUD registers while it draws (as ImGui's invisible buttons, the last one drawn on top), panels that keep
+// the mouse off the board (as ImGui's windows capture it), the board's spots under the mouse, the keys, and the moves sent
+// to the server as descriptions (see Simulation.WebMoves).
+
+export const UIState = {
+  buildMode: null, // "road", "settlement" or "city"
+  dialog: null, // "discard", "victim", "trade", "development", "plenty", "monopoly"
+  discard: { Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 },
+  victimTile: -1,
+  tradeGive: null,
+  tradeGet: null,
+  plentyFirst: null,
+  plentySecond: null,
+  // The mouse in screen pixels, and in HUD units
+  mouse: { x: -1, y: -1 },
+  hud: { x: -1, y: -1 },
+  hovered: null,
+  send: null,
+};
+
+// Rebuilt every frame by the HUD while it draws
+let areas = [], blockers = [];
+
+export function beginFrame() {
+  areas = [];
+  blockers = [];
+}
+
+const inside = (p, min, size) => p.x >= min.x && p.y >= min.y && p.x < min.x + size.x && p.y < min.y + size.y;
+
+// An invisible button over a rect in HUD units: whether the mouse is over it; a click calls the action
+export function hitArea(min, size, action) {
+  areas.push({ min, size, action });
+  // Only the topmost area under the mouse is hovered, and areas are drawn bottom up: the dialogs come last
+  return inside(UIState.hud, min, size);
+}
+
+// A HUD panel: the board under it gets no hover or clicks
+export function block(min, size) {
+  blockers.push({ min, size });
+}
+
+export const overHUD = () => areas.some((a) => inside(UIState.hud, a.min, a.size)) || blockers.some((b) => inside(UIState.hud, b.min, b.size));
+
+export function clearInput() {
+  UIState.buildMode = null;
+  if (UIState.dialog !== "newgame") UIState.dialog = null;
+  for (const key of Object.keys(UIState.discard)) UIState.discard[key] = 0;
+  UIState.victimTile = -1;
+  UIState.tradeGive = UIState.tradeGet = null;
+  UIState.plentyFirst = UIState.plentySecond = null;
+}
+
+export function sendMove(move) {
+  UIState.send?.(move);
+}
+
+// The placements the human can click now (ClickableMoves): the setup's and the robber's always, building moves in their
+// build mode, roads also while Road Building's free roads are placed
+export function clickable(legal) {
+  if (!legal) return [];
+  return legal.placements.filter((p) => p.setup || p.kind === "robber"
+    || (p.kind === "road" && (UIState.buildMode === "road" || legal.freeRoads > 0))
+    || (p.kind === "settlement" && UIState.buildMode === "settlement")
+    || (p.kind === "city" && UIState.buildMode === "city"));
+}
+
+const length = (dx, dy) => Math.sqrt(dx * dx + dy * dy);
+function segmentDistance(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return length(p.x - (a[0] + t * dx), p.y - (a[1] + t * dy));
+}
+
+// The spot under a point in map coordinates (BoardOverlay.HitTest): intersections first, then edges, then tiles
+export function hitTest(point, candidates, side) {
+  let best = null, bestScore = Infinity;
+  for (const c of candidates) {
+    let distance, limit, priority;
+    if (c.kind === "road") {
+      distance = segmentDistance(point, c.left, c.right);
+      limit = side * 0.2;
+      priority = 1000;
+    } else if (c.kind === "robber") {
+      distance = length(point.x - c.center[0], point.y - c.center[1]);
+      limit = side * 0.8;
+      priority = 2000;
+    } else {
+      distance = length(point.x - c.center[0], point.y - c.center[1]);
+      limit = side * 0.28;
+      priority = 0;
+    }
+    if (distance > limit) continue;
+    if (priority + distance < bestScore) {
+      bestScore = priority + distance;
+      best = c;
+    }
+  }
+  return best;
+}
+
+// The board point under the mouse, through the frame's map view
+export function mapPoint(view) {
+  const [width, height] = view.display;
+  const [cx, cy] = view.mapView.center, [sx, sy] = view.mapView.size;
+  return { x: cx - sx / 2 + (UIState.mouse.x / width) * sx, y: cy - sy / 2 + (UIState.mouse.y / height) * sy };
+}
+
+// A click: the topmost hit area under the mouse, or the board spot under it (HandlePlayClick)
+export function click(view) {
+  for (let i = areas.length - 1; i >= 0; i--) {
+    const a = areas[i];
+    if (inside(UIState.hud, a.min, a.size)) {
+      a.action?.();
+      return;
+    }
+  }
+  if (overHUD() || UIState.dialog || !view?.legal) return;
+  const hovered = UIState.hovered;
+  if (!hovered) return;
+  const atSpot = clickable(view.legal).filter((p) => p.kind === hovered.kind && p.index === hovered.index);
+  if (atSpot.length === 1) {
+    const p = atSpot[0];
+    sendMove(p.kind === "robber" ? { kind: "robber", index: p.index, victim: p.victim } : { kind: p.kind, index: p.index });
+    if (p.kind !== "road" || view.legal.freeRoads <= 1) UIState.buildMode = null;
+  } else if (atSpot.length > 1 && atSpot.every((p) => p.kind === "robber")) {
+    // Several players to steal from on this tile
+    UIState.victimTile = hovered.index;
+    UIState.dialog = "victim";
+  }
+}
+
+// Space rolls or ends the turn, 1-3 pick a build mode, 4 buys a development card, Esc clears the input
+export function key(view, event) {
+  const legal = view?.legal;
+  if (event.key === "Escape") return clearInput();
+  if (!legal || UIState.dialog) return;
+  const build = { 1: "road", 2: "settlement", 3: "city" }[event.key];
+  if (event.key === " ") {
+    event.preventDefault();
+    if (legal.roll) sendMove({ kind: "roll" });
+    else if (legal.end) sendMove({ kind: "end" });
+  } else if (build) toggleBuildMode(view, build);
+  else if (event.key === "4" && legal.buy) sendMove({ kind: "buy" });
+}
+
+export function toggleBuildMode(view, mode) {
+  const legal = view?.legal;
+  if (!legal) return;
+  const available = legal.placements.some((p) => p.kind === mode && !p.setup);
+  UIState.buildMode = UIState.buildMode === mode || !available ? null : mode;
+}
