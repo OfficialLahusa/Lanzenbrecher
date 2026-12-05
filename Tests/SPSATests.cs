@@ -296,23 +296,23 @@ namespace Tests
         [Fact]
         public void TheCommandLineAsksForATuning()
         {
-            SPSASettings tuning = CommandLine.Parse(["spsa", "--agent", "A=a.onnx=c1.0", "--tune", "c=0.7..2.8:log", "--tune", "f=0..0.3",
+            SPSASettings tuning = CommandLine.Parse(["spsa", "--agent", "A=a.onnx=search:default=c1.0", "--tune", "c=0.7..2.8:log", "--tune", "f=0..0.3",
                 "--iterations", "800", "--max-pairs", "100", "--max-minutes", "30", "--shift", "0.08", "--step", "0.0005", "--parallel", "8", "--name", "night"]).Tuning!;
             Assert.Equal(("A", 1.0), (tuning.Agent.Name, tuning.Agent.Exploration));
             Assert.Equal(new[] { Exploration, FirstPlay }, tuning.Parameters);
             Assert.Equal((800L, 100, 30.0, 0.08, 0.0005, (int?)8, CommandLine.SeedOf("night")),
                 (tuning.Iterations, tuning.MaxPairs, tuning.MaxDuration.TotalMinutes, tuning.Shift, tuning.Step, tuning.Parallel, tuning.SeedBase));
-            Assert.Null(CommandLine.Parse(["spsa", "--agent", "A=a.onnx", "--tune", "c=0.7..2.8:log"]).Settings);
+            Assert.Null(CommandLine.Parse(["spsa", "--agent", "A=a.onnx=search:default", "--tune", "c=0.7..2.8:log"]).Settings);
 
             // A tuning needs an agent and an option, each option once, a start inside the range and an iteration budget
             foreach (string[] bad in new[]
             {
                 new[] { "spsa", "--tune", "c=0.7..2.8:log" },
-                ["spsa", "--agent", "A=a.onnx"],
-                ["spsa", "--agent", "A=a.onnx", "--tune", "c=0.7..2.8:log", "--tune", "c=1..2"],
-                ["spsa", "--agent", "A=a.onnx=c3", "--tune", "c=0.7..2.8:log"],
-                ["spsa", "--agent", "A=a.onnx", "--tune", "c=0.7..2.8:log", "--seconds", "1"],
-                ["spsa", "--agent", "A=a.onnx", "--tune", "c=0.7..2.8:log", "--shift", "0.6"],
+                ["spsa", "--agent", "A=a.onnx=search:default"],
+                ["spsa", "--agent", "A=a.onnx=search:default", "--tune", "c=0.7..2.8:log", "--tune", "c=1..2"],
+                ["spsa", "--agent", "A=a.onnx=search:default=c3", "--tune", "c=0.7..2.8:log"],
+                ["spsa", "--agent", "A=a.onnx=search:default", "--tune", "c=0.7..2.8:log", "--seconds", "1"],
+                ["spsa", "--agent", "A=a.onnx=search:default", "--tune", "c=0.7..2.8:log", "--shift", "0.6"],
                 ["spsa", "--agent", "A=command:python bot.py", "--tune", "c=0.7..2.8:log"],
             })
                 Assert.Throws<ArgumentException>(() => CommandLine.Parse(bad));

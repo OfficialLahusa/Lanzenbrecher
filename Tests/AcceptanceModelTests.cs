@@ -1,5 +1,6 @@
 using Agents;
 using Agents.Inference;
+using Agents.MCTS;
 using Common;
 using OpenSeat;
 using System.Text.Json.Nodes;
@@ -126,13 +127,13 @@ namespace Tests
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "placements_tiny.onnx"), provider: InferenceProvider.CPU);
             JsonNode before = Replay.Read(TestUtil.FixturePath("OpenSeat", "jsettlers-trading.jsonl.gz")).First(m => m["type"]!.GetValue<string>() == "before").DeepClone();
             before["seat"] = 3;
-            SeatAgent with = new(net, 16, 0, TextWriter.Null, acceptance: Model);
+            SeatAgent with = new(net, TunedSearch.Defaults, 16, 0, TextWriter.Null, acceptance: Model);
             with.Handle(before.DeepClone());
             Assert.Same(Model, with.Offers!.Acceptance);
             // A new game gets a new agent, with the model again
             with.Handle(before.DeepClone());
             Assert.Same(Model, with.Offers!.Acceptance);
-            SeatAgent without = new(net, 16, 0, TextWriter.Null);
+            SeatAgent without = new(net, TunedSearch.Defaults, 16, 0, TextWriter.Null);
             without.Handle(before.DeepClone());
             Assert.Null(without.Offers!.Acceptance);
         }

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Agents;
+using Agents.MCTS;
 using Common;
 using Common.Actions;
 using Common.OSP;
@@ -288,7 +289,7 @@ namespace Tests
         // Lanzenbrecher's Open Seat Agent at a referee with JSettlers' flow, seated at the seat, after its handshake and before
         private static (SeatAgent agent, OSPCodec codec) SeatedAgent(GameState state, sbyte seat, bool declineTrades = false, string net = "sensitive_tiny.onnx")
         {
-            SeatAgent agent = new(Net(net), iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 8, declineTrades: declineTrades);
+            SeatAgent agent = new(Net(net), TunedSearch.Defaults, iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 8, declineTrades: declineTrades);
             OSPCodec codec = new(state.Board);
             agent.Handle(JsonNode.Parse("""{"type":"handshake","protocol":"osp","version":2}""")!);
             JsonNode ready = agent.Handle(new JsonObject

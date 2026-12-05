@@ -1,59 +1,112 @@
 using Agents.Inference;
-using System.Collections.Concurrent;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Agents.MCTS
 {
     /// <summary>
-    /// The search settings a net plays best with: its exploration constant, prior temperature and first play reduction, by
-    /// the SHA-256 of its file, so a copy under another name is known too. A net without an entry searches with the agent's
-    /// own defaults. Applied where an agent plays for Lanzenbrecher (the seats of the client and the server, the Open Seat
-    /// Agent), not in the Arena, whose duels compare nets at the options they are given, nor in self-play, where the search
-    /// is part of the training recipe.
+    /// The search settings an agent searches with: its exploration constant, prior temperature and first play reduction.
+    /// Every call names its choice, nothing picks one by itself: "default" (the agent's own defaults) or a settings file
+    /// tuned for one net (*.search.json, in Agents/Search, copied next to every program). The file names that net's SHA-256
+    /// and is refused for any other net, so a copy of the net under another name gets it and another net never does.
+    /// Agents.csproj names the choice of the seats of the client and the server next to the deployed net
+    /// (StateValueNetSearch), the Open Seat Agent takes it with --search, the Arena's agents with search:.
     /// </summary>
     public sealed record TunedSearch(double Exploration, double PriorTemperature, double FirstPlayReduction)
     {
         /// <summary>
-        /// The agent's own defaults (MCTSAgent), for a net without tuned settings
+        /// The choice of the defaults, in place of a settings file
+        /// </summary>
+        public const string DefaultChoice = "default";
+
+        /// <summary>
+        /// The agent's own defaults (MCTSAgent)
         /// </summary>
         public static readonly TunedSearch Defaults = new(1.414, 1, 0.1);
 
-        // By the lower-case SHA-256 of the net's file
-        private static readonly Dictionary<string, TunedSearch> ByNet = new(StringComparer.OrdinalIgnoreCase)
-        {
-            // aru1cjq2: SPSA in mirror games at 800 iterations (Arena spsa, 14186 pairs, 2026-12-04), then against the
-            // defaults +17 [+8, +25] at 800 and +13 [+1, +25] at 5k
-            ["798e8bce4cfb7ea4cb140be2bff5c41ea6a425b8dd7a179eb2184ea79ed67207"] = new(0.86209, 2.06849, 0.14784),
-        };
+        /// <summary>
+        /// The choice the seats search with, set by StateValueNetSearch in Agents.csproj next to the deployed net
+        /// </summary>
+        public static readonly string DeployedChoice = typeof(TunedSearch).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "StateValueNetSearch").Value!;
 
-        // Hashes of the files already read, by full path (a net is read once per process)
-        private static readonly ConcurrentDictionary<string, string> Hashes = new();
+        // Read when the first seat searches (the build checks the file names the deployed net, this checks the net file itself)
+        private static readonly Lazy<TunedSearch> DeployedSettings = new(() => Choose(DeployedChoice, StateValueNet.DefaultModelPath));
 
         /// <summary>
-        /// The settings of the net with this SHA-256 (hex, any case)
+        /// The settings the seats search with: DeployedChoice for the deployed net
         /// </summary>
-        public static TunedSearch ForHash(string sha256) => ByNet.GetValueOrDefault(sha256, Defaults);
+        public static TunedSearch Deployed => DeployedSettings.Value;
+
+        // The fields of a settings file: the net's SHA-256 and the three settings are required, its name and how the settings
+        // were tuned only inform
+        private const string NetField = "net", HashField = "net_sha256", ExplorationField = "exploration",
+            TemperatureField = "prior_temperature", ReductionField = "first_play_reduction", TunedField = "tuned";
+        private static readonly string[] Fields = [NetField, HashField, ExplorationField, TemperatureField, ReductionField, TunedField];
 
         /// <summary>
-        /// The settings of the net in this file, a relative path found where StateValueNet finds it (the defaults if there is
-        /// no file: the net then fails to load by itself)
+        /// The settings a call chose for the net in modelPath: the defaults for "default", else the settings file choice,
+        /// which has to name that net's SHA-256. Relative paths are found where StateValueNet finds a net (next to the
+        /// program). Anything amiss (no file, a field missing, misspelt or out of range, another net) is an ArgumentException.
         /// </summary>
-        public static TunedSearch ForModel(string path)
+        public static TunedSearch Choose(string choice, string modelPath)
         {
-            string full = Path.GetFullPath(StateValueNet.ResolveModelPath(path));
-            return File.Exists(full) ? ForHash(Hashes.GetOrAdd(full, SHA256Of)) : Defaults;
+            if (choice == DefaultChoice) return Defaults;
+            if (string.IsNullOrWhiteSpace(choice))
+                throw new ArgumentException($"No search settings are named: give \"{DefaultChoice}\" or a settings file.");
+            (TunedSearch settings, string tunedFor) = Load(choice);
+            string net = StateValueNet.ResolveModelPath(modelPath);
+            if (!File.Exists(net))
+                throw new ArgumentException($"The net {modelPath} isn't there, so the search settings {Path.GetFileName(choice)} can't be checked against it.");
+            string hash = SHA256Of(net);
+            if (!string.Equals(hash, tunedFor, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"The search settings {Path.GetFileName(choice)} were tuned for the net {tunedFor[..12]}, not for {Path.GetFileName(modelPath)} ({hash[..12]}): "
+                    + $"give \"{DefaultChoice}\" or the settings tuned for this net.");
+            return settings;
         }
 
         /// <summary>
-        /// The settings of a loaded net, by the file it was loaded from
+        /// A settings file's settings and the SHA-256 of the net they were tuned for
         /// </summary>
-        public static TunedSearch For(StateValueNet net) => ForModel(net.ModelPath);
+        public static (TunedSearch Settings, string NetSHA256) Load(string path)
+        {
+            string file = StateValueNet.ResolveModelPath(path), name = Path.GetFileName(path);
+            if (!File.Exists(file)) throw new ArgumentException($"The search settings {path} aren't there.");
+            JsonObject fields;
+            try
+            {
+                fields = JsonNode.Parse(File.ReadAllText(file)) as JsonObject ?? throw new ArgumentException($"The search settings {name} are not a JSON object.");
+            }
+            catch (JsonException e)
+            {
+                throw new ArgumentException($"The search settings {name} are not valid JSON: {e.Message}");
+            }
+            // A misspelt field would leave its setting unset, so only the known ones are allowed
+            if (fields.Select(field => field.Key).FirstOrDefault(key => !Fields.Contains(key)) is string unknown)
+                throw new ArgumentException($"The search settings {name} have an unknown field \"{unknown}\" (known: {string.Join(", ", Fields)}).");
+
+            double Number(string field, bool positive)
+            {
+                double value = fields[field] is JsonValue node && node.GetValueKind() == JsonValueKind.Number ? node.GetValue<double>()
+                    : throw new ArgumentException($"The search settings {name} need {field} as a number.");
+                if (!double.IsFinite(value) || positive && value <= 0)
+                    throw new ArgumentException($"The search settings {name} have {field} {value.ToString(CultureInfo.InvariantCulture)}, which is not {(positive ? "above 0" : "a finite number")}.");
+                return value;
+            }
+            string hash = fields[HashField] is JsonValue hashNode && hashNode.GetValueKind() == JsonValueKind.String ? hashNode.GetValue<string>() : "";
+            if (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit))
+                throw new ArgumentException($"The search settings {name} need {HashField}, the SHA-256 of the net they were tuned for (64 hex digits).");
+            return (new TunedSearch(Number(ExplorationField, true), Number(TemperatureField, true), Number(ReductionField, false)), hash);
+        }
 
         /// <summary>
         /// The lower-case hex SHA-256 of a file
         /// </summary>
-        internal static string SHA256Of(string path)
+        public static string SHA256Of(string path)
         {
             using FileStream stream = File.OpenRead(path);
             return Convert.ToHexStringLower(SHA256.HashData(stream));

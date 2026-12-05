@@ -254,7 +254,7 @@ namespace Tests
             // shortage): the copy takes it over at that step, before its own next decision, and follows on
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 16, 0, log);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 16, 0, log);
             bool changed = false;
             foreach (JsonNode message in AsSentTo("catanatron-100", 0))
             {
@@ -279,7 +279,7 @@ namespace Tests
             foreach ((string game, bool differs) in new[] { ("catanatron-100", false), ("catanatron-101", true) })
             {
                 StringWriter whole = new();
-                SeatAgent second = new(net, 16, 0, whole);
+                SeatAgent second = new(net, TunedSearch.Defaults, 16, 0, whole);
                 foreach (JsonNode message in AsSentTo(game, 0))
                 {
                     JsonNode? answer = second.Handle(message);
@@ -300,7 +300,7 @@ namespace Tests
             // recorded moves and answers the seat's decisions (its answers don't change the recorded game)
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 32, 0, log);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 32, 0, log);
             Assert.Equal("osp", agent.Handle(JsonNode.Parse("""{"type":"handshake","protocol":"osp","version":2}""")!)!["protocol"]!.GetValue<string>());
             int answered = 0, choices = 0;
             foreach (JsonNode recorded in Replay.Read(Fixture).Where(m => m["game_id"]!.GetValue<string>() == game))
@@ -338,7 +338,7 @@ namespace Tests
         {
             // Without a batch size, an iteration budget takes the Arena's (100 tree updates per decision, 16 to 256 leaves)
             // and a time budget the default; a given one holds. The name shows the batch where it isn't the default's 256
-            SeatAgent agent = new(null!, iterations, seconds, TextWriter.Null, leavesPerBatch: given);
+            SeatAgent agent = new(null!, TunedSearch.Defaults, iterations, seconds, TextWriter.Null, leavesPerBatch: given);
             Assert.Equal(leaves, agent.LeavesPerBatch);
             Assert.EndsWith(suffix, agent.Name);
         }
@@ -353,7 +353,7 @@ namespace Tests
             // row, each with its own counts
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 40, 0, log, leavesPerBatch: batchGiven ? 16 : null);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 40, 0, log, leavesPerBatch: batchGiven ? 16 : null);
             Assert.EndsWith("-40it-b16", agent.Name);
             foreach (string game in new[] { "catanatron-100", "catanatron-102" })
             {
@@ -385,7 +385,7 @@ namespace Tests
             // few batches longer, and the game's search time is the sum over its searches
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), intraOpThreads: 1, provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 0, 0.02, log, leavesPerBatch: 16, parallelSelection: false);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 0, 0.02, log, leavesPerBatch: 16, parallelSelection: false);
             Assert.EndsWith("-0.02s-b16-serial", agent.Name);
             List<(int searches, double seconds)> games = [];
             foreach (string game in new[] { "catanatron-100", "catanatron-102" })
@@ -424,7 +424,7 @@ namespace Tests
             // takes it back)
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 32, 0, log, leavesPerBatch: 16, fair: true);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 32, 0, log, leavesPerBatch: 16, fair: true);
             Assert.Contains("-ismcts-fair-", agent.Name);
             Replica? expected = null;
             BeliefTracker? seen = null;
@@ -511,7 +511,7 @@ namespace Tests
             // deciding legal moves, and its game isn't lost
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 32, 0, log, leavesPerBatch: 16, fair: true);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 32, 0, log, leavesPerBatch: 16, fair: true);
             Replica? expected = null;
             BeliefTracker? seen = null;
             JsonNode? before = null;
@@ -617,7 +617,7 @@ namespace Tests
             // decision (internal, naming what differs) instead of playing on with the first legal move, and its stats say why
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 16, 0, log, leavesPerBatch: 16, fair: fair);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 16, 0, log, leavesPerBatch: 16, fair: fair);
             int decisions = 0;
             JsonNode? failure = null;
             foreach (JsonNode recorded in Replay.Read(Fixture).Where(m => m["game_id"]!.GetValue<string>() == "catanatron-100"))
@@ -661,7 +661,7 @@ namespace Tests
             // A board the codec doesn't write back as sent (here a key it doesn't know): the agent can't follow that game, so it
             // turns it down (unsupported) instead of taking it and playing the first legal move throughout
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
-            SeatAgent agent = new(net, 16, 0, new StringWriter(), leavesPerBatch: 16, fair: true);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 16, 0, new StringWriter(), leavesPerBatch: 16, fair: true);
             JsonNode before = Replay.Read(Fixture).First(m => m["type"]!.GetValue<string>() == "before").DeepClone();
             before["seat"] = 0;
             before["board"]!["volcano"] = true;
@@ -680,7 +680,7 @@ namespace Tests
             JsonNode Stats(bool padded)
             {
                 StringWriter log = new();
-                SeatAgent agent = new(net, 40, 0, log, leavesPerBatch: 16);
+                SeatAgent agent = new(net, TunedSearch.Defaults, 40, 0, log, leavesPerBatch: 16);
                 foreach (JsonNode recorded in Replay.Read(Fixture).Where(m => m["game_id"]!.GetValue<string>() == "catanatron-100"))
                 {
                     JsonNode message = recorded.DeepClone();
@@ -773,7 +773,7 @@ namespace Tests
             // does with the rest of a short resource): the agent's copy takes both over and plays on
             StateValueNet net = new(TestUtil.FixturePath("ValueNet", "plain_tiny.onnx"), provider: InferenceProvider.CPU);
             StringWriter log = new();
-            SeatAgent agent = new(net, 16, 0, log);
+            SeatAgent agent = new(net, TunedSearch.Defaults, 16, 0, log);
             int changedAt = -1;
             foreach (JsonNode recorded in Replay.Read(Fixture).Where(m => m["game_id"]!.GetValue<string>() == "catanatron-100"))
             {

@@ -1,5 +1,6 @@
 using Agents;
 using Agents.Inference;
+using Agents.MCTS;
 using Common;
 using Common.Actions;
 using Common.OSP;
@@ -20,8 +21,9 @@ namespace OpenSeat
             Usage: OpenSeat replay LOG [LOG ...] [--max-games N] [--examples K]
                    OpenSeat relay LOG [LOG ...] --save DIR [--max-games N]
                    OpenSeat relay LOG|DIR --live [--port P] [--bind ADDRESS] [--delay S]
-                   OpenSeat agent [--net MODEL.onnx] [--iterations N | --seconds S] [--provider auto|cpu|dml|cuda] [--leaves-per-batch B]
-                                  [--threads T] [--serial] [--fair] [--decline-trades] [--acceptance FIT.json]
+                   OpenSeat agent --search default|SETTINGS.search.json [--net MODEL.onnx] [--iterations N | --seconds S]
+                                  [--provider auto|cpu|dml|cuda] [--leaves-per-batch B] [--threads T] [--serial] [--fair]
+                                  [--decline-trades] [--acceptance FIT.json]
                    OpenSeat boards --seed-base S --count N --out FILE
                    OpenSeat bench [--games N] [--seed S]
                    OpenSeat trade-answers OUTPUT.csv LOG|DIR [LOG|DIR ...] [--model MODEL.onnx] [--provider auto|cpu|dml|cuda]
@@ -50,8 +52,11 @@ namespace OpenSeat
             the value net (default: the deployed net, 5000 iterations per decision; budgets round up to whole batches of
             B leaves, by default as in the Arena: with --iterations the largest power of two that leaves the tree 100
             updates per decision, 16 to 256, e.g. 32 at 5000; with --seconds 256). Needs the full state ("truth").
+            --search names the search settings, required: default (exploration 1.414, prior temperature 1, first play
+            reduction 0.1) or a settings file tuned for the net, which names the net's SHA-256 and is refused for another
+            (e.g. aru1cjq2.search.json, found next to the program like the net; see TunedSearch).
             Writes one stats line per game to standard error, with the search's leaf evaluations and the distinct
-            positions among them. --threads sets the value net's threads per evaluation (default half the logical
+            positions among them and the search settings. --threads sets the value net's threads per evaluation (default half the logical
             cores), --serial selects each batch on one thread instead of all cores: both for an agent pinned to few
             cores, e.g. at equal thinking time on one core against another engine's bot. With --serial and an iteration
             budget the agent plays a game again exactly from its seed (before), on the same build, net and provider; an
@@ -184,7 +189,26 @@ namespace OpenSeat
                         long iterations = seconds > 0 ? 0 : long.Parse(Option("--iterations", "5000"));
                         // Threads of the value net inside one evaluation (0: half the logical cores)
                         int threads = int.Parse(Option("--threads", "0"));
-                        StateValueNet net = new(Option("--net", StateValueNet.DefaultModelPath), intraOpThreads: threads, provider: provider);
+                        string model = Option("--net", StateValueNet.DefaultModelPath);
+                        // The search settings the call names, checked against the net before anything is read from the referee
+                        int searchAt = Array.IndexOf(args, "--search");
+                        if (searchAt < 0 || searchAt + 1 >= args.Length)
+                        {
+                            Console.Error.WriteLine("The agent needs --search: default or a settings file tuned for its net.");
+                            Console.WriteLine(Usage);
+                            return 2;
+                        }
+                        TunedSearch search;
+                        try
+                        {
+                            search = TunedSearch.Choose(args[searchAt + 1], model);
+                        }
+                        catch (ArgumentException e)
+                        {
+                            Console.Error.WriteLine(e.Message);
+                            return 2;
+                        }
+                        StateValueNet net = new(model, intraOpThreads: threads, provider: provider);
                         // The agents' console output would mix with the protocol
                         TextWriter protocol = Console.Out;
                         Console.SetOut(TextWriter.Null);
@@ -202,7 +226,7 @@ namespace OpenSeat
                         // Offers judged by an acceptance model fitted on the opponents' answers
                         string acceptancePath = Option("--acceptance", "");
                         AcceptanceModel? acceptance = acceptancePath == "" ? null : AcceptanceModel.Load(acceptancePath);
-                        new SeatAgent(net, iterations, seconds, Console.Error, leavesPerBatch, parallelSelection: !serial, fair: fair, lean: lean, threads: threads,
+                        new SeatAgent(net, search, iterations, seconds, Console.Error, leavesPerBatch, parallelSelection: !serial, fair: fair, lean: lean, threads: threads,
                             declineTrades: declineTrades, acceptance: acceptance).Run(Console.In, protocol);
                         return 0;
                     }

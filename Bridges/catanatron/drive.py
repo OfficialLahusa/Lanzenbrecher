@@ -11,7 +11,7 @@ Every map is played once per rotation of the lineup (4 rotations: each lineup en
 rotations of a map with the same Catanatron seed (the same dice and development cards as long as the games run alike).
 One result line per game, with each side's time per decision and the game's result record.
 
-Usage: python drive.py --boards boards.jsonl --lineup open-seat-agent,AB:2,AB:2,AB:2 --open-seat-agent "dotnet OpenSeat.dll agent --iterations 5000"
+Usage: python drive.py --boards boards.jsonl --lineup open-seat-agent,AB:2,AB:2,AB:2 --open-seat-agent "dotnet OpenSeat.dll agent --search aru1cjq2.search.json --iterations 5000"
                        --maps 0:25 --out results.jsonl [--log games.jsonl.gz] [--decide-ms 300000] [--max-failed K]
                        [--bot NAME=path/to/bot.py ...] (outside Catanatron players the lineup names, e.g. challenger_player.py)
 """

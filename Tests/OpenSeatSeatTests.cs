@@ -20,7 +20,7 @@ namespace Tests
 
         // Lanzenbrecher's own Open Seat Agent, built next to the tests
         private static ExternalAgent Lanzenbrecher => new("Lanzenbrecher test agent",
-            $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --net \"{TinyNet}\" --iterations 16 --leaves-per-batch 16 --provider cpu");
+            $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --search default --net \"{TinyNet}\" --iterations 16 --leaves-per-batch 16 --provider cpu");
 
         private static bool WaitFor(Func<bool> condition, int milliseconds)
         {

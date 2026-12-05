@@ -99,7 +99,10 @@ namespace Arena
               directions come from the seed)
 
             An AGENT is NAME=command:COMMAND LINE (an Open Seat Agent process per game and seat, see Bridges/PROTOCOL.md)
-            or NAME=MODEL.onnx[=OPTION...] with the options MaxN, Paranoid or Random (opponent model, default MaxN),
+            or NAME=MODEL.onnx=search:SETTINGS[=OPTION...]. SETTINGS names the search settings, required: default
+            (exploration 1.414, prior temperature 1, first play reduction 0.1) or a settings file tuned for the net, which
+            names the net's SHA-256 and is refused for another (e.g. search:aru1cjq2.search.json, found next to the Arena like
+            a net; see TunedSearch); cX, ptX and fX below change them. The options: MaxN, Paranoid or Random (opponent model, default MaxN),
             cX (exploration constant, default 1.414), bN (leaves per batch; default with --iterations the largest power of
             two that leaves 100 tree updates per decision, 16 to 256, e.g. 16 at 800 and 32 at 5000; 256 with --seconds), fX (first play reduction, default 0.1), pX (placement weight, default 0), u (uniform priors instead of the policy head's), ptX (the priors at temperature X, softmax of the logits / X, default 1), itX (X times the
             duel's iterations or seconds per decision, default 1), fqX (plays the top of the improved policy at scale X instead
@@ -175,8 +178,8 @@ namespace Arena
 
                 switch (args[i])
                 {
-                    case "--challenger": challenger = AgentSpec.Parse(Value()); break;
-                    case "--baseline": baseline = AgentSpec.Parse(Value()); break;
+                    case "--challenger": challenger = AgentSpec.Parse(Value(), requireSearch: true); break;
+                    case "--baseline": baseline = AgentSpec.Parse(Value(), requireSearch: true); break;
                     case "--iterations": iterations = long.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--seconds": seconds = DoubleValue(); break;
                     case "--parallel": settings = settings with { Parallel = IntValue() }; break;
@@ -249,7 +252,7 @@ namespace Arena
 
                 switch (args[i])
                 {
-                    case "--agent": agent = AgentSpec.Parse(Value()); break;
+                    case "--agent": agent = AgentSpec.Parse(Value(), requireSearch: true); break;
                     case "--tune": tuned.Add(TunedParameter.Parse(Value())); break;
                     case "--iterations": settings = settings with { Iterations = long.Parse(Value(), CultureInfo.InvariantCulture) }; break;
                     case "--parallel": settings = settings with { Parallel = IntValue() }; break;

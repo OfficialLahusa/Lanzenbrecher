@@ -16,10 +16,18 @@
     <StateValueNetModelUrl>https://huggingface.co/Lahusa/lanzenbrecher-state-value-net/resolve/main/$(StateValueNetModel)</StateValueNetModelUrl>
     <StateValueNetModelPath>$(MSBuildThisFileDirectory)Artifacts\$(StateValueNetModel)</StateValueNetModelPath>
     <DownloadStateValueNet Condition="'$(DownloadStateValueNet)' == ''">true</DownloadStateValueNet>
+    <!-- The search settings of the seats with the deployed net (read by TunedSearch.DeployedChoice): default, or a settings
+         file in Search/ tuned for that net. The build checks that the file names the net's SHA-256, so switching the net
+         needs a choice here too. -->
+    <StateValueNetSearch>aru1cjq2.search.json</StateValueNetSearch>
+    <StateValueNetSearchPath>$(MSBuildThisFileDirectory)Search\$(StateValueNetSearch)</StateValueNetSearchPath>
   </PropertyGroup>
 
   <ItemGroup>
     <AssemblyMetadata Include="StateValueNetModel" Value="$(StateValueNetModel)" />
+    <AssemblyMetadata Include="StateValueNetSearch" Value="$(StateValueNetSearch)" />
+    <!-- Every settings file next to every program, so a call can name it without a path -->
+    <None Update="Search\*.search.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Tests" />
   </ItemGroup>
 
@@ -52,6 +60,18 @@
     <ItemGroup Condition="Exists('$(StateValueNetModelPath)')">
       <None Include="$(StateValueNetModelPath)" Link="$(StateValueNetModel)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="CheckDeployedSearch" BeforeTargets="Build">
+    <Error Condition="'$(StateValueNetSearch)' == ''" Text="StateValueNetSearch names no search settings for the seats: default, or a settings file in Agents/Search." />
+    <Error Condition="'$(StateValueNetSearch)' != 'default' And !Exists('$(StateValueNetSearchPath)')" Text="The search settings $(StateValueNetSearch) (StateValueNetSearch) are missing in Agents/Search." />
+    <PropertyGroup Condition="'$(StateValueNetSearch)' != 'default'">
+      <_DeployedSearchText>$([System.IO.File]::ReadAllText('$(StateValueNetSearchPath)').ToLowerInvariant())</_DeployedSearchText>
+      <_DeployedNetHash>$(StateValueNetModelSha256.ToLowerInvariant())</_DeployedNetHash>
+      <_DeployedSearchFits>$(_DeployedSearchText.Contains($(_DeployedNetHash)))</_DeployedSearchFits>
+    </PropertyGroup>
+    <Error Condition="'$(StateValueNetSearch)' != 'default' And '$(_DeployedSearchFits)' != 'True'"
+           Text="The search settings $(StateValueNetSearch) were not tuned for the deployed net $(StateValueNetModel) (its SHA-256 is not in them): choose default or the settings tuned for it." />
   </Target>
 
   <Target Name="WarnAboutMissingValueNet" BeforeTargets="Build" Condition="!Exists('$(StateValueNetModelPath)')">

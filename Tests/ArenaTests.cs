@@ -118,10 +118,10 @@ namespace Tests
         [Fact]
         public void AMirrorDuelCountsTranspositionsWhenAsked()
         {
-            Assert.True(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--transpositions"]).Settings!.CountTranspositions);
-            Assert.False(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx"]).Settings!.CountTranspositions);
+            Assert.True(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--transpositions"]).Settings!.CountTranspositions);
+            Assert.False(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default"]).Settings!.CountTranspositions);
             // A table has no count
-            Assert.Throws<ArgumentException>(() => CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--transpositions"]));
+            Assert.Throws<ArgumentException>(() => CommandLine.Parse(["table", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--transpositions"]));
 
             var settings = new DuelSettings
             {
@@ -255,7 +255,7 @@ namespace Tests
             Assert.Equal(10, Duel("C=c.onnx", "B=b.onnx", 800, maxGames: 10).GamesAtOnce);
             Assert.Equal(1, Duel("C=c.onnx", "B=b.onnx", 0, parallel: 8).GamesAtOnce);
             Assert.Equal(1, Duel("C=a.onnx", "B=a.onnx", 0).GamesAtOnce);
-            Assert.Null(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx"]).Settings!.Parallel);
+            Assert.Null(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default"]).Settings!.Parallel);
         }
 
         [Fact]
@@ -413,7 +413,7 @@ namespace Tests
         [Fact]
         public void TheCommandLineSetsTheDuel()
         {
-            DuelSettings settings = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx=c1.0", "--iterations", "800",
+            DuelSettings settings = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default=c1.0", "--iterations", "800",
                 "--parallel", "8", "--max-games", "1000", "--name", "loop_g009", "--sprt", "-10", "20", "--max-minutes", "90", "--provider", "cuda"]).Settings!;
 
             Assert.Equal("C", settings.Challenger.Name);
@@ -431,7 +431,7 @@ namespace Tests
         [Fact]
         public void ATimeBudgetReplacesTheIterations()
         {
-            DuelSettings settings = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--seconds", "0.5"]).Settings!;
+            DuelSettings settings = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--seconds", "0.5"]).Settings!;
 
             Assert.Equal(0, settings.Iterations);
             Assert.Equal(0.5, settings.Seconds);
@@ -509,16 +509,16 @@ namespace Tests
         [Fact]
         public void ATableDuelHasFreeTradeAndWinRateHypotheses()
         {
-            CommandLine table = CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx=nooffers"]);
+            CommandLine table = CommandLine.Parse(["table", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default=nooffers"]);
             Assert.True(table.Table);
             Assert.True(table.Settings!.FreeTrade);
             Assert.Equal((0.0, 3.0), (table.Settings.Elo0, table.Settings.Elo1));
-            Assert.Equal((-1.0, 1.0), (CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--sprt", "-1", "1"]).Settings!.Elo0, 1.0));
+            Assert.Equal((-1.0, 1.0), (CommandLine.Parse(["table", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--sprt", "-1", "1"]).Settings!.Elo0, 1.0));
 
-            CommandLine mirror = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx"]);
+            CommandLine mirror = CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default"]);
             Assert.False(mirror.Table);
             Assert.False(mirror.Settings!.FreeTrade);
-            Assert.True(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--free-trade"]).Settings!.FreeTrade);
+            Assert.True(CommandLine.Parse(["mirror", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--free-trade"]).Settings!.FreeTrade);
         }
 
         [Fact]
@@ -574,13 +574,13 @@ namespace Tests
         }
 
         [Theory]
-        [InlineData("mirror", "--challenger", "A=a.onnx")]
-        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "A=b.onnx")]
-        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--sprt", "40", "0")]
-        [InlineData("duel", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx")]
-        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--parallel")]
-        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--alpha", "0,05")]
-        [InlineData("mirror", "--challenger", "A=a.onnx", "--baseline", "B=b.onnx", "--seconds", "0,5")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default", "--baseline", "A=b.onnx=search:default")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--sprt", "40", "0")]
+        [InlineData("duel", "--challenger", "A=a.onnx=search:default", "--baseline", "B=b.onnx=search:default")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--parallel")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--alpha", "0,05")]
+        [InlineData("mirror", "--challenger", "A=a.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--seconds", "0,5")]
         public void AnInvalidCommandLineIsRejected(params string[] args)
         {
             Assert.Throws<ArgumentException>(() => CommandLine.Parse(args));
@@ -724,7 +724,7 @@ namespace Tests
         }
 
         // Lanzenbrecher's own Open Seat Agent, built next to the tests, as an external command
-        private static string OpenSeatAgentCommand => $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --net \"{PlainModelPath}\" --iterations 16 --leaves-per-batch 16 --provider cpu";
+        private static string OpenSeatAgentCommand => $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --search default --net \"{PlainModelPath}\" --iterations 16 --leaves-per-batch 16 --provider cpu";
 
         [Fact]
         public void AnAgentSpecCanNameAnOpenSeatAgentCommand()
@@ -783,8 +783,8 @@ namespace Tests
         [Fact]
         public void ATableCanDoWithoutTradesBetweenPlayers()
         {
-            Assert.True(CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx"]).Settings!.FreeTrade);
-            Assert.False(CommandLine.Parse(["table", "--challenger", "C=c.onnx", "--baseline", "B=b.onnx", "--no-free-trade"]).Settings!.FreeTrade);
+            Assert.True(CommandLine.Parse(["table", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default"]).Settings!.FreeTrade);
+            Assert.False(CommandLine.Parse(["table", "--challenger", "C=c.onnx=search:default", "--baseline", "B=b.onnx=search:default", "--no-free-trade"]).Settings!.FreeTrade);
         }
 
         [Fact]

@@ -128,10 +128,10 @@ namespace Simulation
             if (kind == SeatKind.Human) kind = valueNetAvailable ? SeatKind.MCTSMedium : SeatKind.Builder;
             if (NeedsValueNet(kind) && !valueNetAvailable) kind = SeatKind.Builder;
 
-            // The search with the deployed net, at the settings tuned for it (the agent's defaults for a net without them)
+            // The search with the deployed net, at the settings Agents.csproj deploys with it (StateValueNetSearch)
             MCTSAgent Search()
             {
-                TunedSearch tuned = TunedSearch.ForModel(StateValueNet.DefaultModelPath);
+                TunedSearch tuned = TunedSearch.Deployed;
                 return tuned.ApplyTo(new MCTSAgent(seat, state, explorationParameter: tuned.Exploration, timeLimitSeconds: settings.SecondsForAll ?? PresetSeconds(kind),
                     opponentModel: settings.OpponentModel, iterationLimit: settings.IterationsForAll));
             }

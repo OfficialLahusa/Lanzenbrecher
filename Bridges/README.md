@@ -105,7 +105,7 @@ Contents:
     everyone (the `pomcp` preset keeps a factored belief and plays without it).
   - `play.py`: games of one agent against three of StacSettlers' (presets `stac`, `ss`, `pomcp`, `jsettlers`, `random`, or
     any agent line) with a summary of its wins, decision times and failures, e.g.
-    `python play.py --agent "OpenSeat agent --net NET --iterations 5000" --opponents stac --games 10 --out DIR`
+    `python play.py --agent "OpenSeat agent --search SETTINGS --net NET --iterations 5000" --opponents stac --games 10 --out DIR`
     (`--opponents ss --fully-observable` for SmartSettlers). A game whose seat failed (a failure or fallbacks) stays out
     of the wins and the win rate (`failed_games` counts it) and is played again in a further simulation until N games
     count; past `--max-failed` failed games (default 3, or one in a hundred of N) the run stops, as does the simulation
@@ -127,7 +127,8 @@ On Lanzenbrecher's side, outside this folder: `OpenSeat replay LOG` plays a refe
 the differences, `OpenSeat relay LOG --save DIR` writes its games as save files for the client (a new part where the
 rules part), `OpenSeat relay LOG|DIR --live` hosts them for the client's watchers while the referee writes them (the
 client joins with the Watch role; a known rule difference such as JSettlers' unlimited bank comes in as an edit, so the
-game stays one), and `OpenSeat agent` is Lanzenbrecher's own Open Seat Agent (`--fair` for the agent that
+game stays one), and `OpenSeat agent` is Lanzenbrecher's own Open Seat Agent (`--search` names its search settings, required:
+`default` or a settings file tuned for its net such as `aru1cjq2.search.json`, see `Agents/Search`; `--fair` for the agent that
 plays from its seat's view, `--lean` for decisions with only the state's hash, checked against its own copy of the game, which saves only under
 Lanzenbrecher's own referee; it offers and counters where a decision names `trades`). The Arena seats any agent as
 `NAME=command:COMMAND`,

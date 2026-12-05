@@ -24,7 +24,7 @@ namespace Tests
 
         // Lanzenbrecher's own Open Seat Agent, built next to the tests, run as a process
         private static string AgentCommand(string options = "") =>
-            $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --net \"{TinyNet}\" --iterations 16 --leaves-per-batch 16 --provider cpu {options}".Trim();
+            $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --search default --net \"{TinyNet}\" --iterations 16 --leaves-per-batch 16 --provider cpu {options}".Trim();
 
         // The moves of random games, each with the state before and after it
         private static IEnumerable<(GameState before, Action applied, GameState after)> RandomMoves(int games = 3, int maxMoves = 3000, int firstSeed = 1)
@@ -971,7 +971,7 @@ namespace Tests
             // The other seats offer and counter, which the copy has to follow from the steps alone; the agent proposes any
             // trade it can (its tiny net would rarely find one worth it)
             StringWriter log = new();
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, log, leavesPerBatch: 16, lean: true);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, log, leavesPerBatch: 16, lean: true);
             WatchingAgent watch = new(seatAgent, new InProcessAgent(seatAgent), margin: -1);
             RecordingAgent agent = new(watch);
             PlayWithProxy(agent, seed: 23, seat: 2, setup: state => state.Settings.FreeTrade = true, others: seat => new OfferingAgent(seat));
@@ -998,7 +998,7 @@ namespace Tests
         public void LanzenbrechersLeanAgentAsksForTheStateOnlyWhenItsCopyDiffers(bool dropSteps, int minResyncs)
         {
             StringWriter log = new();
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, log, leavesPerBatch: 16, lean: true);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, log, leavesPerBatch: 16, lean: true);
             RecordingAgent agent = new(new InProcessAgent(seatAgent, dropSteps));
             List<GameState> befores = PlayWithProxy(agent, seed: 19, seat: 2);
             Assert.True(befores[^1].HasEnded);
@@ -1023,7 +1023,7 @@ namespace Tests
             // The game's seed (before) seeds the agent's search: selecting on one thread, it plays the game again move by move
             List<string> Play(int agentSeed)
             {
-                SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 48, seconds: 0, new StringWriter(), leavesPerBatch: 16,
+                SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 48, seconds: 0, new StringWriter(), leavesPerBatch: 16,
                     parallelSelection: false, fair: fair);
                 RecordingAgent agent = new(new InProcessAgent(seatAgent));
                 PlayWithProxy(agent, seed: 27, seat: 1, maxMoves: 400, agentSeed: agentSeed);
@@ -1037,7 +1037,7 @@ namespace Tests
         [Fact]
         public void LanzenbrechersAgentTurnsDownWhatItCantPlayAndTakesTheGamesOptions()
         {
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 16);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 16);
             TestUtil.Seed(20);
             GameState game = TestUtil.NewGame();
             OSPCodec codec = new(game.Board);
@@ -1093,7 +1093,7 @@ namespace Tests
         [Fact]
         public void LanzenbrechersAgentEndsTheConnectionAtALineItCantRead()
         {
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 16);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, new StringWriter(), leavesPerBatch: 16);
             StringWriter output = new();
             seatAgent.Run(new StringReader(string.Join("\n", """{"type":"handshake","protocol":"osp","version":2}""", "{\"type\":\"before\",", """{"type":"handshake","protocol":"osp","version":2}""")), output);
             List<JsonNode> answers = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!).ToList();
@@ -1124,7 +1124,7 @@ namespace Tests
         public void LanzenbrechersOwnAgentPlaysASeatUnderLanzenbrechersRefereeWithoutTakingAnythingOver(bool fair)
         {
             StringWriter log = new();
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, log, leavesPerBatch: 16, fair: fair);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, log, leavesPerBatch: 16, fair: fair);
             List<GameState> befores = PlayWithProxy(new InProcessAgent(seatAgent), seed: 12, seat: 2);
             Assert.True(befores[^1].HasEnded);
             // The same rules on both sides: nothing to take over, no move replaced, never lost
@@ -1319,7 +1319,7 @@ namespace Tests
         {
             // As under JSettlers' robot: no steps, only each decision's true state
             StringWriter log = new();
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, log, leavesPerBatch: 16);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, log, leavesPerBatch: 16);
             List<GameState> befores = PlayWithProxy(new InProcessAgent(seatAgent, dropSteps: true), seed: 14, seat: 1);
             Assert.True(befores[^1].HasEnded);
             JsonNode stats = JsonNode.Parse(log.ToString().Trim().Split('\n')[^1])!;
@@ -1336,7 +1336,7 @@ namespace Tests
             // and becomes the referee's state there; the agent plays the game to its end without losing it, its beliefs never
             // the true hands
             StringWriter log = new();
-            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), iterations: 16, seconds: 0, log, leavesPerBatch: 16, fair: true);
+            SeatAgent seatAgent = new(new StateValueNet(TinyNet, provider: InferenceProvider.CPU), TunedSearch.Defaults, iterations: 16, seconds: 0, log, leavesPerBatch: 16, fair: true);
             bool dropped = false;
             bool Gap(JsonNode message)
             {
@@ -1391,7 +1391,7 @@ namespace Tests
             // Without --leaves-per-batch the batch follows the budget (the Arena's rule for iterations, 256 for time), which
             // the name in the handshake shows where it isn't 256
             using OpenSeatAgentProcess process = OpenSeatAgentProcess.Start(
-                $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --net \"{TinyNet}\" --provider cpu {options}", TimeSpan.FromSeconds(60));
+                $"dotnet \"{Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll")}\" agent --search default --net \"{TinyNet}\" --provider cpu {options}", TimeSpan.FromSeconds(60));
             Assert.EndsWith(suffix, OpenSeatHandshake.Exchange(process).Name);
         }
 

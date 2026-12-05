@@ -26,16 +26,13 @@ namespace OpenSeat
     /// Information Set MCTS over worlds drawn from what its seat knows (BeliefTracker), which takes in every move as the seat
     /// sees it.
     /// </summary>
-    internal sealed class SeatAgent(StateValueNet net, long iterations, double seconds, TextWriter log, int? leavesPerBatch = null,
-        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false, AcceptanceModel? acceptance = null,
-        TunedSearch? search = null)
+    internal sealed class SeatAgent(StateValueNet net, TunedSearch search, long iterations, double seconds, TextWriter log, int? leavesPerBatch = null,
+        bool parallelSelection = true, bool fair = false, bool lean = false, int threads = 0, bool declineTrades = false, AcceptanceModel? acceptance = null)
     {
         /// <summary>
-        /// The search settings of every game: as given, else the ones tuned for the net (TunedSearch), looked up when first
-        /// needed (the net's file is read once)
+        /// The search settings of every game, as the call chose them (--search: the defaults or a settings file, see TunedSearch)
         /// </summary>
-        public TunedSearch SearchSettings => _searchSettings ??= search ?? TunedSearch.For(net);
-        private TunedSearch? _searchSettings;
+        public TunedSearch SearchSettings { get; } = search;
 
         /// <summary>
         /// Leaves per batch of the search: as given, else as in the Arena, MCTSAgent.LeavesFor an iteration budget (100 tree

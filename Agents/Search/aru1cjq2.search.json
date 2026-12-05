@@ -1,0 +1,8 @@
+{
+  "net": "state_value_net-aru1cjq2.onnx",
+  "net_sha256": "798e8bce4cfb7ea4cb140be2bff5c41ea6a425b8dd7a179eb2184ea79ed67207",
+  "exploration": 0.86209,
+  "prior_temperature": 2.06849,
+  "first_play_reduction": 0.14784,
+  "tuned": "SPSA over all three in mirror games at 800 iterations (Arena spsa, 14186 pairs, 2026-12-04). Against the defaults: open-hand +17 Elo [+8, +25] at 800 and +13 [+1, +25] at 5k, the fair agent (ISMCTS) +22 [+13, +31] at 800 and +18 [+6, +31] at 5k."
+}

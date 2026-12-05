@@ -201,7 +201,7 @@ class LanzenbrecherTradingTests(unittest.TestCase):
 
     def check(self, flags):
         stacsettlers.build()
-        agent = f'dotnet "{OPEN_SEAT}" agent --net "{TINY_NET}" --iterations 16 --leaves-per-batch 16 --provider cpu --threads 1 {flags}'.strip()
+        agent = f'dotnet "{OPEN_SEAT}" agent --search default --net "{TINY_NET}" --iterations 16 --leaves-per-batch 16 --provider cpu --threads 1 {flags}'.strip()
         output, _ = play(2, agent, tempfile.mkdtemp(), name="OSPLanzenbrecherTrade", properties={"osp.trade_in_chat": "true"})
         lines, seats = results(output)
         self.assertEqual(2, len(lines), output[-3000:])

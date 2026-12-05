@@ -9,7 +9,9 @@ using System.Text.Json.Nodes;
 namespace Arena
 {
     /// <summary>
-    /// An MCTS agent of a duel, given as "NAME=MODEL.onnx[=OPTION...]". Options: an opponent model (MaxN, Paranoid, Random;
+    /// An MCTS agent of a duel, given as "NAME=MODEL.onnx[=OPTION...]". Options: search:default or search:FILE, the search
+    /// settings (exploration constant, prior temperature, first play reduction) as TunedSearch.Choose gives them for the net
+    /// (a call names one, see CommandLine; cX, ptX and fX change them wherever they stand), an opponent model (MaxN, Paranoid, Random;
     /// MaxN if none), cX exploration constant, bN leaves per batch (default from the iteration budget, 16 to 256, or 256
     /// with a time budget, see BatchFor), fX first play reduction, pX placement weight, u PUCT
     /// with uniform priors instead of the policy head's, ptX the priors at temperature X (softmax of the logits / X, above 0;
@@ -48,7 +50,7 @@ namespace Arena
         bool ThreeForOne = false, double AnswerFairness = 1, bool LearnsFromTrades = true, int MaxCards = 3, int Prune = 16, double PartnerFairness = 0,
         double SetupBudget = 1, string? Command = null, double PriorTemperature = 1, double BudgetFactor = 1, double FinalMoveScale = 0,
         bool ResolvedMean = false, int GumbelConsidered = 0, bool GumbelInterior = false, bool TypeFirst = false,
-        int LeaderDistance = TradeDecisions.DefaultLeaderDistance)
+        int LeaderDistance = TradeDecisions.DefaultLeaderDistance, string? Search = null)
     {
         /// <summary>
         /// Whether an Open Seat Agent plays the side: a process started from Command (see OpenSeatAgentProxy), given as
@@ -164,7 +166,10 @@ namespace Arena
             return (new SideNets(first, null), new SideNets(shared ? first : new StateValueNet(baseline.ModelPath, provider: provider, fixedBatchSize: baseline.BatchFor(iterations)), null));
         }
 
-        public static AgentSpec Parse(string spec)
+        /// <summary>
+        /// The agent of a spec; requireSearch refuses one with a net that names no search settings (search:, as every call has to)
+        /// </summary>
+        public static AgentSpec Parse(string spec, bool requireSearch = false)
         {
             string[] parts = spec.Split('=');
             if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0)
@@ -178,8 +183,18 @@ namespace Arena
                 return new AgentSpec(parts[0], "", OpponentModel.MaxN, 1.414, null, 0.1, 0, false, Command: line);
             }
 
-            var result = new AgentSpec(parts[0], parts[1], OpponentModel.MaxN, 1.414, null, 0.1, 0, false);
-            foreach (string option in parts.Skip(2))
+            // The search settings first, so cX, ptX and fX change them wherever they stand in the spec
+            const string searchPrefix = "search:";
+            string[] searches = parts.Skip(2).Where(option => option.StartsWith(searchPrefix, StringComparison.Ordinal)).ToArray();
+            if (searches.Length > 1) throw new ArgumentException($"Agent \"{spec}\" names its search settings more than once.");
+            string? search = searches.Length == 1 ? searches[0][searchPrefix.Length..] : null;
+            if (search == null && requireSearch)
+                throw new ArgumentException($"Agent \"{spec}\" names no search settings: add search:default or search:FILE, a settings file tuned for its net (e.g. search:aru1cjq2.search.json).");
+            TunedSearch settings = search == null ? TunedSearch.Defaults : TunedSearch.Choose(search, parts[1]);
+
+            var result = new AgentSpec(parts[0], parts[1], OpponentModel.MaxN, settings.Exploration, null, settings.FirstPlayReduction, 0, false,
+                PriorTemperature: settings.PriorTemperature, Search: search);
+            foreach (string option in parts.Skip(2).Where(other => !other.StartsWith(searchPrefix, StringComparison.Ordinal)))
             {
                 double Number() => double.Parse(option[1..], NumberStyles.Float, CultureInfo.InvariantCulture);
                 result = option switch
@@ -249,6 +264,7 @@ namespace Arena
         {
             if (IsOpenSeatAgent) return $"{Name} Open Seat Agent: {Command}";
             List<string> options = [OpponentModel.ToString()];
+            if (Search != null) options.Add($"search:{Path.GetFileName(Search)}");
             if (Exploration != 1.414) options.Add($"c{Exploration.ToString(CultureInfo.InvariantCulture)}");
             if (LeavesPerBatch is int batch) options.Add($"b{batch}");
             if (FirstPlayReduction != 0.1) options.Add($"f{FirstPlayReduction.ToString(CultureInfo.InvariantCulture)}");
