@@ -5,6 +5,7 @@ using Arena;
 using Common;
 using OpenSeat;
 using Simulation;
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace Tests
@@ -124,8 +125,9 @@ namespace Tests
         {
             using TempFolder folder = new();
             string net = folder.AbcNet();
+            // Read without the net, so each is refused for the file's own fault (a bad hash would fail the net check anyway)
             void Refused(string name, JsonObject fields) =>
-                Assert.Throws<ArgumentException>(() => TunedSearch.Choose(folder.Settings(name, fields), net));
+                Assert.Throws<ArgumentException>(() => TunedSearch.Load(folder.Settings(name, fields)));
 
             // Each required field missing
             foreach (string field in new[] { "net_sha256", "exploration", "prior_temperature", "first_play_reduction" })
@@ -189,6 +191,32 @@ namespace Tests
                 Assert.Equal(Aru1cjq2Tuned, SettingsOf(Assert.IsType<InformationSetMCTSAgent>(Seats.CreateAgent(kind, 1, state, AgentSettings.Default, true)).Search));
             // Also with one budget for all seats
             Assert.Equal(Aru1cjq2Tuned, SettingsOf(Assert.IsType<InformationSetMCTSAgent>(Seats.CreateAgent(SeatKind.PIMCHard, 2, state, new AgentSettings(null, 500, OpponentModel.MaxN), true)).Search));
+        }
+
+        [SkippableFact]
+        public void ASettingsFileIsFoundNextToTheProgramFromAnyFolder()
+        {
+            TestUtil.SkipWithoutModel();
+            Skip.If(TunedSearch.DeployedChoice == TunedSearch.DefaultChoice, "No settings file is deployed.");
+            using TempFolder folder = new();
+            // The agent started in another folder: the call names the deployed settings and net by file name only, both
+            // found next to the program
+            ProcessStartInfo start = new("dotnet")
+            {
+                WorkingDirectory = folder.Path, UseShellExecute = false,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            foreach (string argument in new[] { Path.Combine(AppContext.BaseDirectory, "OpenSeat.dll"), "agent", "--search", TunedSearch.DeployedChoice,
+                "--net", StateValueNet.DefaultModelFile, "--provider", "cpu", "--iterations", "16" })
+                start.ArgumentList.Add(argument);
+            using Process agent = Process.Start(start)!;
+            Task<string> output = agent.StandardOutput.ReadToEndAsync();
+            // No referee: the agent ends with the end of its input
+            agent.StandardInput.Close();
+            string said = agent.StandardError.ReadToEnd();
+            Assert.True(agent.WaitForExit(60_000), "The agent didn't end with its input.");
+            Assert.True(agent.ExitCode == 0, $"The agent ended with {agent.ExitCode}: {said}");
+            output.Wait();
         }
 
         // The before message of a game, as a referee sends it, for seat 3 (the recording names no seat)
