@@ -75,7 +75,17 @@ async function drawOnce(canvas, url) {
   document.body.dataset.fitOff = off.toFixed(3);
   canvas.style.width = `${view.display[0]}px`;
   canvas.style.height = `${view.display[1]}px`;
-  drawFrame(canvas, view);
+  // The client's own input of that frame: its dialog with the choices in it, its build mode, its ghosts at their pulse
+  const ui = view.ui ?? {};
+  Object.assign(UIState, {
+    buildMode: ui.buildMode ?? null, dialog: ui.dialog ?? null, discard: { ...UIState.discard, ...(ui.discard ?? {}) }, victimTile: ui.victimTile ?? -1,
+    tradeGive: ui.tradeGive ?? null, tradeGet: ui.tradeGet ?? null, plentyFirst: ui.plentyFirst ?? null, plentySecond: ui.plentySecond ?? null,
+    mouse: { x: -1, y: -1 }, hud: { x: -1, y: -1 },
+  });
+  const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
+  const overlay = { ghosts, hovered: null, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: ui.pulseTime ?? 0 };
+  beginFrame();
+  drawFrame(canvas, view, overlay);
   document.body.dataset.drawn = "true";
 }
 

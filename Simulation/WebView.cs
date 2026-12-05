@@ -69,7 +69,7 @@ namespace Simulation
         /// <summary>
         /// An open trade offer: who offers what for what, each seat's answer so far, who answers next
         /// </summary>
-        private static JsonObject TradeView(TradeOffer offer) => new()
+        public static JsonObject TradeView(TradeOffer offer) => new()
         {
             ["offerer"] = offer.Offerer,
             ["give"] = Cards(offer.Give),

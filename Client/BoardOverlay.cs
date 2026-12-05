@@ -96,6 +96,11 @@ namespace Client
         public IReadOnlyList<int> RolledTiles => _rolledTiles;
         public float RollAge => _rollAge;
 
+        /// <summary>
+        /// The seconds the ghosts' pulse has run (the web client's view takes its phase)
+        /// </summary>
+        public float PulseTime => _time;
+
         public void ShowRoll(IEnumerable<int> tileIndices)
         {
             _rolledTiles.Clear();

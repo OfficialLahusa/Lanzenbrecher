@@ -54,6 +54,43 @@ namespace Client
                 ["actions"] = ActionsView(),
                 ["roll"] = RollView(),
                 ["hand"] = HandView(),
+                // The human's moves and an open offer as the server sends them, and this screen's own input
+                ["legal"] = HumanToAct is int human ? Simulation.WebMoves.Legal(State, human) : null,
+                ["pendingTrade"] = State.Turn.PendingTrade is TradeOffer offer ? Simulation.WebView.TradeView(offer) : null,
+                ["ui"] = InputView(),
+            };
+        }
+
+        /// <summary>
+        /// The human's input on this screen: the build mode, the open dialog with its choices, the ghosts' pulse
+        /// </summary>
+        private JsonObject InputView()
+        {
+            JsonObject discard = [];
+            ResourceCardType[] types = [.. CardTypeExtensions.ResourceTypes];
+            for (int i = 0; i < types.Length; i++) discard[types[i].ToString()] = _discardSelection[i];
+            return new JsonObject
+            {
+                ["buildMode"] = _buildMode == BuildMode.None ? null : _buildMode.ToString().ToLowerInvariant(),
+                ["dialog"] = _dialog switch
+                {
+                    Dialog.Discard => "discard",
+                    Dialog.Victim => "victim",
+                    Dialog.Trade => "trade",
+                    Dialog.Offer => "offer",
+                    Dialog.DevelopmentCard => "development",
+                    Dialog.YearOfPlenty => "plenty",
+                    Dialog.Monopoly => "monopoly",
+                    Dialog.NewGame => "newgame",
+                    _ => null
+                },
+                ["discard"] = discard,
+                ["victimTile"] = _victimTile,
+                ["tradeGive"] = _tradeGive?.ToString(),
+                ["tradeGet"] = _tradeGet?.ToString(),
+                ["plentyFirst"] = _plentyFirst?.ToString(),
+                ["plentySecond"] = _plentySecond?.ToString(),
+                ["pulseTime"] = _overlay.PulseTime,
             };
         }
 
