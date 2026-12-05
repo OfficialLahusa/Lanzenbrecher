@@ -224,6 +224,12 @@ namespace Client
                     case SeparatorEntry:
                         lines.Add(new JsonObject { ["separator"] = true });
                         break;
+                    case RoundEntry round:
+                        // A separator, the round as a plain wrapped line, a separator
+                        lines.Add(new JsonObject { ["separator"] = true });
+                        lines.Add(new JsonObject { ["wrapped"] = round.GetText(), ["color"] = Rgba(UI.Theme.TextSoft) });
+                        lines.Add(new JsonObject { ["separator"] = true });
+                        break;
                     case SentenceEntry sentence:
                         JsonArray segments = [];
                         foreach ((string text, Color color) in sentence.VisibleSegments) segments.Add(new JsonArray(text, Rgba(color)));
