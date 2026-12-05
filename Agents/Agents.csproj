@@ -63,15 +63,21 @@
   </Target>
 
   <Target Name="CheckDeployedSearch" BeforeTargets="Build">
+    <!-- MSBuild compares strings ignoring case, TunedSearch.Choose doesn't: default only in lower case -->
+    <PropertyGroup>
+      <_DeployedSearchIsDefault>$([System.String]::Equals('$(StateValueNetSearch)', 'default'))</_DeployedSearchIsDefault>
+    </PropertyGroup>
     <Error Condition="'$(StateValueNetSearch)' == ''" Text="StateValueNetSearch names no search settings for the seats: default, or a settings file in Agents/Search." />
+    <Error Condition="'$(StateValueNetSearch)' == 'default' And '$(_DeployedSearchIsDefault)' != 'True'" Text="StateValueNetSearch is $(StateValueNetSearch): write default in lower case, as the programs read it." />
     <Error Condition="'$(StateValueNetSearch)' != 'default' And !Exists('$(StateValueNetSearchPath)')" Text="The search settings $(StateValueNetSearch) (StateValueNetSearch) are missing in Agents/Search." />
     <PropertyGroup Condition="'$(StateValueNetSearch)' != 'default'">
-      <_DeployedSearchText>$([System.IO.File]::ReadAllText('$(StateValueNetSearchPath)').ToLowerInvariant())</_DeployedSearchText>
+      <!-- The net's hash as the file's net_sha256 (spaces left out), not just anywhere in it, e.g. in the tuned text -->
+      <_DeployedSearchText>$([System.IO.File]::ReadAllText('$(StateValueNetSearchPath)').ToLowerInvariant().Replace(' ', ''))</_DeployedSearchText>
       <_DeployedNetHash>$(StateValueNetModelSha256.ToLowerInvariant())</_DeployedNetHash>
-      <_DeployedSearchFits>$(_DeployedSearchText.Contains($(_DeployedNetHash)))</_DeployedSearchFits>
+      <_DeployedSearchFits>$(_DeployedSearchText.Contains('"net_sha256":"$(_DeployedNetHash)"'))</_DeployedSearchFits>
     </PropertyGroup>
     <Error Condition="'$(StateValueNetSearch)' != 'default' And '$(_DeployedSearchFits)' != 'True'"
-           Text="The search settings $(StateValueNetSearch) were not tuned for the deployed net $(StateValueNetModel) (its SHA-256 is not in them): choose default or the settings tuned for it." />
+           Text="The search settings $(StateValueNetSearch) were not tuned for the deployed net $(StateValueNetModel) (its net_sha256 is another net's): choose default or the settings tuned for it." />
   </Target>
 
   <Target Name="WarnAboutMissingValueNet" BeforeTargets="Build" Condition="!Exists('$(StateValueNetModelPath)')">
