@@ -248,11 +248,13 @@ class LabelThreadsTest(unittest.TestCase):
     def test_a_bad_or_missing_label_stops_threaded_and_serial(self):
         entry_idx, _, subdir_name, entry_name = self.index[17]
         label = os.path.join(self.base, subdir_name, "output", entry_name + ".txt")
-        with open(label, "w") as file:
-            file.write("0.25\n0.25\n0.25\n")
-        for threads in (1, 4):
-            with self.assertRaises(ValueError, msg=f"{threads} threads"):
-                self.win_rates(threads, 5)
+        # Three values don't fit the row, one would spread over all four seats and five would be cut: each stops
+        for text in ("0.25\n0.25\n0.25\n", "0.6\n", "0.2\n0.2\n0.2\n0.2\n0.2\n"):
+            with open(label, "w") as file:
+                file.write(text)
+            for threads in (1, 4):
+                with self.assertRaises(ValueError, msg=f"{threads} threads, label {text!r}"):
+                    self.win_rates(threads, 5)
         os.remove(label)
         for threads in (1, 4):
             with self.assertRaises(FileNotFoundError, msg=f"{threads} threads"):

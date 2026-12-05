@@ -133,8 +133,12 @@ def vectorize_win_rates(base_path: Path, index, output_dir: Path = Path("."), th
         """Writes the labels of index[start:start + block] into their entries' rows and returns how many it read"""
         entries = index[start:start + block]
         for entry_idx, _, subdir_name, entry_name in entries:
-            # A label of another length stops here (it doesn't fit the row), as a missing one does
-            win_rate_matrix[entry_idx, :] = read_win_rates(base_path / subdir_name / "output" / (entry_name + ".txt"))
+            label_path = base_path / subdir_name / "output" / (entry_name + ".txt")
+            win_rates = read_win_rates(label_path)
+            # A label of another length stops here, as a missing one does (a single value would otherwise fill all four seats)
+            if win_rates.shape != (4,):
+                raise ValueError(f"The label {label_path} holds {win_rates.size} win rates instead of 4")
+            win_rate_matrix[entry_idx, :] = win_rates
         return len(entries)
 
     # The index in blocks, read by a thread pool with threads > 1 (each block writes only its own entries' rows)
