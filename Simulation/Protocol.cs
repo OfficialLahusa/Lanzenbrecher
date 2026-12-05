@@ -22,6 +22,12 @@ namespace Simulation
         public const string Path = "/match";
 
         /// <summary>
+        /// Where the web client connects: the same hello, then views of the game as JSON instead of the match's events
+        /// (see SimulationServer.ServeWebAsync and WebView)
+        /// </summary>
+        public const string WebPath = "/web";
+
+        /// <summary>
         /// The version of the messages and the game states in them. Bump it whenever a client or server of another version
         /// would read them wrongly (new fields of the state are ignored silently, e.g. an open trade offer): both sides then
         /// refuse each other with a message instead. Messages without a version are version 0.

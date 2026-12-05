@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
 namespace Simulation
@@ -100,7 +102,17 @@ namespace Simulation
 
             SimulationServer server = new SimulationServer(match, config, configPath, certificate, app);
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20), KeepAliveTimeout = TimeSpan.FromSeconds(60) });
+            // The web client's files (Web/ with the client's atlas and fonts, copied next to the program as wwwroot), if there
+            string webRoot = System.IO.Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            if (Directory.Exists(webRoot))
+            {
+                PhysicalFileProvider files = new(webRoot);
+                app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+                // Revalidated at every load (by the files' ETag), so a page never runs scripts older than the server's
+                app.UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache" });
+            }
             app.Map(Protocol.Path, server.HandleAsync);
+            app.Map(Protocol.WebPath, server.HandleWebAsync);
             match.HostCommand += server.OnHostCommand;
 
             await app.StartAsync();
@@ -138,7 +150,7 @@ namespace Simulation
             try
             {
                 using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
-                await ServeAsync(context, socket);
+                await ServeAsync(context, socket, web: false);
             }
             finally
             {
@@ -146,7 +158,54 @@ namespace Simulation
             }
         }
 
-        private async Task ServeAsync(HttpContext context, WebSocket socket)
+        /// <summary>
+        /// The web client's connection: only from the page this server serves (the browser's Origin is the server's own), then
+        /// the same hello and tokens as the match's clients, and views of the game instead of its events
+        /// </summary>
+        private async Task HandleWebAsync(HttpContext context)
+        {
+            if (!context.WebSockets.IsWebSocketRequest)
+            {
+                context.Response.StatusCode = 400;
+                await context.Response.WriteAsync("Lanzenbrecher web client: connect with a WebSocket.");
+                return;
+            }
+
+            // Browsers send the page's origin: a page from anywhere else can't open the match behind the user's back
+            if (!IsOwnOrigin(context.Request))
+            {
+                context.Response.StatusCode = 403;
+                return;
+            }
+
+            if (Interlocked.Increment(ref _pending) > _config.MaxConnections)
+            {
+                Interlocked.Decrement(ref _pending);
+                context.Response.StatusCode = 503;
+                return;
+            }
+
+            try
+            {
+                using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
+                await ServeAsync(context, socket, web: true);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pending);
+            }
+        }
+
+        /// <summary>
+        /// Whether a request's Origin is the server itself (scheme, host and port of the request), as for a page it served
+        /// </summary>
+        internal static bool IsOwnOrigin(HttpRequest request)
+        {
+            string? origin = request.Headers.Origin;
+            return !string.IsNullOrEmpty(origin) && string.Equals(origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task ServeAsync(HttpContext context, WebSocket socket, bool web)
         {
             string? helloText;
             using (CancellationTokenSource helloTimeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted))
@@ -190,6 +249,11 @@ namespace Simulation
             }
 
             Connection connection = new Connection { Socket = socket, Session = session, TokenHash = tokenHash };
+            if (web)
+            {
+                await ServeWebAsync(connection);
+                return;
+            }
             Action<MatchEvent, string?> listener = (e, to) =>
             {
                 if (!Match.IsFor(to, session)) return;
@@ -241,6 +305,89 @@ namespace Simulation
             {
                 _match.Published -= listener;
                 lock (_lock) _connections.Remove(session.Id);
+                connection.Outgoing.Writer.TryComplete();
+                await sending;
+                SendSessionsToAdmins();
+            }
+        }
+
+        /// <summary>
+        /// Serves a web client: the session's events applied to its own copy of the match away from the match's thread, and a
+        /// view of that copy (WebView) sent whenever no further events wait, so a burst of moves costs one view. The browser
+        /// sends no moves yet: its messages are read and dropped until it closes.
+        /// </summary>
+        private async Task ServeWebAsync(Connection connection)
+        {
+            SessionInfo session = connection.Session;
+            Channel<MatchEvent> events = Channel.CreateUnbounded<MatchEvent>();
+            Action<MatchEvent, string?> listener = (e, to) =>
+            {
+                if (!Match.IsFor(to, session)) return;
+                events.Writer.TryWrite(e);
+                if (events.Reader.Count > MaxQueuedMessages) connection.Closing.Cancel();
+            };
+
+            lock (_lock)
+            {
+                _connections[session.Id] = connection;
+                _known[session.Id] = (connection.TokenHash, session);
+            }
+            _match.Subscribe(session, listener, snapshot =>
+            {
+                events.Writer.TryWrite(new WelcomeEvent(session));
+                events.Writer.TryWrite(snapshot);
+            });
+            SendSessionsToAdmins();
+
+            // Whose hidden information the page shows, as the C# client's Viewer: a seat's own, everything for an admin,
+            // nobody's for a spectator
+            byte[] online = [80, 220, 120, 255];
+            WebViewer who = session.Role switch
+            {
+                Role.Player or Role.Agent => new WebViewer(session.Seat, HumanSeat: session.Seat, Network: $"Online as seat {session.Seat + 1}", NetworkDot: online),
+                Role.Admin => new WebViewer(null, Network: "Online as admin", NetworkDot: online),
+                _ => new WebViewer(Common.BeliefTracker.Public, Network: "Watching online", NetworkDot: online),
+            };
+            Task viewing = Task.Run(async () =>
+            {
+                ClientGame game = new();
+                try
+                {
+                    while (await events.Reader.WaitToReadAsync(connection.Closing.Token))
+                    {
+                        while (events.Reader.TryRead(out MatchEvent? e)) game.Apply(e);
+                        connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The connection closed
+                }
+                catch (Exception e)
+                {
+                    connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = $"The view failed: {e.Message}" }.ToJsonString());
+                    connection.Closing.Cancel();
+                }
+            });
+
+            Task sending = SendLoopAsync(connection);
+            try
+            {
+                while (!connection.Closing.IsCancellationRequested)
+                {
+                    if (await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes) == null) break;
+                }
+            }
+            catch (Exception e) when (e is WebSocketException or OperationCanceledException)
+            {
+                // The connection broke or was closed
+            }
+            finally
+            {
+                _match.Published -= listener;
+                lock (_lock) _connections.Remove(session.Id);
+                events.Writer.TryComplete();
+                await viewing;
                 connection.Outgoing.Writer.TryComplete();
                 await sending;
                 SendSessionsToAdmins();
