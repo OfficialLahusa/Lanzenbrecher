@@ -30,7 +30,7 @@ namespace Tests
             return replay;
         }
 
-        private static Vector2 At(JsonNode? endpoint) => new((float)endpoint!["at"]![0]!, (float)endpoint["at"]![1]!);
+        private static Vector2 At(JsonNode? endpoint) => new((float)(double)endpoint!["at"]![0]!, (float)(double)endpoint["at"]![1]!);
         private static string?[] Cards(JsonArray flights) => [.. flights.Select(f => (string?)f!["card"])];
 
         [Fact]
