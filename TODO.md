@@ -29,7 +29,9 @@
 		- Stand 2026-12-06: Web/ als Canvas-Port des HUD (Play-Modus, Dialoge, Endbildschirm statt SVG und HTML, so gleicht er dem Client), der Server baut die Sicht pro Seite (WebView, /web) und nimmt Züge als Beschreibungen (WebMoves) => gegen die Screenshots des Clients ~1 % der Pixel abweichend (17 Szenen bei 1920x1080 und 2560x1369), ganze Partien gegen Bots im Browser, Handy-Layout als erste Fassung. Offen: Spectate und Edit, Angebote an Spieler und Gegenangebote, Dialoge fürs Handy
 	- Der C#-Client bleibt die Obermenge (Analyse, Eval-Bar, Playouts), der Web-Client deckt Spielen, Zuschauen und Edit ab; Spielsitz ggf. als Open Seat Agent (dann auch unter fremden Schiedsrichtern), Lobby/Zuschauen/Edit im eigenen Protokoll
 	- Öffentliche Räume und Discord Activity umgesetzt (Branch discord-2026-12-06): Räume mit Code im Link (play.lanzenbrecher.de/K7QX4), Lobby (die ersten vier sitzen, Host wählt Bots, startet, sperrt, entfernt), Bots für leere Sitze und für Abwesende nach 60 s, Discord-Anmeldung und Instanz serverseitig geprüft, Gäste per Link auch in Discord-Räumen, Admin-Seite (/admin) mit allen Räumen
-		- Offen: Discord-App im Developer Portal, SDK per npm vendoren, Live-Test in Discord (Origin, /.proxy, Pfade der Skripte), nicht verteilte Activities starten laut Doku nur Team-Mitglieder
+		- Discord-SDK 2.5.0 per npm und esbuild in Web/vendor (Lizenzen daneben), Seitenlogik per node --test
+		- Offen: Discord-App im Developer Portal, Live-Test in Discord (Origin, /.proxy, Pfade der Skripte), nicht verteilte Activities starten laut Doku nur Team-Mitglieder
+		- Offen: Raum-Links, die in Discord die Activity öffnen (discord.com/activities/APP?custom_id=CODE, shareLink im SDK)
 - Early Return in weitere Action Validation Checks einbauen, um so früh wie möglich zu failen
 - Kommentarsprache vereinheitlichen: nur TODO.md ist deutsch, alles andere (v. a. Code-Kommentare) englisch
 - Hidden Information (bisher sahen Agents alle Hände, VP-Karten und die Dev Bank, die Nets sind darauf trainiert)

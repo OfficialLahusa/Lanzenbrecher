@@ -22,16 +22,25 @@ export async function signInWithDiscord(clientId) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.access_token) throw new Error(data.error ?? "Discord didn't accept the sign-in.");
   await sdk.commands.authenticate({ access_token: data.access_token });
-  return { sdk, accessToken: data.access_token, instanceId: sdk.instanceId };
+  // customId: what a link that launched the activity carried (a game's code, see discordLink), or null
+  return { sdk, accessToken: data.access_token, instanceId: sdk.instanceId, customId: sdk.customId ?? null };
 }
 
-// Discord's own invite dialog, in a server's channel (Discord refuses it in direct messages). Returns whether it opened
-export async function openDiscordInvite(sdk) {
-  if (!sdk?.guildId) return false;
+// Discord's share dialog with a link to the game (custom_id = its code): whoever clicks it lands in this game, from any
+// channel or direct message. Where Discord can't share links, its invite dialog to this channel's activity instead (only
+// in a server's channel). Returns whether either opened
+export async function shareGame(sdk, code) {
+  if (!sdk) return false;
   try {
-    await sdk.commands.openInviteDialog();
+    await sdk.commands.shareLink({ message: `Join my game of Lanzenbrecher (code ${code})`, custom_id: code });
     return true;
   } catch {
-    return false;
+    if (!sdk.guildId) return false;
+    try {
+      await sdk.commands.openInviteDialog();
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

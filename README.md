@@ -23,6 +23,8 @@ The codebase is divided into several projects:
 - **SelfPlayCollector:** Self-play data generator CLI: many games played at once by MCTS on one value net, recording positions with the search's values and visits, and every game as a save file.
 - **Server:** Dedicated simulation server: hosts a match over WebSockets with token-based roles and an admin console.
 - **Simulation:** The game as an authoritative match (history, undo, edits, agents playing their seats) with an event stream that clients follow, the WebSocket protocol, the server and the in-process and remote clients.
+- **Web:** The web client: the game in the browser (canvas and plain JavaScript modules, no build step), the rooms' lobby and the Discord activity. `npm test` runs the tests of its logic, and Discord's SDK is vendored into `Web/vendor` with `npm ci --ignore-scripts` and `npm run vendor`.
+- **Website:** The landing page of lanzenbrecher.de, static and without scripts.
 
 ## Client
 The client has three modes, switched at the top left (or with F1-F3):

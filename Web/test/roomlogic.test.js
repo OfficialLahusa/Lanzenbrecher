@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode } from "../src/roomlogic.js";
 
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
@@ -87,4 +87,15 @@ test("nobody seated: no start; during a game: no seats to take and no watching",
 test("bot levels read as words", () => {
   assert.equal(levelLabel("medium"), "Medium");
   assert.equal(levelLabel(""), "");
+});
+
+test("a game's Discord link launches the activity with its code, and a launch's code is read as a typed one", () => {
+  assert.equal(discordLink("1234567890", "K7QX4"), "https://discord.com/activities/1234567890?custom_id=K7QX4");
+  assert.equal(discordLink("1234567890", "k7qx4"), "https://discord.com/activities/1234567890?custom_id=K7QX4");
+  assert.equal(discordLink(null, "K7QX4"), null);
+  assert.equal(discordLink("12345&x=1", "K7QX4"), null);
+  assert.equal(discordLink("1234567890", "K7QX"), null);
+  assert.equal(linkedCode("k7qx4"), "K7QX4");
+  // Links made in the developer portal carry other ids, and most launches none
+  for (const other of ["social012025", "", null, undefined]) assert.equal(linkedCode(other), null);
 });

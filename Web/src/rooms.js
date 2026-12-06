@@ -4,8 +4,8 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength } from "./roomlogic.js";
-import { signInWithDiscord, openDiscordInvite } from "./discord.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode } from "./roomlogic.js";
+import { signInWithDiscord, shareGame } from "./discord.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
@@ -88,6 +88,22 @@ function el(tag, className, text, ...children) {
   if (text !== undefined && text !== null) node.textContent = String(text);
   for (const child of children) if (child) node.append(child);
   return node;
+}
+
+// A button that copies a text. Without the clipboard (some frames don't allow it) the text goes into the field, selected to
+// copy by hand
+function copyButton(label, text, field) {
+  const copy = button(label, async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+    } catch {
+      field.value = text;
+      field.focus();
+      copy.textContent = "Selected";
+    }
+  });
+  return copy;
 }
 
 function button(label, onClick, className = "", disabled = false) {
@@ -223,7 +239,11 @@ async function startDiscord(ctx) {
     if (!ctx.config.discordClientId) throw new Error("This server has no Discord activity.");
     const signedIn = await signInWithDiscord(ctx.config.discordClientId);
     ctx.sdk = signedIn.sdk;
-    openRoom(ctx, { type: "hello", discord: { accessToken: signedIn.accessToken, instanceId: signedIn.instanceId } }, (m) => showFailure(ctx, m));
+    // Launched by a game's link: the server brings this activity's users into that game, if it is still open
+    const discord = { accessToken: signedIn.accessToken, instanceId: signedIn.instanceId };
+    const linked = linkedCode(signedIn.customId);
+    if (linked) discord.room = linked;
+    openRoom(ctx, { type: "hello", discord }, (m) => showFailure(ctx, m));
   } catch (error) {
     showFailure(ctx, error.message ?? String(error));
   }
@@ -334,23 +354,17 @@ function showLobby(ctx) {
   const model = lobbyModel(room);
   const command = (what, extra = {}) => send(ctx, { type: "room", do: what, ...extra });
 
-  // The link to share, copied with a click, in Discord also Discord's own invite
+  // The link to share, copied with a click. In Discord also Discord's share dialog with a link that opens the activity in
+  // this game, and in a browser that link to copy, where the server has the activity
   const link = el("input");
   link.readOnly = true;
-  link.value = room.link ?? ctx.link ?? "";
+  const webLink = room.link ?? ctx.link ?? "";
+  link.value = webLink;
   link.addEventListener("focus", () => link.select());
-  const copy = button("Copy link", async () => {
-    try {
-      await navigator.clipboard.writeText(link.value);
-      copy.textContent = "Copied";
-    } catch {
-      // Without the clipboard (some frames don't allow it) the link is selected to copy by hand
-      link.focus();
-      copy.textContent = "Selected";
-    }
-  });
-  const invite = el("div", "row", null, link, copy,
-    ctx.sdk?.guildId ? button("Invite from Discord", () => openDiscordInvite(ctx.sdk)) : null);
+  const inDiscord = !ctx.discord ? discordLink(ctx.config.discordClientId, room.code) : null;
+  const invite = el("div", "row", null, link, copyButton("Copy link", webLink, link),
+    ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code)) : null,
+    inDiscord ? copyButton("Copy Discord link", inDiscord, link) : null);
 
   const seats = model.seats.map((s) => {
     const disc = el("span", "disc", s.seat + 1);

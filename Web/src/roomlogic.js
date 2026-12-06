@@ -13,6 +13,17 @@ export function normalizeCode(text) {
   return code.length === CodeLength && [...code].every((c) => CodeAlphabet.includes(c)) ? code : null;
 }
 
+// A game's link in Discord: it launches the activity wherever it is clicked and hands it the code (custom_id), so the
+// activity's users join that game. Null without the app's ID or a code
+export function discordLink(clientId, code) {
+  const game = normalizeCode(code);
+  return /^\d{1,30}$/.test(String(clientId ?? "")) && game ? `https://discord.com/activities/${clientId}?custom_id=${game}` : null;
+}
+
+// The game an activity was launched for (the custom_id of its link), or null: links made in Discord's developer portal
+// carry other ids, and most launches none
+export const linkedCode = (customId) => normalizeCode(customId);
+
 // A new secret that brings a guest back to their seat: 24 random bytes as URL-safe base64, 32 characters
 export function newSecret(randomBytes) {
   let binary = "";

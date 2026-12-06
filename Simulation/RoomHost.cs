@@ -61,6 +61,8 @@ namespace Simulation
             // One command of the room at a time, so a start and a way back to the lobby can't cross
             public readonly SemaphoreSlim Gate = new(1, 1);
             public readonly List<Page> Pages = [];
+            // The Discord activity instances whose users come here: the one that opened the room, and those launched by its link
+            public readonly List<string> Instances = [];
         }
 
         // Tells a page's loop to look at the room again
@@ -286,14 +288,25 @@ namespace Simulation
                 DiscordUser? user = await _discord.GetUserAsync(token, cancellation);
                 if (user == null) return (null, null, null, "Discord didn't confirm who you are.");
                 if (!await _discord.IsInInstanceAsync(instance, user.Id, cancellation)) return (null, null, null, "Discord doesn't list you in this activity.");
+                // The game a link launched the activity for (its custom_id), if the page passes one on
+                string? linked = RoomCodes.Normalize(Text(discord["room"]));
                 lock (_lock)
                 {
-                    if (!_instances.TryGetValue(instance, out Entry? entry))
+                    if (_instances.TryGetValue(instance, out Entry? entry)) return JoinLocked(entry, $"discord:{user.Id}", user.Name, now);
+                    // A new instance launched by a game's link comes to that game while it is open. Bound to it only once
+                    // someone got in, so a refusal (a locked game) leaves the instance free for a game of its own
+                    if (linked != null && _rooms.TryGetValue(linked, out Entry? open))
                     {
-                        if (CreateLocked(instance, null, now) is not Entry created) return (null, null, null, FullRefusal);
-                        entry = created;
+                        (Entry? joined, RoomMember? member, Page? page, string? refusal) = JoinLocked(open, $"discord:{user.Id}", user.Name, now);
+                        if (joined != null)
+                        {
+                            _instances[instance] = open;
+                            open.Instances.Add(instance);
+                        }
+                        return (joined, member, page, refusal);
                     }
-                    return JoinLocked(entry, $"discord:{user.Id}", user.Name, now);
+                    if (CreateLocked(instance, null, now) is not Entry created) return (null, null, null, FullRefusal);
+                    return JoinLocked(created, $"discord:{user.Id}", user.Name, now);
                 }
             }
 
@@ -343,7 +356,11 @@ namespace Simulation
             do code = RoomCodes.New(); while (_rooms.ContainsKey(code));
             Entry entry = new(new Room(code, instance, _config.DefaultBots, _rules, now), creator, now);
             _rooms[code] = entry;
-            if (instance != null) _instances[instance] = entry;
+            if (instance != null)
+            {
+                _instances[instance] = entry;
+                entry.Instances.Add(instance);
+            }
             return entry;
         }
 
@@ -695,7 +712,7 @@ namespace Simulation
             {
                 if (ifIdle is (DateTime now, TimeSpan idle) && !entry.Room.IsIdle(now, idle)) return;
                 if (!_rooms.Remove(entry.Room.Code)) return;
-                if (entry.Room.InstanceId is string instance) _instances.Remove(instance);
+                foreach (string instance in entry.Instances) _instances.Remove(instance);
                 match = entry.Match;
                 entry.Match = null;
             }
