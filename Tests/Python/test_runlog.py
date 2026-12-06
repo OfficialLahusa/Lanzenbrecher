@@ -447,7 +447,7 @@ class RunlogTest(unittest.TestCase):
             os.chdir(previous)
 
     def commit_in(self, checkout, message):
-        """An empty commit in checkout under a throwaway identity; returns its hash"""
+        """A commit of what is staged in checkout (empty if nothing is) under a throwaway identity; returns its hash"""
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message],
                        cwd=checkout, check=True)
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=checkout, capture_output=True, text=True, check=True).stdout.strip()
