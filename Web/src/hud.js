@@ -4,7 +4,7 @@
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "./input.js";
-import { drawDialogs } from "./dialogs.js";
+import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, line, drawText, textSize, textCentered, textRight,
@@ -27,6 +27,7 @@ export function drawHUD(ctx, view, display) {
   }
   drawRollLabel(ctx, view, display);
   drawDialogs(ctx, view, display);
+  drawEndScreen(ctx, view, display);
 }
 
 function drawTopBar(ctx, view) {

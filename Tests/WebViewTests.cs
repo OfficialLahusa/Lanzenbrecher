@@ -6,45 +6,59 @@ namespace Tests
 {
     /// <summary>
     /// The web client's view as the server builds it (Simulation.WebView) against the view the C# client wrote of the same
-    /// game (Fixtures/Web: the main scene at seed 7, written by Client --scene main --export-view, with the match's snapshot
-    /// beside it): the server's view of that game has to be the client's, part for part
+    /// game (Fixtures/Web, written by Client --scene NAME --seed 7 --export-view, with the match's snapshot beside it): the
+    /// main scene in Orange's turn and the endgame scene after the game: the server's view of each game has to be the
+    /// client's, part for part
     /// </summary>
     public class WebViewTests
     {
-        private static JsonNode ClientView() => JsonNode.Parse(File.ReadAllText(TestUtil.FixturePath("Web", "main.view.json")))!;
+        private static JsonNode ClientView(string scene = "main") => JsonNode.Parse(File.ReadAllText(TestUtil.FixturePath("Web", $"{scene}.view.json")))!;
 
-        private static ClientGame SceneGame()
+        private static ClientGame SceneGame(string scene = "main")
         {
             ClientGame game = new();
-            game.Apply(Protocol.DeserializeEvent(File.ReadAllText(TestUtil.FixturePath("Web", "main.snapshot.json"))));
+            game.Apply(Protocol.DeserializeEvent(File.ReadAllText(TestUtil.FixturePath("Web", $"{scene}.snapshot.json"))));
             return game;
         }
 
-        // Orange is the human at this screen and on turn (Play mode)
-        private static JsonObject ServerView(ClientGame game) => WebView.Build(game, new WebViewer(Viewer: 3, HumanSeat: 3, Network: "Local game"));
+        // Orange is the human at this screen (Play mode): on turn in the main scene, and after the game the screen shows
+        // everything (the client's Viewer is null once the game has ended)
+        private static JsonObject ServerView(ClientGame game, string scene = "main") =>
+            WebView.Build(game, new WebViewer(Viewer: scene == "endgame" ? null : 3, HumanSeat: 3, Network: "Local game"));
 
         private static string Text(JsonNode? node) => node?.ToJsonString() ?? "null";
 
         [Theory]
-        [InlineData("seats")]
-        [InlineData("banner")]
-        [InlineData("log")]
-        [InlineData("bank")]
-        [InlineData("actions")]
-        [InlineData("roll")]
-        [InlineData("hand")]
-        public void TheServersViewIsTheClients(string part)
+        [InlineData("main", "seats")]
+        [InlineData("main", "banner")]
+        [InlineData("main", "log")]
+        [InlineData("main", "bank")]
+        [InlineData("main", "actions")]
+        [InlineData("main", "roll")]
+        [InlineData("main", "hand")]
+        [InlineData("main", "legal")]
+        [InlineData("main", "end")]
+        [InlineData("endgame", "seats")]
+        [InlineData("endgame", "banner")]
+        [InlineData("endgame", "log")]
+        [InlineData("endgame", "bank")]
+        [InlineData("endgame", "roll")]
+        [InlineData("endgame", "hand")]
+        [InlineData("endgame", "end")]
+        public void TheServersViewIsTheClients(string scene, string part)
         {
             // Through text both ways, so numbers compare as the JSON they are sent as
-            JsonNode server = JsonNode.Parse(ServerView(SceneGame()).ToJsonString())!;
-            Assert.Equal(Text(ClientView()[part]), Text(server[part]));
+            JsonNode server = JsonNode.Parse(ServerView(SceneGame(scene), scene).ToJsonString())!;
+            Assert.Equal(Text(ClientView(scene)[part]), Text(server[part]));
         }
 
-        [Fact]
-        public void TheServersBoardIsTheClients()
+        [Theory]
+        [InlineData("main")]
+        [InlineData("endgame")]
+        public void TheServersBoardIsTheClients(string scene)
         {
-            JsonObject client = ClientView()["board"]!.AsObject();
-            JsonObject server = JsonNode.Parse(ServerView(SceneGame()).ToJsonString())!["board"]!.AsObject();
+            JsonObject client = ClientView(scene)["board"]!.AsObject();
+            JsonObject server = JsonNode.Parse(ServerView(SceneGame(scene), scene).ToJsonString())!["board"]!.AsObject();
             // Everything but the age of the roll's rings, which each client times itself
             foreach ((string key, JsonNode? value) in client)
             {
@@ -68,6 +82,10 @@ namespace Tests
             Assert.Equal(8u, (uint)client["seats"]![0]!["hand"]!["count"]!);
             Assert.False((bool)client["seats"]![0]!["hand"]!["shown"]!);
             Assert.Equal("Your turn", (string)client["banner"]!["headline"]!);
+            Assert.True(client["legal"]!["placements"]!.AsArray().Count == 0 && (bool)client["legal"]!["end"]!);
+            JsonNode end = ClientView("endgame")["end"]!;
+            Assert.Equal(4, end["rows"]!.AsArray().Count);
+            Assert.True((int)end["rows"]![0]!["total"]! >= 10);
         }
 
         [Fact]

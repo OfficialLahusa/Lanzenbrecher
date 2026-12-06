@@ -56,7 +56,32 @@ namespace Simulation
                 // The human's moves now (WebMoves), and an open trade offer, which everyone sees
                 ["legal"] = human is int p ? WebMoves.Legal(state, p) : null,
                 ["pendingTrade"] = state.Turn.PendingTrade is TradeOffer offer ? TradeView(offer) : null,
+                ["end"] = state.HasEnded ? EndView(state, game.Seats[state.Turn.PlayerIndex] == SeatKind.Human ? "a human" : Simulation.Seats.Name(game.Seats[state.Turn.PlayerIndex])) : null,
             };
+        }
+
+        /// <summary>
+        /// The end of a game: the winner, the rounds, who played the winner, and every seat's points by where they came from,
+        /// highest first (GameScreen.DrawEndScreen)
+        /// </summary>
+        public static JsonObject EndView(GameState state, string winnerPlayedBy)
+        {
+            JsonArray rows = [];
+            foreach (int seat in Enumerable.Range(0, state.Players.Length).OrderByDescending(s => state.Players[s].VictoryPoints.Total))
+            {
+                VictoryPointTracker vp = state.Players[seat].VictoryPoints;
+                rows.Add(new JsonObject
+                {
+                    ["seat"] = seat,
+                    ["total"] = vp.Total,
+                    ["settlements"] = vp.SettlementPoints,
+                    ["cities"] = vp.CityPoints / 2,
+                    ["victoryPointCards"] = vp.DevelopmentCardPoints,
+                    ["longestRoad"] = vp.LongestRoadPoints > 0,
+                    ["largestArmy"] = vp.LargestArmyPoints > 0,
+                });
+            }
+            return new JsonObject { ["winner"] = state.Turn.PlayerIndex, ["rounds"] = state.Turn.RoundCounter, ["playedBy"] = winnerPlayedBy, ["rows"] = rows };
         }
 
         private static JsonObject Cards(CardSet<ResourceCardType> cards)

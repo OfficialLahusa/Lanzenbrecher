@@ -80,6 +80,7 @@ async function drawOnce(canvas, url) {
   Object.assign(UIState, {
     buildMode: ui.buildMode ?? null, dialog: ui.dialog ?? null, discard: { ...UIState.discard, ...(ui.discard ?? {}) }, victimTile: ui.victimTile ?? -1,
     tradeGive: ui.tradeGive ?? null, tradeGet: ui.tradeGet ?? null, plentyFirst: ui.plentyFirst ?? null, plentySecond: ui.plentySecond ?? null,
+    endDismissed: ui.endDismissed ?? false,
     mouse: { x: -1, y: -1 }, hud: { x: -1, y: -1 },
   });
   const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];

@@ -5,8 +5,8 @@
 import { UIState, hitArea, block, sendMove, clearInput } from "./input.js";
 import { drawButton } from "./hud.js";
 import {
-  Theme, Fonts, rgba, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
-  circleFilled, drawText, textSize, textCentered, resourceCard, developmentCard, pill,
+  Theme, Fonts, rgba, withAlpha, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
+  roundRectFilled, circleFilled, drawText, textSize, textCentered, resourceCard, developmentCard, pill,
 } from "./theme.js";
 
 const v2 = (x, y) => ({ x, y });
@@ -245,4 +245,26 @@ function drawPendingTrade(ctx, view, display, offer) {
     drawButton(ctx, v2(min.x + size.x - 24 - 160, bottom), v2(160, 44), "Accept", true, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null, () => sendMove({ kind: "respond", accept: true }));
     drawButton(ctx, v2(min.x + 24, bottom), v2(120, 44), "Reject", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => sendMove({ kind: "respond", accept: false }));
   }
+}
+
+// The end of a game (DrawEndScreen): the winner, every seat's points by where they came from, a button to look at the board
+export function drawEndScreen(ctx, view, display) {
+  const end = view.end;
+  if (!end || UIState.endDismissed) return;
+  const winner = end.winner;
+  const min = beginDialog(ctx, display, v2(620, 380), `${playerName(winner)} wins!`, `after ${end.rounds} rounds, played by ${end.playedBy}`, winner);
+  const headers = ["", "VP", "Settl.", "Cities", "VP cards", "Road", "Army"];
+  const columns = [24, 190, 250, 320, 390, 480, 545];
+  headers.forEach((header, c) => drawText(ctx, Fonts.SemiBold15, min.x + columns[c], min.y + 88, Theme.TextMuted, header));
+  end.rows.forEach((row, i) => {
+    const pos = v2(min.x, min.y + 118 + i * 44);
+    if (row.seat === winner) roundRectFilled(ctx, v2(pos.x + 14, pos.y - 6), v2(pos.x + 606, pos.y + 32), withAlpha(playerColor(row.seat), 0.18), 8);
+    circleFilled(ctx, pos.x + columns[0] + 12, pos.y + 13, 10, playerColor(row.seat));
+    drawText(ctx, Fonts.Bold17, pos.x + columns[0] + 32, pos.y + 2, Theme.Text, playerName(row.seat));
+    const values = [String(row.total), String(row.settlements), String(row.cities), String(row.victoryPointCards), row.longestRoad ? "+2" : "", row.largestArmy ? "+2" : ""];
+    values.forEach((value, c) => drawText(ctx, c === 0 ? Fonts.Bold17 : Fonts.Regular17, pos.x + columns[c + 1], pos.y + 2, c === 0 ? Theme.Text : Theme.TextSoft, value));
+  });
+  // A new game is the admin's, who starts it from the C# client or the server's console
+  drawButton(ctx, v2(min.x + 620 - 24 - 200, min.y + 380 - 20 - 44), v2(200, 44), "Rematch (new map)", false, Theme.Accent, Theme.AccentBorder, Fonts.Bold15);
+  drawButton(ctx, v2(min.x + 24, min.y + 380 - 20 - 44), v2(160, 44), "Look at the board", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.endDismissed = true; });
 }

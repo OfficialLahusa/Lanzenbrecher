@@ -8,6 +8,8 @@ export const UIState = {
   dialog: null, // "discard", "victim", "trade", "development", "plenty", "monopoly"
   discard: { Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 },
   victimTile: -1,
+  // The end screen closed with "Look at the board"
+  endDismissed: false,
   tradeGive: null,
   tradeGet: null,
   plentyFirst: null,

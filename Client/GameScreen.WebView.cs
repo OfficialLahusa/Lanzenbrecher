@@ -58,6 +58,7 @@ namespace Client
                 ["legal"] = HumanToAct is int human ? Simulation.WebMoves.Legal(State, human) : null,
                 ["pendingTrade"] = State.Turn.PendingTrade is TradeOffer offer ? Simulation.WebView.TradeView(offer) : null,
                 ["ui"] = InputView(),
+                ["end"] = State.HasEnded ? Simulation.WebView.EndView(State, IsHuman(State.Turn.PlayerIndex) ? "a human" : SeatName(State.Turn.PlayerIndex)) : null,
             };
         }
 
@@ -91,6 +92,7 @@ namespace Client
                 ["plentyFirst"] = _plentyFirst?.ToString(),
                 ["plentySecond"] = _plentySecond?.ToString(),
                 ["pulseTime"] = _overlay.PulseTime,
+                ["endDismissed"] = _endScreenDismissed,
             };
         }
 

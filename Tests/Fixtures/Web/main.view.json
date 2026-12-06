@@ -970,7 +970,7 @@
         900
       ]
     ],
-    "rollAge": 4.0006285
+    "rollAge": 4.0001607
   },
   "topBar": {
     "network": "Local game",
@@ -8796,5 +8796,38 @@
       "settlements": 3,
       "cities": 4
     }
+  },
+  "legal": {
+    "placements": [],
+    "trades": [],
+    "roll": false,
+    "end": true,
+    "buy": false,
+    "knight": false,
+    "roadBuilding": false,
+    "plenty": false,
+    "monopoly": [],
+    "discard": 0,
+    "respond": false,
+    "freeRoads": 0,
+    "hasPlayedDevelopment": false
+  },
+  "pendingTrade": null,
+  "ui": {
+    "buildMode": null,
+    "dialog": null,
+    "discard": {
+      "Lumber": 0,
+      "Brick": 0,
+      "Wool": 0,
+      "Grain": 0,
+      "Ore": 0
+    },
+    "victimTile": -1,
+    "tradeGive": null,
+    "tradeGet": null,
+    "plentyFirst": null,
+    "plentySecond": null,
+    "pulseTime": 4.0001607
   }
 }
