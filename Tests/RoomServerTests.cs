@@ -851,6 +851,21 @@ namespace Tests
         }
 
         [Fact]
+        public async Task TheMatchsOwnPathIsntTakenForARoomsLink()
+        {
+            // "/match" reads as a code, but the match's clients still connect there and a plain request gets the match's
+            // answer, not the page
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket socket = new();
+            await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}{Protocol.Path}"), CancellationToken.None);
+            Assert.Equal(WebSocketState.Open, socket.State);
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using HttpResponseMessage answer = await http.GetAsync(Protocol.Path);
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        }
+
+        [Fact]
         public async Task WithoutRoomsThereIsNoRoomPath()
         {
             using Match match = NewMatch();

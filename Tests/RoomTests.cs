@@ -45,6 +45,20 @@ namespace Tests
             Assert.Equal(RoomCodes.Alphabet.Length, codes.Select(c => c[^1]).Distinct().Count());
         }
 
+        [Fact]
+        public void TheServersOwnPathsAreNeverDrawnAsCodes()
+        {
+            // "/match" reads as a code: a room named so would have its link lead to the match's socket
+            Assert.Contains("MATCH", RoomCodes.Reserved);
+            foreach (string path in new[] { Protocol.Path, Protocol.WebPath, SimulationServer.RoomPath, "/admin" })
+                if (RoomCodes.Normalize(path[1..]) is string code) Assert.Contains(code, RoomCodes.Reserved);
+            // A draw that spells one is drawn again
+            int[] draws = [.. "MATCHK7QX4".Select(c => RoomCodes.Alphabet.IndexOf(c))];
+            int next = 0;
+            Assert.Equal("K7QX4", RoomCodes.New(_ => draws[next++]));
+            Assert.Equal(draws.Length, next);
+        }
+
         [Theory]
         [InlineData("K7QX4", "K7QX4")]
         [InlineData("k7qx4", "K7QX4")]

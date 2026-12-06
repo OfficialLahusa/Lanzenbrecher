@@ -43,14 +43,15 @@ namespace Simulation
 
         /// <summary>
         /// Serves the page for "/", "/index.html" and a room's link ("/K7QX4" in either case), and the admins' page for
-        /// "/admin". Anything else goes on
+        /// "/admin". Anything else goes on, as does a path the server maps itself ("/match" reads as a code) and a socket's
+        /// handshake
         /// </summary>
         public async Task ServeAsync(HttpContext context, Func<Task> next, RoomHost? rooms)
         {
             HttpRequest request = context.Request;
             string path = request.Path.Value ?? "";
             string? html = null;
-            if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+            if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) && context.GetEndpoint() == null && !context.WebSockets.IsWebSocketRequest)
             {
                 if (path is "/" or "/index.html") html = Render(_index, null, rooms, request);
                 else if (path == "/admin" && _admin != null) html = Render(_admin, null, rooms, request);

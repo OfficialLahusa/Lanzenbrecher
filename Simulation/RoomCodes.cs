@@ -13,10 +13,27 @@ namespace Simulation
         public const string Alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
         public const int Length = 5;
 
-        public static string New() => string.Create(Length, 0, (code, _) =>
+        /// <summary>
+        /// The server's own paths that read as a code ("/match"): never drawn, so a room's link never leads there
+        /// </summary>
+        internal static readonly IReadOnlySet<string> Reserved = new[] { Protocol.Path, Protocol.WebPath, SimulationServer.RoomPath, "/admin" }
+            .Select(path => Normalize(path[1..])).OfType<string>().ToHashSet();
+
+        public static string New() => New(RandomNumberGenerator.GetInt32);
+
+        /// <summary>
+        /// A code from the given draws (an index below the alphabet's length each), drawn again while it is reserved
+        /// </summary>
+        internal static string New(Func<int, int> draw)
         {
-            for (int i = 0; i < code.Length; i++) code[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
-        });
+            while (true)
+            {
+                char[] code = new char[Length];
+                for (int i = 0; i < code.Length; i++) code[i] = Alphabet[draw(Alphabet.Length)];
+                string text = new(code);
+                if (!Reserved.Contains(text)) return text;
+            }
+        }
 
         /// <summary>
         /// The code in a text as typed or taken from a link (either case, spaces around it), or null if it isn't one
