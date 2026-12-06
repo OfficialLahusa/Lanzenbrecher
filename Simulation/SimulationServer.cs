@@ -107,7 +107,7 @@ namespace Simulation
             _certificate = certificate;
             _app = app;
             _throttle = new LoginThrottle(config.MaxFailedLogins, TimeSpan.FromSeconds(config.LockoutSeconds));
-            _rooms = config.Rooms != null ? new RoomHost(config, _throttle, rooms) : null;
+            _rooms = config.Rooms != null ? new RoomHost(config, _throttle, rooms, SaveConfig) : null;
         }
 
         /// <param name="configPath">Where token and option changes are saved, or null to keep them in memory</param>
@@ -171,6 +171,8 @@ namespace Simulation
             {
                 app.Map(RoomPath, server.HandleRoomAsync);
                 app.Map("/api/admin/rooms", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/settings", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/close", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
                 if (server._rooms.DiscordOrigin != null) app.Map("/api/discord/token", server.HandleDiscordTokenAsync);
             }
@@ -360,7 +362,24 @@ namespace Simulation
             }
             else if (HttpMethods.IsGet(context.Request.Method) && path == "/api/admin/rooms")
             {
-                answer = new JsonObject { ["rooms"] = _rooms!.Overview() };
+                answer = new JsonObject { ["rooms"] = _rooms!.Overview(), ["settings"] = _rooms.Settings() };
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/rooms/settings")
+            {
+                // {"paused": true} and/or {"botLevels": ["easy", "medium"]}
+                (status, answer) = _rooms!.ChangeSettings(await ReadSmallJsonAsync(context)) is string wrong
+                    ? (400, new JsonObject { ["error"] = wrong })
+                    : (200, new JsonObject { ["settings"] = _rooms.Settings() });
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/rooms/close")
+            {
+                // {"which": "lobbies"} closes the rooms in their lobby, {"which": "all"} every room, running games too
+                (status, answer) = RoomHost.Text((await ReadSmallJsonAsync(context))?["which"]) switch
+                {
+                    "lobbies" => (200, new JsonObject { ["closed"] = _rooms!.CloseRooms(lobbiesOnly: true) }),
+                    "all" => (200, new JsonObject { ["closed"] = _rooms!.CloseRooms(lobbiesOnly: false) }),
+                    _ => (400, new JsonObject { ["error"] = "Close which rooms: lobbies or all?" }),
+                };
             }
             else if (HttpMethods.IsPost(context.Request.Method) && context.Request.RouteValues["code"] is string typed && RoomCodes.Normalize(typed) is string code)
             {
@@ -373,6 +392,18 @@ namespace Simulation
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(answer.ToJsonString());
+        }
+
+        /// <summary>
+        /// A request's body as JSON, if it is small (4 KB at most) and JSON, otherwise null
+        /// </summary>
+        private static async Task<JsonNode?> ReadSmallJsonAsync(HttpContext context)
+        {
+            if (context.Request.ContentLength is > 4096) return null;
+            using StreamReader reader = new(context.Request.Body);
+            char[] buffer = new char[4097];
+            int read = await reader.ReadBlockAsync(buffer, context.RequestAborted);
+            return read <= 4096 ? RoomHost.Parse(new string(buffer, 0, read)) : null;
         }
 
         private (int status, string? refusal) AuthorizeAdmin(HttpRequest request, IPAddress address)

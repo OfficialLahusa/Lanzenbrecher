@@ -99,3 +99,13 @@ test("a game's Discord link launches the activity with its code, and a launch's 
   // Links made in the developer portal carry other ids, and most launches none
   for (const other of ["social012025", "", null, undefined]) assert.equal(linkedCode(other), null);
 });
+
+test("while new games are paused nobody can start, and everyone in the lobby reads why", () => {
+  for (const you of ["a", "c"]) {
+    const m = lobbyModel(room({ you, paused: true }));
+    assert.equal(m.canStart, false);
+    assert.equal(m.status, "New games are paused right now.");
+  }
+  // A running game goes on
+  assert.equal(lobbyModel(room({ phase: "playing", paused: true })).status, "The game is running.");
+});

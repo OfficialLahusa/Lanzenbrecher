@@ -191,6 +191,22 @@ namespace Simulation
             }
         }
 
+        /// <summary>
+        /// The server's change of the bots (an admin switched their level off), in the lobby and during a game, whose bot
+        /// seats then follow (DesiredSeats). Whether anything changed
+        /// </summary>
+        public bool ChangeBots(SeatKind bots)
+        {
+            if (!BotLevels.Contains(bots)) throw new ArgumentException($"{bots} is no bot a room can have.", nameof(bots));
+            lock (_lock)
+            {
+                if (Bots == bots) return false;
+                Bots = bots;
+                Version++;
+                return true;
+            }
+        }
+
         public string? SetLocked(string memberId, bool locked)
         {
             lock (_lock)

@@ -61,8 +61,11 @@ export function lobbyModel(room) {
     canKick: isHost && s != null && s.member !== you,
   }));
   const watchers = room.watchers.map((w) => ({ ...w, you: w.member === you, canKick: isHost && w.member !== you }));
+  // The server's admins can pause new games (to spare the machine): the lobby stays, its start waits
+  const paused = room.paused === true;
   let status;
   if (!lobby) status = "The game is running.";
+  else if (paused) status = "New games are paused right now.";
   else if (isHost) status = seated > 0 ? "Start when everyone is in. Empty seats get bots." : "Take a seat to start a game.";
   else status = `Waiting for ${hostName ?? "the host"} to start.`;
   return {
@@ -72,7 +75,7 @@ export function lobbyModel(room) {
     seats,
     watchers,
     canWatch: mySeat >= 0 && lobby,
-    canStart: isHost && lobby && seated > 0,
+    canStart: isHost && lobby && seated > 0 && !paused,
     status,
   };
 }

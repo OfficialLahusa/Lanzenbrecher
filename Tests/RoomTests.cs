@@ -126,6 +126,23 @@ namespace Tests
         }
 
         [Fact]
+        public void TheServerChangesTheBotsInTheLobbyAndDuringAGame()
+        {
+            // An admin switched the room's level off: the lobby shows the new one, and a running game's bot seats follow
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            int version = room.Version;
+            Assert.True(room.ChangeBots(SeatKind.PIMCEasy));
+            Assert.Equal(SeatKind.PIMCEasy, room.Bots);
+            Assert.True(room.Version > version);
+            Assert.False(room.ChangeBots(SeatKind.PIMCEasy));
+            Assert.Null(room.Start(host.Id).refusal);
+            Assert.True(room.ChangeBots(SeatKind.PIMCHard));
+            Assert.Equal([SeatKind.Human, SeatKind.PIMCHard, SeatKind.PIMCHard, SeatKind.PIMCHard], room.DesiredSeats(T0));
+            Assert.Throws<ArgumentException>(() => room.ChangeBots(SeatKind.Human));
+        }
+
+        [Fact]
         public void TheStartFillsTheEmptySeatsWithTheBotsAndNeedsAPlayer()
         {
             Room room = NewRoom();

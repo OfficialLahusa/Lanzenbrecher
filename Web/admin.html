@@ -38,6 +38,11 @@
   .game { color: var(--muted); margin-top: 10px; }
   .note { color: var(--muted); }
   .error { color: rgb(255, 160, 160); }
+  .controls h2 { color: var(--text); font-size: 16px; font-weight: 700; margin: 0 0 10px; }
+  .controls-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .controls-row .label { color: var(--muted); min-width: 180px; }
+  label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; color: var(--text); }
+  input[type=checkbox] { min-width: 0; width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
 </style>
 </head>
 <body>
@@ -48,6 +53,15 @@
     <input id="token" type="password" autocomplete="off" placeholder="Admin token" aria-label="Admin token">
     <button type="submit">Show the rooms</button>
   </form>
+  <section class="panel controls" id="controls" hidden>
+    <h2>Server</h2>
+    <div class="controls-row"><span class="label">Bots players may pick</span><span class="controls-row" id="levels"></span></div>
+    <div class="controls-row"><span class="label">New games</span>
+      <label><input type="checkbox" id="paused"> Paused (no new rooms or starts, running games go on)</label></div>
+    <div class="controls-row"><span class="label">Close</span>
+      <button class="danger" id="close-lobbies" type="button">All lobbies</button>
+      <button class="danger" id="close-all" type="button">All rooms, running games too</button></div>
+  </section>
   <div id="rooms"></div>
 </main>
 <script type="module" src="src/admin.js"></script>

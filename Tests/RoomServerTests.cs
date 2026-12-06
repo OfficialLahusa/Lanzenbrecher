@@ -42,9 +42,9 @@ namespace Tests
         };
 
         private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
-            Func<SeatKind[], Match>? newMatch = null)
+            Func<SeatKind[], Match>? newMatch = null, string? configPath = null)
         {
-            return await SimulationServer.StartAsync(match, config, null, new RoomHostOptions
+            return await SimulationServer.StartAsync(match, config, configPath, new RoomHostOptions
             {
                 DiscordHandler = discord,
                 Rules = rules,
@@ -642,6 +642,107 @@ namespace Tests
             Assert.Null(server.Rooms!.MatchOf(second));
             Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(AdminRequest(HttpMethod.Post, $"/api/admin/rooms/{second}/close", "admin-secret"))).StatusCode);
             Assert.Single(JsonNode.Parse(await (await http.SendAsync(AdminRequest(HttpMethod.Get, "/api/admin/rooms", "admin-secret"))).Content.ReadAsStringAsync())!["rooms"]!.AsArray());
+        }
+
+        // An admin's request with an optional JSON body: the status and the answer
+        private static async Task<(HttpStatusCode status, JsonNode answer)> Admin(HttpClient http, HttpMethod method, string path, JsonNode? body = null)
+        {
+            HttpRequestMessage request = AdminRequest(method, path, "admin-secret");
+            if (body != null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            HttpResponseMessage response = await http.SendAsync(request);
+            return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync())!);
+        }
+
+        private static string?[] Levels(JsonNode? levels) => levels!.AsArray().Select(l => (string?)l).ToArray();
+
+        [Fact]
+        public async Task AdminsSwitchBotLevelsOffAndPauseNewGames()
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"lanzenbrecher-rooms-{Guid.NewGuid():N}.json");
+            try
+            {
+                using Match match = NewMatch();
+                ServerConfig config = Config();
+                config = config with { Rooms = config.Rooms! with { DefaultBots = SeatKind.PIMCHard } };
+                await using SimulationServer server = await Start(match, config, configPath: path);
+                using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+
+                // At first every level is on and nothing paused
+                JsonNode settings = (await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["settings"]!;
+                Assert.False((bool)settings["paused"]!);
+                Assert.Equal(["easy", "medium", "hard"], Levels(settings["botLevels"]));
+                using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+                string code = (string)(await Expect(ada, "joined"))["code"]!;
+                Assert.Equal("hard", (string?)(await Expect(ada, "room"))["bots"]);
+
+                // Hard switched off: the lobby moves to the highest level still on, offers only those, and the host can't
+                // choose hard again
+                (HttpStatusCode status, JsonNode answer) = await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["botLevels"] = new JsonArray("easy", "medium") });
+                Assert.Equal(HttpStatusCode.OK, status);
+                Assert.Equal(["easy", "medium"], Levels(answer["settings"]!["botLevels"]));
+                JsonNode room = await Expect(ada, "room", r => (string?)r["bots"] == "medium");
+                Assert.Equal(["easy", "medium"], Levels(room["botLevels"]));
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "bots", ["level"] = "hard" });
+                Assert.Equal("That bot level is switched off right now.", (string?)(await Expect(ada, "error"))["message"]);
+                // One level always stays on, and only known ones
+                foreach (JsonNode levels in new JsonNode[] { new JsonArray(), new JsonArray("easy", "impossible"), JsonValue.Create("easy") })
+                    Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["botLevels"] = levels })).status);
+                Assert.Equal(["easy", "medium"], Levels((await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["settings"]!["botLevels"]));
+
+                // Paused: no new rooms and no new games, while an open room still takes newcomers
+                Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["paused"] = true })).status);
+                await Expect(ada, "room", r => (bool)r["paused"]!);
+                const string Paused = "New games are paused right now. Try again later.";
+                Assert.Equal(Paused, await Refusal(await Connect(server, Guest("Bo", create: true))));
+                using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
+                Assert.Equal(code, (string?)(await Expect(cy, "joined"))["code"]);
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+                Assert.Equal(Paused, (string?)(await Expect(ada, "error"))["message"]);
+                Assert.Null(server.Rooms!.MatchOf(code));
+
+                // Both are saved with the server's configuration, so a restart keeps them
+                RoomsConfig saved = ServerConfig.Load(path).Rooms!;
+                Assert.True(saved.Paused);
+                Assert.Equal([SeatKind.PIMCEasy, SeatKind.PIMCMedium], saved.BotLevels);
+
+                // Resumed: the game starts, its bots on the level that is on
+                Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["paused"] = false })).status);
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+                await Expect(ada, "view");
+                Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCMedium, SeatKind.PIMCMedium], server.Rooms!.MatchOf(code)!.Seats);
+                Assert.False(ServerConfig.Load(path).Rooms!.Paused);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task AdminsCloseAllLobbiesOrAllRooms()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "joined");
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", create: true));
+            string playing = (string)(await Expect(cy, "joined"))["code"]!;
+            await Send(cy, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(cy, "view");
+
+            // The lobbies only: the running game stays
+            (HttpStatusCode status, JsonNode answer) = await Admin(http, HttpMethod.Post, "/api/admin/rooms/close", new JsonObject { ["which"] = "lobbies" });
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal(1, (int)answer["closed"]!);
+            Assert.Equal("An admin closed this game.", (string?)(await Expect(ada, "ClosedEvent"))["reason"]);
+            Assert.Equal([playing], (await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["rooms"]!.AsArray().Select(r => (string?)r!["code"]));
+
+            // Then everything
+            Assert.Equal(1, (int)(await Admin(http, HttpMethod.Post, "/api/admin/rooms/close", new JsonObject { ["which"] = "all" })).answer["closed"]!);
+            Assert.Equal("An admin closed this game.", (string?)(await Expect(cy, "ClosedEvent"))["reason"]);
+            Assert.Empty((await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["rooms"]!.AsArray());
+            Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/close", new JsonObject { ["which"] = "some" })).status);
         }
 
         [Fact]

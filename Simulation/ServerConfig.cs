@@ -246,6 +246,19 @@ namespace Simulation
         public SeatKind DefaultBots { get; init; } = SeatKind.PIMCMedium;
 
         /// <summary>
+        /// The bot levels the hosts may pick, at least one: the admins switch levels off to spare the machine. A room on a
+        /// level that goes off moves to the highest one still on, the bots of a running game too. Set by the admins' page
+        /// and saved with the configuration (replaced as a whole, never changed in place)
+        /// </summary>
+        public SeatKind[] BotLevels { get; set; } = [SeatKind.PIMCEasy, SeatKind.PIMCMedium, SeatKind.PIMCHard];
+
+        /// <summary>
+        /// No new rooms and no new games while set: running games go on, and open rooms still take newcomers. Set by the
+        /// admins' page and saved with the configuration
+        /// </summary>
+        public bool Paused { get; set; }
+
+        /// <summary>
         /// The address invite links start with (e.g. https://play.lanzenbrecher.de), or null for the one a page came from
         /// </summary>
         public string? PublicUrl { get; init; }

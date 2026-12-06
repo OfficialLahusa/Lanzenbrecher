@@ -93,13 +93,20 @@ namespace Simulation
         private readonly Func<SeatKind[], Match> _newMatch;
         private readonly Timer _timer;
         private int _ticking, _pending, _sessions;
+        // Counts the admins' changes of the settings (bot levels, pause), which every lobby view shows
+        private int _settings;
         private bool _disposed;
+        // Saves the server's configuration, where the admins' settings are kept
+        private readonly Action? _save;
 
-        internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options)
+        internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options, Action? save = null)
         {
             _server = server;
             _config = server.Rooms ?? throw new ArgumentException("The server has no rooms configured.", nameof(server));
             if (!Room.BotLevels.Contains(_config.DefaultBots)) throw new ArgumentException($"{_config.DefaultBots} is no bot a room can have.", nameof(server));
+            if (_config.BotLevels is not { Length: > 0 } levels || levels.Any(l => !Room.BotLevels.Contains(l)))
+                throw new ArgumentException("BotLevels needs at least one bot a room can have, and no others.", nameof(server));
+            _save = save;
             _rules = options?.Rules ?? RoomRules.Default;
             _throttle = throttle;
             if (_config.Discord is DiscordConfig discord)
@@ -305,6 +312,7 @@ namespace Simulation
                         }
                         return (joined, member, page, refusal);
                     }
+                    if (_config.Paused) return (null, null, null, PausedRefusal);
                     if (CreateLocked(instance, null, now) is not Entry created) return (null, null, null, FullRefusal);
                     return JoinLocked(created, $"discord:{user.Id}", user.Name, now);
                 }
@@ -320,6 +328,7 @@ namespace Simulation
             string name = Text(hello["name"]) ?? "";
             if (hello["create"] is JsonValue create && create.TryGetValue(out bool yes) && yes)
             {
+                if (_config.Paused) return (null, null, null, PausedRefusal);
                 lock (_lock)
                 {
                     int mine = _rooms.Values.Count(r => address.Equals(r.Creator));
@@ -348,13 +357,14 @@ namespace Simulation
         }
 
         private const string FullRefusal = "All tables are taken right now. Try again in a while.";
+        private const string PausedRefusal = "New games are paused right now. Try again later.";
 
         private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now)
         {
             if (_disposed || _rooms.Count >= _config.MaxRooms) return null;
             string code;
             do code = RoomCodes.New(); while (_rooms.ContainsKey(code));
-            Entry entry = new(new Room(code, instance, _config.DefaultBots, _rules, now), creator, now);
+            Entry entry = new(new Room(code, instance, Allowed(_config.DefaultBots), _rules, now), creator, now);
             _rooms[code] = entry;
             if (instance != null)
             {
@@ -402,7 +412,7 @@ namespace Simulation
             SessionInfo? session = null;
             WebViewer? who = null;
             ClientGame? game = null;
-            int sentRoom = -1;
+            int sentRoom = -1, sentSettings = -1;
             // A view of the room or the game waits for the page's word that it took the last one
             bool changed = false, unseen = false;
             try
@@ -446,11 +456,12 @@ namespace Simulation
 
                     if (!unseen && page.Outgoing.Reader.Count == 0)
                     {
-                        int version = room.Version;
-                        if (version != sentRoom)
+                        int version = room.Version, settings = Volatile.Read(ref _settings);
+                        if (version != sentRoom || settings != sentSettings)
                         {
                             page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "room", ["room"] = RoomView(entry, member, link) }.ToJsonString());
                             sentRoom = version;
+                            sentSettings = settings;
                             unseen = true;
                         }
                         else if (changed && game != null && who != null)
@@ -547,7 +558,9 @@ namespace Simulation
                 {
                 "seat" => message["seat"] is JsonValue seat && seat.TryGetValue(out int s) ? room.TakeSeat(member.Id, s) : "Which seat?",
                 "watch" => room.Watch(member.Id),
-                "bots" => Array.IndexOf(LevelNames, Text(message["level"])) is int level and >= 0 ? room.SetBots(member.Id, Room.BotLevels[level]) : "There is no such bot.",
+                "bots" => Array.IndexOf(LevelNames, Text(message["level"])) is not (int level and >= 0) ? "There is no such bot."
+                    : !_config.BotLevels.Contains(Room.BotLevels[level]) ? "That bot level is switched off right now."
+                    : room.SetBots(member.Id, Room.BotLevels[level]),
                 "lock" => room.SetLocked(member.Id, true),
                 "unlock" => room.SetLocked(member.Id, false),
                 "kick" => Kick(entry, member, Text(message["member"])),
@@ -574,8 +587,11 @@ namespace Simulation
 
         private string? Start(Entry entry, RoomMember member)
         {
+            if (_config.Paused) return PausedRefusal;
             (SeatKind[]? seats, string? refusal) = entry.Room.Start(member.Id);
             if (seats == null) return refusal;
+            // A level an admin switched off just now goes as everywhere else
+            seats = [.. seats.Select(s => Room.BotLevels.Contains(s) ? Allowed(s) : s)];
             Match? match = null;
             try
             {
@@ -634,7 +650,7 @@ namespace Simulation
         /// What a member's page shows of the room: the code and link, the phase, who is host and who the page is, the seats
         /// and the watchers, the bots and whether it is locked
         /// </summary>
-        private static JsonObject RoomView(Entry entry, RoomMember member, string link)
+        private JsonObject RoomView(Entry entry, RoomMember member, string link)
         {
             Room room = entry.Room;
             List<RoomMember> members = [.. room.Members];
@@ -648,7 +664,8 @@ namespace Simulation
                 ["you"] = member.Id,
                 ["host"] = room.HostId,
                 ["bots"] = LevelName(room.Bots),
-                ["botLevels"] = new JsonArray([.. LevelNames.Select(n => (JsonNode)n)]),
+                ["botLevels"] = new JsonArray([.. _config.BotLevels.Select(l => (JsonNode)LevelName(l))]),
+                ["paused"] = _config.Paused,
                 ["locked"] = room.Locked,
                 ["discord"] = room.InstanceId != null,
                 ["seats"] = seats,
@@ -703,21 +720,23 @@ namespace Simulation
 
         /// <summary>
         /// Removes a room: its pages are told why (if anyone is still there), its game ends. With ifIdle only if nobody has
-        /// been in for that time, checked together with the removal, so a page joining just then isn't sent away.
+        /// been in for that time, checked together with the removal, so a page joining just then isn't sent away. Whether it
+        /// removed the room (not if it was gone already or isn't idle)
         /// </summary>
-        private void Close(Entry entry, string? reason, (DateTime now, TimeSpan idle)? ifIdle = null)
+        private bool Close(Entry entry, string? reason, (DateTime now, TimeSpan idle)? ifIdle = null)
         {
             Match? match;
             lock (_lock)
             {
-                if (ifIdle is (DateTime now, TimeSpan idle) && !entry.Room.IsIdle(now, idle)) return;
-                if (!_rooms.Remove(entry.Room.Code)) return;
+                if (ifIdle is (DateTime now, TimeSpan idle) && !entry.Room.IsIdle(now, idle)) return false;
+                if (!_rooms.Remove(entry.Room.Code)) return false;
                 foreach (string instance in entry.Instances) _instances.Remove(instance);
                 match = entry.Match;
                 entry.Match = null;
             }
             ClosePages(entry, _ => true, reason ?? "This game closed.");
             match?.Dispose();
+            return true;
         }
 
         private void ClosePages(Entry entry, Func<Page, bool> which, string reason)
@@ -775,6 +794,84 @@ namespace Simulation
         /// <summary>
         /// Closes a room for an admin: false if there is none with the code
         /// </summary>
+        /// <summary>
+        /// The level a room gets for the one it would have: itself while it is on, otherwise the highest level below it that is
+        /// on, otherwise the lowest that is on
+        /// </summary>
+        private SeatKind Allowed(SeatKind wanted)
+        {
+            SeatKind[] on = _config.BotLevels;
+            if (on.Contains(wanted)) return wanted;
+            for (int level = Array.IndexOf(Room.BotLevels, wanted) - 1; level >= 0; level--)
+                if (on.Contains(Room.BotLevels[level])) return Room.BotLevels[level];
+            return Room.BotLevels.First(on.Contains);
+        }
+
+        /// <summary>
+        /// The admins' settings: whether new games are paused, the bot levels that are on and all there are
+        /// </summary>
+        public JsonObject Settings() => new()
+        {
+            ["paused"] = _config.Paused,
+            ["botLevels"] = new JsonArray([.. _config.BotLevels.Select(l => (JsonNode)LevelName(l))]),
+            ["allBotLevels"] = new JsonArray([.. LevelNames.Select(n => (JsonNode)n)]),
+        };
+
+        /// <summary>
+        /// An admin's change of the settings ({"paused": true} and/or {"botLevels": ["easy", "medium"]}): saved with the
+        /// configuration, then every room's bots moved to a level that is on (a running game's bot seats follow at the next
+        /// tick) and every page shown the new lobby. The reason it was refused, or null
+        /// </summary>
+        public string? ChangeSettings(JsonNode? request)
+        {
+            if (request is not JsonObject body) return "Send the settings as a JSON object.";
+            bool? paused = null;
+            SeatKind[]? levels = null;
+            if (body["paused"] is JsonNode pause)
+            {
+                if (pause is not JsonValue value || !value.TryGetValue(out bool yes)) return "paused is true or false.";
+                paused = yes;
+            }
+            if (body["botLevels"] is JsonNode chosen)
+            {
+                if (chosen is not JsonArray list) return "botLevels is a list of levels.";
+                HashSet<SeatKind> on = [];
+                foreach (JsonNode? name in list)
+                {
+                    int level = Array.IndexOf(LevelNames, Text(name));
+                    if (level < 0) return "There is no such bot level.";
+                    on.Add(Room.BotLevels[level]);
+                }
+                if (on.Count == 0) return "At least one bot level stays on.";
+                levels = [.. Room.BotLevels.Where(on.Contains)];
+            }
+            List<Entry> entries;
+            lock (_lock)
+            {
+                if (paused is bool p) _config.Paused = p;
+                if (levels != null) _config.BotLevels = levels;
+                _settings++;
+                entries = [.. _rooms.Values];
+            }
+            _save?.Invoke();
+            foreach (Entry entry in entries)
+            {
+                entry.Room.ChangeBots(Allowed(entry.Room.Bots));
+                Signal(entry);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Closes the rooms still in their lobby, or all of them (running games too). How many closed
+        /// </summary>
+        public int CloseRooms(bool lobbiesOnly)
+        {
+            List<Entry> entries;
+            lock (_lock) entries = [.. _rooms.Values.Where(e => !lobbiesOnly || e.Room.Phase == RoomPhase.Lobby)];
+            return entries.Count(entry => Close(entry, "An admin closed this game."));
+        }
+
         public bool CloseRoom(string code)
         {
             Entry? entry;
@@ -797,7 +894,7 @@ namespace Simulation
             }
         }
 
-        private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+        internal static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
         private static string Error(string message) => new JsonObject { ["type"] = "error", ["message"] = message }.ToJsonString();
 

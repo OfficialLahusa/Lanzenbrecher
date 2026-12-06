@@ -1,12 +1,19 @@
 // The admins' page (/admin): every room on the server, polled every two seconds from /api/admin/rooms with an admin token,
-// and a button to close a room. The token stays in this tab's session storage only. Every name comes from a visitor, so
-// all text is set as text, never as HTML.
+// a button to close a room, and the server's settings to spare the machine: the bot levels players may pick, a pause of
+// new games, and closing all lobbies or all rooms. The token stays in this tab's session storage only. Every name comes
+// from a visitor, so all text is set as text, never as HTML.
 
 const TokenKey = "lanzenbrecher.admin";
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const status = document.getElementById("status");
 const list = document.getElementById("rooms");
 const login = document.getElementById("login");
+const controls = document.getElementById("controls");
+const levels = document.getElementById("levels");
+const paused = document.getElementById("paused");
+const LevelLabels = { easy: "Easy", medium: "Medium", hard: "Hard" };
+// The settings last shown, so the checkboxes are only rebuilt when they changed
+let shownSettings = null;
 let token = sessionStorage.getItem(TokenKey);
 let timer = null;
 
@@ -68,8 +75,10 @@ function room(r) {
   return card;
 }
 
-async function call(method, path) {
-  const response = await fetch(path, { method, headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+async function call(method, path, body) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error ?? `The server answered ${response.status}.`), { status: response.status });
   return data;
@@ -77,9 +86,11 @@ async function call(method, path) {
 
 async function refresh() {
   try {
-    const { rooms } = await call("GET", "/api/admin/rooms");
+    const { rooms, settings } = await call("GET", "/api/admin/rooms");
     status.className = "sub";
-    status.textContent = rooms.length === 0 ? "No rooms are open." : `${rooms.length} room${rooms.length === 1 ? "" : "s"} open, updated ${new Date().toLocaleTimeString()}.`;
+    status.textContent = (rooms.length === 0 ? "No rooms are open." : `${rooms.length} room${rooms.length === 1 ? "" : "s"} open, updated ${new Date().toLocaleTimeString()}.`)
+      + (settings.paused ? " New games are paused." : "");
+    showSettings(settings);
     list.replaceChildren(...rooms.map(room));
   } catch (error) {
     status.className = "sub error";
@@ -89,11 +100,64 @@ async function refresh() {
   }
 }
 
+// The settings: a checkbox per bot level (one always stays on, as the server insists), the pause
+function showSettings(settings) {
+  controls.hidden = false;
+  const key = JSON.stringify(settings);
+  if (key === shownSettings) return;
+  shownSettings = key;
+  paused.checked = settings.paused;
+  levels.replaceChildren(...settings.allBotLevels.map((level) => {
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = settings.botLevels.includes(level);
+    box.addEventListener("change", () => {
+      const on = [...levels.querySelectorAll("input")].filter((b) => b.checked).map((b) => b.dataset.level);
+      change({ botLevels: on });
+    });
+    box.dataset.level = level;
+    return el("label", null, null, box, el("span", null, LevelLabels[level] ?? level));
+  }));
+}
+
+// A change of the settings, then the page as the server now has it (also after a refusal, which undoes the click)
+async function change(settings) {
+  try {
+    await call("POST", "/api/admin/rooms/settings", settings);
+  } catch (error) {
+    status.className = "sub error";
+    status.textContent = error.message;
+  }
+  shownSettings = null;
+  refresh();
+}
+
+async function closeRooms(which, question) {
+  if (!confirm(question)) return;
+  try {
+    const { closed } = await call("POST", "/api/admin/rooms/close", { which });
+    status.className = "sub";
+    status.textContent = `Closed ${closed} room${closed === 1 ? "" : "s"}.`;
+  } catch (error) {
+    status.className = "sub error";
+    status.textContent = error.message;
+  }
+  refresh();
+}
+
+paused.addEventListener("change", () => change({ paused: paused.checked }));
+document.getElementById("close-lobbies").addEventListener("click", () =>
+  closeRooms("lobbies", "Close every room still in its lobby? Everyone in them is sent away. Running games go on."));
+document.getElementById("close-all").addEventListener("click", () =>
+  closeRooms("all", "Close every room, running games too? Everyone is sent away."));
+
 function signOut() {
   token = null;
   sessionStorage.removeItem(TokenKey);
   clearInterval(timer);
   login.hidden = false;
+  controls.hidden = true;
+  shownSettings = null;
 }
 
 function start() {
