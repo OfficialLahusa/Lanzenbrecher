@@ -247,8 +247,8 @@ namespace Simulation
 
         /// <summary>
         /// The bot levels the hosts may pick, at least one: the admins switch levels off to spare the machine. A room on a
-        /// level that goes off moves to the highest one still on, the bots of a running game too. Set by the admins' page
-        /// and saved with the configuration (replaced as a whole, never changed in place)
+        /// level that goes off moves to the nearest lower level still on (or the lowest one on), the bots of a running game
+        /// too. Set by the admins' page and saved with the configuration (replaced as a whole, never changed in place)
         /// </summary>
         public SeatKind[] BotLevels { get; set; } = [SeatKind.PIMCEasy, SeatKind.PIMCMedium, SeatKind.PIMCHard];
 
