@@ -163,5 +163,6 @@ test("the network chip hides a room's code behind as many stars, and shows other
   assert.equal(chipText("Game #K3TSD", false), "Game #K3TSD");
   assert.equal(chipText("Game #K3TSD", true), "Game #*****");
   assert.equal(chipText("Watching game #AB2CD", true), "Watching game #*****");
+  assert.equal(chipText("Game #AB2", true), "Game #***");
   assert.equal(chipText("Local game", true), "Local game");
 });
