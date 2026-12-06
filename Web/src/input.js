@@ -3,6 +3,8 @@
 // the mouse off the board (as ImGui's windows capture it), the board's spots under the mouse, the keys, and the moves sent
 // to the server as descriptions (see Simulation.WebMoves).
 
+import { UI } from "./theme.js";
+
 export const UIState = {
   buildMode: null, // "road", "settlement" or "city"
   dialog: null, // "discard", "victim", "trade", "development", "plenty", "monopoly"
@@ -21,7 +23,7 @@ export const UIState = {
   send: null,
 };
 
-// Rebuilt every frame by the HUD while it draws
+// Rebuilt every frame by the HUD while it draws, each with the UI scale it was drawn at (the phone's dialogs have their own)
 let areas = [], blockers = [];
 
 export function beginFrame() {
@@ -29,24 +31,29 @@ export function beginFrame() {
   blockers = [];
 }
 
-const inside = (p, min, size) => p.x >= min.x && p.y >= min.y && p.x < min.x + size.x && p.y < min.y + size.y;
+// Whether the mouse (in device pixels) is over a rect in HUD units drawn at a scale
+const inside = (rect) => {
+  const p = { x: UIState.mouse.x / rect.scale, y: UIState.mouse.y / rect.scale };
+  return p.x >= rect.min.x && p.y >= rect.min.y && p.x < rect.min.x + rect.size.x && p.y < rect.min.y + rect.size.y;
+};
 
 // An invisible button over a rect in HUD units: whether the mouse is over it; a click calls the action
 export function hitArea(min, size, action) {
-  areas.push({ min, size, action });
+  const area = { min, size, action, scale: UI.scale };
+  areas.push(area);
   // Only the topmost area under the mouse is hovered, and areas are drawn bottom up: the dialogs come last
-  return inside(UIState.hud, min, size);
+  return inside(area);
 }
 
 // A HUD panel: the board under it gets no hover or clicks
 export function block(min, size) {
-  blockers.push({ min, size });
+  blockers.push({ min, size, scale: UI.scale });
 }
 
-// The areas of the last frame that do something when clicked, with their centers in HUD units (for the self-test)
-export const enabledAreas = () => areas.filter((a) => a.action).map((a) => ({ x: a.min.x + a.size.x / 2, y: a.min.y + a.size.y / 2 }));
+// The areas of the last frame that do something when clicked, with their centers in device pixels (for the self-test)
+export const enabledAreas = () => areas.filter((a) => a.action).map((a) => ({ x: (a.min.x + a.size.x / 2) * a.scale, y: (a.min.y + a.size.y / 2) * a.scale }));
 
-export const overHUD = () => areas.some((a) => inside(UIState.hud, a.min, a.size)) || blockers.some((b) => inside(UIState.hud, b.min, b.size));
+export const overHUD = () => areas.some(inside) || blockers.some(inside);
 
 export function clearInput() {
   UIState.buildMode = null;
@@ -116,7 +123,7 @@ export function mapPoint(view) {
 export function click(view) {
   for (let i = areas.length - 1; i >= 0; i--) {
     const a = areas[i];
-    if (inside(UIState.hud, a.min, a.size)) {
+    if (inside(a)) {
       a.action?.();
       return;
     }

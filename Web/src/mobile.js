@@ -1,0 +1,285 @@
+// The portrait layout for phones (and Discord on a phone): the C# client's look (its colors, panels, icons, fonts) arranged
+// for a narrow screen. The seats in a strip on top under the banner, the board in the middle, and at the bottom the hand,
+// the build menu, trade and development cards, rolling or ending the turn beside the dice. The log and the bank open as a
+// sheet. The desktop layout (hud.js) is untouched: this one is picked only for a portrait window. The layout is 400 units
+// wide, so a unit is about a CSS pixel on a phone; the dialogs keep their size and are drawn at a scale that fits them.
+
+import { Sprite, spriteRect, tinted } from "./atlas.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "./input.js";
+import { bannerContent, drawButton } from "./hud.js";
+import {
+  Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
+  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, drawText, textSize, textCentered, textRight,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow,
+} from "./theme.js";
+
+export const MobileWidth = 400;
+const M = 8;
+const v2 = (x, y) => ({ x, y });
+
+// The layout's rows, top to bottom, in units: where the board may lie between them
+export function mobileRows(display) {
+  const seatsTop = 92, seatsHeight = 70;
+  const endHeight = 52, tradeHeight = 40, buildHeight = 66, handHeight = 84;
+  const endTop = display.y - M - endHeight;
+  const tradeTop = endTop - 8 - tradeHeight;
+  const buildTop = tradeTop - 8 - buildHeight;
+  const handTop = buildTop - 8 - handHeight;
+  return { seatsTop, seatsHeight, boardTop: seatsTop + seatsHeight + 6, boardBottom: handTop - 6, handTop, handHeight, buildTop, buildHeight, tradeTop, tradeHeight, endTop, endHeight };
+}
+
+// The map view that fits the board into the rect between the rows (GameScreen.FitBoard for another rect)
+export function fitBoardIn(board, width, height, scale) {
+  const rows = mobileRows({ x: width / scale, y: height / scale });
+  const side = board.sideLength, flat = (Math.sqrt(3) / 2) * side;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const tile of board.tiles) {
+    if (tile.type === "NonPlayable") continue;
+    const [x, y] = tile.center;
+    minX = Math.min(minX, x - flat);
+    maxX = Math.max(maxX, x + flat);
+    minY = Math.min(minY, y - side);
+    maxY = Math.max(maxY, y + side);
+  }
+  const areaW = width - 2 * 4 * scale, areaH = (rows.boardBottom - rows.boardTop) * scale;
+  const zoom = Math.max((maxX - minX) / areaW, (maxY - minY) / Math.max(100, areaH));
+  // The board's middle on the area's middle, which lies below the window's
+  const areaMiddleY = ((rows.boardTop + rows.boardBottom) / 2) * scale;
+  const center = [(minX + maxX) / 2, (minY + maxY) / 2 - (areaMiddleY - height / 2) * zoom];
+  return { center, size: [width * zoom, height * zoom] };
+}
+
+export function drawMobileHUD(ctx, view, display) {
+  const rows = mobileRows(display);
+  drawTopRow(ctx, view, display);
+  drawMobileBanner(ctx, view, display);
+  drawSeatStrip(ctx, view, display, rows);
+  if (view.mode === "play") {
+    drawHandStrip(ctx, view, display, rows);
+    drawBuildRow(ctx, view, display, rows);
+    drawTurnRows(ctx, view, display, rows);
+  }
+  if (UIState.logOpen) drawLogSheet(ctx, view, display, rows);
+}
+
+function drawTopRow(ctx, view, display) {
+  const text = view.topBar.network;
+  const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
+  const chip = v2(M, M);
+  block(chip, v2(width, 32));
+  roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
+  roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
+  const [r, g, b, a] = view.topBar.networkDot;
+  circleFilled(ctx, chip.x + 17, chip.y + 16, 5, rgba(r, g, b, a));
+  drawText(ctx, Fonts.SemiBold15, chip.x + 29, chip.y + 6, Theme.TextSoft, text);
+
+  // The log and the bank as a sheet
+  const label = UIState.logOpen ? "Close log" : "Log";
+  const w = textSize(ctx, Fonts.Bold15, label).x + 32;
+  const min = v2(display.x - M - w, M);
+  const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; });
+  roundRectFilled(ctx, min, v2(min.x + w, min.y + 32), hovered ? Theme.PanelRaised : Theme.Panel, 16);
+  roundRect(ctx, min, v2(min.x + w, min.y + 32), UIState.logOpen ? Theme.AccentBorder : Theme.Border, 16);
+  textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 16, Theme.TextSoft, label);
+  textRight(ctx, Fonts.Regular13, min.x - 10, M + 9, Theme.TextMuted, `Round ${view.log.round}`);
+}
+
+// The text cut to a width, with an ellipsis
+function fit(ctx, font, text, width) {
+  if (textSize(ctx, font, text).x <= width) return text;
+  while (text.length > 1 && textSize(ctx, font, text + "…").x > width) text = text.slice(0, -1);
+  return text + "…";
+}
+
+function drawMobileBanner(ctx, view, display) {
+  const { headline, detail, colorSeat, chip } = bannerContent(view);
+  const min = v2(M, 48), size = v2(display.x - 2 * M, 38);
+  block(min, size);
+  const color = playerColor(colorSeat);
+  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 19, null, 2.5);
+  circleFilled(ctx, min.x + 22, min.y + 19, 9, color);
+  circle(ctx, min.x + 22, min.y + 19, 9, Theme.White, 2);
+  const head = textSize(ctx, Fonts.Bold17, headline);
+  drawText(ctx, Fonts.Bold17, min.x + 40, min.y + 19 - head.y / 2, Theme.Text, headline);
+  const chipText = chip ?? "";
+  const chipWidth = chipText ? textSize(ctx, Fonts.Regular13, chipText).x + 16 : 0;
+  const room = size.x - 40 - head.x - 12 - (chipWidth ? chipWidth + 8 : 0);
+  const rest = fit(ctx, Fonts.Regular15, detail, room);
+  drawText(ctx, Fonts.Regular15, min.x + 40 + head.x, min.y + 19 - 15 / 2, Theme.TextMuted, rest);
+  if (chipText) {
+    const c = v2(min.x + size.x - 10 - chipWidth, min.y + 7);
+    roundRectFilled(ctx, c, v2(c.x + chipWidth, c.y + 24), rgba(34, 51, 106), 6);
+    roundRect(ctx, c, v2(c.x + chipWidth, c.y + 24), Theme.BorderLight, 6);
+    textCentered(ctx, Fonts.Regular13, c.x + chipWidth / 2, c.y + 12, Theme.TextSoft, chipText);
+  }
+}
+
+// A small stat: an icon or mini card and a number
+function stat(ctx, x, y, drawIcon, value, highlight = false) {
+  drawIcon(x, y);
+  drawText(ctx, highlight ? Fonts.Bold13 : Fonts.Regular13, x + 15, y + 1, highlight ? Theme.Highlight : Theme.TextSoft, String(value));
+}
+
+function drawSeatStrip(ctx, view, display, rows) {
+  const gap = 6, n = view.seats.length;
+  const w = (display.x - 2 * M - (n - 1) * gap) / n, h = rows.seatsHeight;
+  view.seats.forEach((seat, i) => {
+    const min = v2(M + i * (w + gap), rows.seatsTop), max = v2(min.x + w, min.y + h);
+    const color = playerColor(i);
+    block(min, v2(w, h));
+    if (seat.acting) glow(ctx, min, max, color, 10, 1.2);
+    drawPanel(ctx, min, max, seat.acting ? color : Theme.Border, 10, seat.acting ? Theme.PanelRaised : null, seat.acting ? 2 : 1);
+    // The color tab on top, cut from the panel's own shape
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(min.x - 2, min.y - 2, w + 4, 6);
+    ctx.clip();
+    roundRectFilled(ctx, min, max, color, 10);
+    ctx.restore();
+    circleFilled(ctx, min.x + 14, min.y + 20, 9, color);
+    textCentered(ctx, Fonts.Bold13, min.x + 14, min.y + 20, textOnPlayer(i), String(i + 1));
+    drawText(ctx, Fonts.Bold13, min.x + 27, min.y + 11, Theme.Text, fit(ctx, Fonts.Bold13, seat.name, w - 27 - 26));
+    textRight(ctx, Fonts.Bold20, max.x - 7, min.y + 6, Theme.Text, String(seat.victoryPoints));
+    // Cards, development cards, knights, road length
+    const y = min.y + 42;
+    const colW = (w - 10) / 2;
+    stat(ctx, min.x + 6, y - 9, (x, yy) => cardBack(ctx, v2(x + 1, yy), v2(10, 14)), seat.hand.count);
+    stat(ctx, min.x + 6 + colW, y - 9, (x, yy) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, v2(x + 1, yy), v2(10, 14), true, 1), seat.development.count);
+    stat(ctx, min.x + 6, y + 9, (x, yy) => icon(ctx, Sprite.Knight, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.largestArmy ? Theme.Highlight : Theme.TextSoft), seat.knights, seat.largestArmy);
+    stat(ctx, min.x + 6 + colW, y + 9, (x, yy) => icon(ctx, Sprite.Road, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.longestRoad ? Theme.Highlight : Theme.TextSoft), seat.roadLength, seat.longestRoad);
+  });
+}
+
+function drawHandStrip(ctx, view, display, rows) {
+  const min = v2(M, rows.handTop), size = v2(display.x - 2 * M, rows.handHeight);
+  block(min, size);
+  const hand = view.hand;
+  const color = hand ? playerColor(hand.seat) : Theme.Border;
+  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 12, null, hand ? 2 : 1);
+  if (!hand) {
+    textCentered(ctx, Fonts.Regular15, min.x + size.x / 2, min.y + size.y / 2, Theme.TextMuted, "Watching");
+    return;
+  }
+  const total = ResourceTypes.reduce((s, t) => s + hand.cards[t], 0);
+  drawText(ctx, Fonts.Bold13, min.x + 10, min.y + 6, Theme.Text, "Your hand");
+  drawText(ctx, Fonts.Regular13, min.x + 10 + textSize(ctx, Fonts.Bold13, "Your hand").x, min.y + 6, Theme.TextMuted, ` (${total})`);
+  if (view.roll.who) {
+    const text = `${view.roll.who} rolled `, number = String(view.roll.total);
+    const nw = textSize(ctx, Fonts.Bold13, number).x;
+    textRight(ctx, Fonts.Regular13, min.x + size.x - 10 - nw, min.y + 6, rgba(223, 231, 255), text);
+    drawText(ctx, Fonts.Bold13, min.x + size.x - 10 - nw, min.y + 6, Theme.Highlight, number);
+  }
+  // The stacks, closer together the more there are
+  const cardSize = v2(36, 54);
+  const stacks = [...ResourceTypes.filter((t) => hand.cards[t] > 0).map((t) => ({ type: t, count: hand.cards[t], dev: false })),
+    ...DevelopmentTypes.map((t) => hand.development.find((d) => d.type === t)).filter(Boolean).map((d) => ({ type: d.type, count: d.count, fresh: d.new, dev: true }))];
+  const extra = stacks.reduce((s, st) => s + st.count - 1, 0);
+  const room = size.x - 20 - stacks.length * (cardSize.x + 6);
+  const shift = extra === 0 ? 8 : Math.max(2, Math.min(8, room / extra));
+  let x = min.x + 10;
+  const top = min.y + 24;
+  for (const st of stacks) {
+    for (let i = 0; i < st.count; i++) {
+      const at = v2(x + i * shift, top);
+      if (st.dev) developmentCard(ctx, st.type, at, cardSize, i === st.count - 1, 1, i >= st.count - st.fresh);
+      else resourceCard(ctx, st.type, at, cardSize, i === st.count - 1);
+    }
+    x += cardSize.x + (st.count - 1) * shift + 6;
+  }
+  if (stacks.length === 0) drawText(ctx, Fonts.Regular13, min.x + 10, top + 18, Theme.TextFaint, "No cards");
+}
+
+function drawBuildRow(ctx, view, display, rows) {
+  const actions = view.actions;
+  const buttons = [
+    { label: "Road", sprite: Sprite.Road, cost: ["Lumber", "Brick"], mode: "road" },
+    { label: "Settlement", sprite: Sprite.Settlement, cost: ["Lumber", "Brick", "Wool", "Grain"], mode: "settlement" },
+    { label: "City", sprite: Sprite.City, cost: ["Grain", "Grain", "Ore", "Ore", "Ore"], mode: "city" },
+    { label: "Dev card", sprite: Sprite.Development, cost: ["Wool", "Grain", "Ore"], mode: null },
+  ];
+  const gap = 6;
+  const w = (display.x - 2 * M - 3 * gap) / 4, h = rows.buildHeight;
+  buttons.forEach((button, i) => {
+    const state = { ...actions.build[i], active: button.mode != null && UIState.buildMode === button.mode };
+    const min = v2(M + i * (w + gap), rows.buildTop);
+    const onClick = button.mode ? () => toggleBuildMode(view, button.mode) : () => sendMove({ kind: "buy" });
+    const hovered = hitArea(min, v2(w, h), state.available || state.active ? onClick : null);
+    const alpha = state.available || state.active ? 1 : 0.42;
+    const fill = state.active ? Theme.PanelActive : hovered && state.available ? rgba(32, 52, 112) : Theme.PanelRaised;
+    drawPanel(ctx, min, v2(min.x + w, min.y + h), state.active ? playerColor(actions.player) : alpha < 1 ? Theme.Border : Theme.BorderLight, 10,
+      alpha < 1 ? lerp(fill, rgba(15, 33, 86), 0.6) : fill, state.active ? 2.5 : 1);
+    iconCentered(ctx, button.sprite, min.x + w / 2, min.y + 17, 24, withAlpha(i === 3 ? rgba(200, 160, 230) : playerColor(actions.player), alpha));
+    textCentered(ctx, Fonts.Bold13, min.x + w / 2, min.y + 39, withAlpha(Theme.Text, alpha), button.label);
+    costRow(ctx, button.cost, min.x + w / 2, min.y + 56, 9, alpha);
+  });
+}
+
+function drawTurnRows(ctx, view, display, rows) {
+  const actions = view.actions;
+  const half = (display.x - 2 * M - 8) / 2;
+  const bankTrades = (view.legal?.trades.length ?? 0) > 0;
+  drawButton(ctx, v2(M, rows.tradeTop), v2(half, rows.tradeHeight), "Trade", bankTrades, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "trade"; });
+  drawButton(ctx, v2(M + half + 8, rows.tradeTop), v2(half, rows.tradeHeight), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "development"; });
+
+  // Rolling or ending the turn, the dice beside it
+  const die = 44, diceWidth = 2 * die + 6;
+  const endWidth = display.x - 2 * M - diceWidth - 10;
+  drawButton(ctx, v2(M, rows.endTop), v2(endWidth, rows.endHeight), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+    () => { clearInput(); sendMove({ kind: actions.mustRoll ? "roll" : "end" }); });
+  const [first, second] = view.roll.dice;
+  const alpha = view.roll.diceActive ? 1 : 85 / 255;
+  [first, second].forEach((value, i) => {
+    const x = display.x - M - diceWidth + i * (die + 6), y = rows.endTop + (rows.endHeight - die) / 2;
+    const rect = spriteRect(Sprite.DiceOne + value - 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(tinted(Sprite.DiceOne + value - 1, rgba(255, 255, 255)), 0, 0, rect.w, rect.h, x, y, die, die);
+    ctx.restore();
+  });
+}
+
+// The log with the bank on top, as a sheet over the board
+function drawLogSheet(ctx, view, display, rows) {
+  const min = v2(M, rows.seatsTop), size = v2(display.x - 2 * M, display.y - rows.seatsTop - M);
+  block(min, size);
+  hitArea(min, size, () => {});
+  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 14, rgba(15, 33, 86, 250), 1.5);
+  drawText(ctx, Fonts.Bold17, min.x + 16, min.y + 12, Theme.Text, "Game log");
+  drawButton(ctx, v2(min.x + size.x - 16 - 80, min.y + 8), v2(80, 30), "Close", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold13, null, () => { UIState.logOpen = false; });
+
+  // The bank in a row
+  let x = min.x + 16;
+  const y = min.y + 50;
+  drawText(ctx, Fonts.SemiBold15, x, y, Theme.TextMuted, "Bank");
+  x += textSize(ctx, Fonts.SemiBold15, "Bank").x + 12;
+  const slot = (min.x + size.x - 16 - x) / 6;
+  const bankCard = v2(12, 16);
+  const cell = (count, draw) => {
+    draw(v2(x, y), count === 0 ? 0.35 : 1);
+    const color = count === 0 ? Theme.TextFaint : count <= 3 ? rgba(255, 110, 110) : Theme.Text;
+    drawText(ctx, Fonts.Bold13, x + 16, y + 1, color, String(count));
+    x += slot;
+  };
+  for (const type of ResourceTypes) cell(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, bankCard, true, alpha));
+  cell(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, bankCard, true, alpha));
+
+  // The newest lines that fit, oldest on top
+  const top = min.y + 80, bottom = min.y + size.y - 12, lineHeight = 18;
+  const lines = view.log.lines.filter((l) => !l.separator);
+  const fits = Math.floor((bottom - top) / lineHeight);
+  lines.slice(-fits).forEach((entry, i) => {
+    let cursor = min.x + 16;
+    const yy = top + i * lineHeight;
+    if (entry.segments) {
+      for (const [text, [r, g, b, a]] of entry.segments) {
+        drawText(ctx, Fonts.Regular13, cursor, yy, rgba(r, g, b, a), text);
+        cursor += textSize(ctx, Fonts.Regular13, text).x;
+      }
+    } else {
+      const [r, g, b, a] = entry.color;
+      drawText(ctx, Fonts.Regular13, cursor, yy, rgba(r, g, b, a), entry.wrapped);
+    }
+  });
+}

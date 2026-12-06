@@ -175,7 +175,7 @@ function drawSeatStats(ctx, seat, pos) {
 }
 
 // The prompt for the human with this page's own input (GameScreen.HumanPrompt): the build mode, the victim's choice
-function bannerContent(view) {
+export function bannerContent(view) {
   let { headline, detail, colorSeat, chip } = view.banner;
   if (view.legal && headline === "Your turn") {
     const prompt = UIState.dialog === "victim" ? "Choose whom to rob"

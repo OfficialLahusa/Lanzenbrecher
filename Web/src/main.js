@@ -10,6 +10,8 @@ import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba } from "./theme.js";
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice } from "./hud.js";
+import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
+import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas } from "./input.js";
 
 const Background = rgba(8, 25, 75);
@@ -28,11 +30,35 @@ export function drawFrame(canvas, view, overlay = null) {
   ctx.fillRect(0, 0, width, height);
 
   drawBoard(ctx, view, overlay);
+  if (view.layout === "mobile") {
+    UI.scale = view.uiScale;
+    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+    drawMobileHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
+    // The dialogs keep their size: drawn at the scale that fits the widest of them (620 units and a margin)
+    UI.scale = width / 640;
+    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+    drawDialogs(ctx, view, { x: 640, y: height / UI.scale });
+    drawEndScreen(ctx, view, { x: 640, y: height / UI.scale });
+    return;
+  }
   drawDice(ctx, view);
 
   UI.scale = view.uiScale;
   ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
   drawHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
+}
+
+// A portrait window gets the phone's layout, everything else the client's
+export const isPortrait = (width, height) => width < height;
+
+// The view laid out for a window in device pixels: the client's layout and fit, or the phone's
+export function layoutFor(view, width, height) {
+  if (isPortrait(width, height)) {
+    const uiScale = width / MobileWidth;
+    return { ...view, display: [width, height], uiScale, layout: "mobile", mapView: fitBoardIn(view.board, width, height, uiScale) };
+  }
+  const uiScale = uiScaleFor(height);
+  return { ...view, display: [width, height], uiScale, layout: "desktop", mapView: fitBoard(view.board, width, height, uiScale) };
 }
 
 // The HUD is laid out for a window about 1100 pixels high and scaled to it in quarter steps (Window.cs)
@@ -68,13 +94,23 @@ function showMessage(text) {
 }
 
 async function drawOnce(canvas, url) {
-  const view = await (await fetch(url)).json();
+  let view = await (await fetch(url)).json();
+  // ?mobile=W,H draws the exported view at a phone's size in the phone's layout
+  const mobile = new URLSearchParams(location.search).get("mobile");
+  if (mobile) {
+    const [w, h] = mobile.split(",").map(Number);
+    view = layoutFor(view, w, h);
+  }
   // The exported view has the client's map view: the page's own fit must give the same, or a live page would sit elsewhere
-  const fit = fitBoard(view.board, view.display[0], view.display[1], view.uiScale);
-  const off = Math.max(...fit.center.map((v, i) => Math.abs(v - view.mapView.center[i])), ...fit.size.map((v, i) => Math.abs(v - view.mapView.size[i])));
-  document.body.dataset.fitOff = off.toFixed(3);
-  canvas.style.width = `${view.display[0]}px`;
-  canvas.style.height = `${view.display[1]}px`;
+  if (!mobile) {
+    const fit = fitBoard(view.board, view.display[0], view.display[1], view.uiScale);
+    const off = Math.max(...fit.center.map((v, i) => Math.abs(v - view.mapView.center[i])), ...fit.size.map((v, i) => Math.abs(v - view.mapView.size[i])));
+    document.body.dataset.fitOff = off.toFixed(3);
+  }
+  // A phone's view at its CSS size (?mobile gives device pixels, the screenshot's device scale factor maps them back)
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = `${view.display[0] / (mobile ? dpr : 1)}px`;
+  canvas.style.height = `${view.display[1] / (mobile ? dpr : 1)}px`;
   // The client's own input of that frame: its dialog with the choices in it, its build mode, its ghosts at their pulse
   const ui = view.ui ?? {};
   Object.assign(UIState, {
@@ -105,8 +141,8 @@ function connect(canvas) {
     if (!latest) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
-    const uiScale = uiScaleFor(height);
-    const view = { ...latest, display: [width, height], uiScale, mapView: fitBoard(latest.board, width, height, uiScale) };
+    const view = layoutFor(latest, width, height);
+    const uiScale = view.uiScale;
     current = view;
     UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
     // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
@@ -193,8 +229,7 @@ function connect(canvas) {
       if (current.end) return (selfTest.done = true);
       const ours = current.legal || UIState.dialog;
       if (!ours) return (selfTest.stuck = 0);
-      const u = current.uiScale;
-      const candidates = enabledAreas().map((a) => [a.x * u, a.y * u]);
+      const candidates = enabledAreas().map((a) => [a.x, a.y]);
       if (current.legal && !UIState.dialog && !current.pendingTrade)
         for (const p of clickable(current.legal)) {
           const point = p.kind === "road" ? [(p.left[0] + p.right[0]) / 2, (p.left[1] + p.right[1]) / 2] : p.center;
