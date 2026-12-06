@@ -25,6 +25,8 @@ test("an offer gives only cards in hand, goes to someone, and needs offers left"
   // No offer possible now (the view says so with no offer), or a seat that isn't one of the others
   assert.ok(!offerValid(cards({ Lumber: 1 }), cards({ Ore: 1 }), [0], hand, null));
   assert.ok(!offerValid(cards({ Lumber: 1 }), cards({ Ore: 1 }), [3], hand, offer));
+  // The turn's offers used up
+  assert.ok(!offerValid(cards({ Lumber: 1 }), cards({ Ore: 1 }), [0], hand, { left: 0, to: [0, 1, 2] }));
 });
 
 test("a counteroffer gives only cards in the answering hand", () => {
@@ -63,6 +65,11 @@ test("the offerer may trade with whoever accepted, on a counteroffer's own terms
   assert.equal(termsWith(offer, 3), null);
   assert.equal(termsWith(offer, 0), null);
   assert.ok(hasPartner(offer));
+  // Each countering seat on its own terms
+  const two = { ...offer, responses: ["NotAsked", "Countered", "Countered", "Rejected"],
+    counters: [{ player: 1, give: cards({ Lumber: 1 }), get: cards({ Ore: 3 }) }, offer.counters[0]] };
+  assert.deepEqual(termsWith(two, 1), { give: cards({ Lumber: 1 }), get: cards({ Ore: 3 }) });
+  assert.deepEqual(termsWith(two, 2), { give: cards({ Lumber: 2 }), get: cards({ Ore: 1 }) });
   assert.ok(!hasPartner({ ...offer, responses: ["NotAsked", "Rejected", "Rejected", "Rejected"] }));
 });
 
