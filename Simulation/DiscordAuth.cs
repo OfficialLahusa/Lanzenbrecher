@@ -13,12 +13,18 @@ namespace Simulation
     /// Signing in through Discord for the activity, on the server's side: the code the page got from Discord (the Embedded
     /// App SDK's authorize) traded for the user's token with the app's secret, the user read with that token, and the
     /// activity instance checked with the bot's token, so the server trusts nothing the page says about who and where its
-    /// user is. Values that can't be Discord's are never sent, and every call gives up after a timeout. The tokens are
-    /// neither logged nor kept.
+    /// user is. Values that can't be Discord's are never sent, and every call gives up after a timeout. Discord is asked
+    /// only so often (a few calls at once, a cap per minute, nothing before its retry time after a 429): Discord bans an
+    /// address from its API for an hour after many refused calls, which a script with made-up tokens could bring about.
+    /// The tokens are neither logged nor kept.
     /// </summary>
-    public sealed partial class DiscordAuth(DiscordConfig config, HttpClient http, TimeSpan? timeout = null)
+    public sealed partial class DiscordAuth(DiscordConfig config, HttpClient http, TimeSpan? timeout = null, int callsPerMinute = 120)
     {
         private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromSeconds(10);
+        private readonly SemaphoreSlim _concurrent = new(4, 4);
+        // When the calls of the last minute went out, and when Discord said to come back
+        private readonly Queue<DateTime> _recent = new();
+        private DateTime _retryAt = DateTime.MinValue;
 
         [GeneratedRegex("^[A-Za-z0-9_-]{1,100}$")]
         private static partial Regex CodeOrInstance();
@@ -78,20 +84,63 @@ namespace Simulation
 
         private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
-        // The answer of a request that succeeded, or null for anything else: an error status, no JSON object, no answer in time
-        private async Task<JsonObject?> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        private static double? RetrySeconds(string text)
         {
-            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            timeout.CancelAfter(_timeout);
             try
             {
+                return JsonNode.Parse(text) is JsonObject limit && limit["retry_after"] is JsonValue retry && retry.TryGetValue(out double s) ? s : null;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
+        // Whether a call may go out now: not before Discord's retry time, and not more than the cap in the last minute
+        private bool MayCall()
+        {
+            lock (_recent)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (now < _retryAt) return false;
+                while (_recent.Count > 0 && now - _recent.Peek() > TimeSpan.FromMinutes(1)) _recent.Dequeue();
+                if (_recent.Count >= callsPerMinute) return false;
+                _recent.Enqueue(now);
+                return true;
+            }
+        }
+
+        // The answer of a request that succeeded, or null for anything else: an error status, no JSON object, no answer in
+        // time, no call allowed now
+        private async Task<JsonObject?> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            if (!MayCall()) return null;
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(_timeout);
+            bool entered = false;
+            try
+            {
+                entered = await _concurrent.WaitAsync(_timeout, timeout.Token);
+                if (!entered) return null;
                 using HttpResponseMessage response = await http.SendAsync(request, timeout.Token);
+                string text = await response.Content.ReadAsStringAsync(timeout.Token);
+                if ((int)response.StatusCode == 429)
+                {
+                    // Discord's retry time, from the answer or else its header (a second without either)
+                    double seconds = RetrySeconds(text) ?? response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 1;
+                    lock (_recent) _retryAt = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Clamp(seconds, 0.1, 3600));
+                    return null;
+                }
                 if (!response.IsSuccessStatusCode) return null;
-                return JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token)) as JsonObject;
+                return JsonNode.Parse(text) as JsonObject;
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
             {
                 return null;
+            }
+            finally
+            {
+                if (entered) _concurrent.Release();
             }
         }
     }

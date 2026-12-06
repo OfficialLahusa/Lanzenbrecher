@@ -41,17 +41,35 @@ namespace Tests
             },
         };
 
-        private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null)
+        private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
+            Func<SeatKind[], Match>? newMatch = null)
         {
             return await SimulationServer.StartAsync(match, config, null, new RoomHostOptions
             {
                 DiscordHandler = discord,
                 Rules = rules,
                 TickInterval = TimeSpan.FromMilliseconds(50),
+                NewMatch = newMatch,
             });
         }
 
         private static string Origin(SimulationServer server) => $"http://127.0.0.1:{server.Port}";
+
+        // A connection once the server has given back a slot that just closed: tried again for up to five seconds
+        private static async Task<ClientWebSocket> ConnectSoon(SimulationServer server, JsonObject hello)
+        {
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    return await Connect(server, hello);
+                }
+                catch (WebSocketException) when (i < 100)
+                {
+                    await Task.Delay(50);
+                }
+            }
+        }
 
         // A secret as a page makes one (letters, digits, - and _), whatever the name
         private static string Secret(string who) => $"secret-of-{Convert.ToHexString(Encoding.UTF8.GetBytes(who))}-0123456789";
@@ -115,6 +133,9 @@ namespace Tests
             JsonNode message = await Receive(socket) ?? throw new Xunit.Sdk.XunitException("Closed without a reason.");
             Assert.Equal("ErrorEvent", (string?)message["type"]);
             Assert.Null(await Receive(socket));
+            // The close answered, as a browser does, so the server gives the connection back at once
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+            socket.Dispose();
             return (string)message["message"]!;
         }
 
@@ -351,7 +372,6 @@ namespace Tests
             string html = await page.Content.ReadAsStringAsync();
             Assert.Contains($"<meta property=\"og:title\" content=\"Join game {code} of Lanzenbrecher\">", html);
             Assert.Contains($"<meta property=\"og:url\" content=\"https://play.lanzenbrecher.test/{code}\">", html);
-            Assert.Contains("1 player in the lobby, 3 seats open", html);
             // The names stay out of the preview, and nothing from a page reaches the HTML unescaped
             Assert.DoesNotContain("Ada", html);
             JsonNode config = PageConfig(html);
@@ -359,11 +379,12 @@ namespace Tests
             Assert.True((bool)config["rooms"]!);
             Assert.Null(config["discordClientId"]);
 
-            // A code nobody has: the page all the same, which tells the visitor
+            // A code nobody has: the page all the same, which tells the visitor once it connects. Its preview is the same but
+            // for the code, so a script can't find the open games over plain requests past the lockout for wrong codes
             string other = code[0] == 'A' ? "B" + code[1..] : "A" + code[1..];
             string otherHtml = await http.GetStringAsync($"/{other}");
             Assert.Equal(other, (string?)PageConfig(otherHtml)["room"]);
-            Assert.DoesNotContain("og:title\" content=\"Join game", otherHtml);
+            Assert.Equal(html.Replace(code, "CODE"), otherHtml.Replace(other, "CODE"));
             // Paths that aren't codes are no room
             Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/K7QX0")).StatusCode);
 
@@ -466,8 +487,8 @@ namespace Tests
                     socket.Options.SetRequestHeader("Origin", origin);
                     await Assert.ThrowsAnyAsync<WebSocketException>(() => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/room"), CancellationToken.None));
                 }
-                using ClientWebSocket page = await Connect(server, Guest("Ada", create: true), discordOrigin);
-                await Expect(page, "joined");
+                // Let in: refused by the room host itself, which wants a Discord sign-in from the activity's pages
+                Assert.Equal("Inside Discord, everyone signs in through Discord.", await Refusal(await Connect(server, Guest("Ada", create: true), discordOrigin)));
             }
         }
 
@@ -665,6 +686,167 @@ namespace Tests
             {
                 Directory.Delete(root, true);
             }
+        }
+
+        [Fact]
+        public async Task AnEmptyLobbyClosesAfterTheGraceAndAGameWaitsForItsPlayers()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), rules: new RoomRules(TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200)));
+            ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "joined");
+            ada.Abort();
+            ada.Dispose();
+            // Long before the idle time of five minutes: a lobby nobody is in holds no table
+            await WaitFor(() => server.Rooms!.Count == 0);
+
+            // A game nobody is in for a moment stays, for its players to come back
+            ClientWebSocket bo = await Connect(server, Guest("Bo", create: true));
+            string game = (string)(await Expect(bo, "joined"))["code"]!;
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(bo, "view");
+            bo.Abort();
+            bo.Dispose();
+            await Task.Delay(1000);
+            Assert.NotNull(server.Rooms!.MatchOf(game));
+        }
+
+        [Fact]
+        public async Task OneAddressOpensOnlySoManyPagesAndOneMemberOnlySoManyTabs()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config() with { Rooms = Config().Rooms! with { MaxConnectionsPerAddress = 4 } });
+            List<ClientWebSocket> pages = [];
+            try
+            {
+                pages.Add(await Connect(server, Guest("Ada", create: true)));
+                string code = (string)(await Expect(pages[0], "joined"))["code"]!;
+                for (int i = 0; i < 2; i++)
+                {
+                    pages.Add(await Connect(server, Guest("Ada", room: code)));
+                    await Expect(pages[^1], "joined");
+                }
+                Assert.Equal("You have this game open in too many tabs.", await Refusal(await Connect(server, Guest("Ada", room: code))));
+                // The refused tab's connection is given back just after it closed
+                pages.Add(await ConnectSoon(server, Guest("Bo", room: code)));
+                await Expect(pages[^1], "joined");
+                // The fifth connection from the address isn't taken at all
+                using ClientWebSocket fifth = new();
+                fifth.Options.SetRequestHeader("Origin", Origin(server));
+                await Assert.ThrowsAnyAsync<WebSocketException>(() => fifth.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/room"), CancellationToken.None));
+                // Once one closes, the address may open another
+                pages[^1].Abort();
+                pages[^1].Dispose();
+                pages.RemoveAt(pages.Count - 1);
+                ClientWebSocket again = await ConnectSoon(server, Guest("Bo", room: code));
+                pages.Add(again);
+                await Expect(again, "joined");
+            }
+            finally
+            {
+                foreach (ClientWebSocket page in pages) page.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task APageThatFloodsTheServerWithMessagesIsClosed()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "joined");
+            // Thousands of messages without reading the answers
+            int sent = 0;
+            try
+            {
+                for (; sent < 5000; sent++)
+                    await ada.SendAsync(Encoding.UTF8.GetBytes("x"), WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+            catch (WebSocketException)
+            {
+                // Closed by the server meanwhile
+            }
+            int received = 0;
+            try
+            {
+                while (await Receive(ada) != null) received++;
+            }
+            catch (WebSocketException)
+            {
+                // Closed
+            }
+            Assert.True(received < 300, $"{received} answers to {sent} messages before the page was closed");
+        }
+
+        [Fact]
+        public async Task AGameThatCantStartLeavesTheRoomInTheLobby()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), newMatch: _ => throw new InvalidOperationException("No value net."));
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Expect(ada, "room");
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            Assert.Equal("The game couldn't start: No value net.", (string?)(await Expect(ada, "error"))["message"]);
+            Assert.Equal("lobby", (string?)(await Expect(ada, "room"))["phase"]);
+            Assert.Null(server.Rooms!.MatchOf(code));
+        }
+
+        [Fact]
+        public async Task ActivityPagesSignInThroughDiscordAndDontShareTheProxysLockout()
+        {
+            DiscordAuthTests.FakeDiscord fake = new();
+            fake.Answers["GET /api/users/@me"] = (HttpStatusCode.OK, """{"id": "111", "username": "nelly"}""");
+            fake.Answers["GET /api/applications/1234567890/activity-instances/i-77"] = (HttpStatusCode.OK,
+                """{"application_id": "1234567890", "instance_id": "i-77", "users": ["111"]}""");
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(discord: true), fake);
+            string discordOrigin = $"https://{ClientId}.discordsays.com";
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            string wrong = code[0] == 'A' ? "B" + code[1..] : "A" + code[1..];
+
+            // From the activity's pages nobody joins as a guest, so nobody there can lock out the proxy's address (which
+            // every user of the activity comes from)
+            Assert.Equal("Inside Discord, everyone signs in through Discord.", await Refusal(await Connect(server, Guest("Eve", room: wrong), discordOrigin)));
+            // The address locked out by a browser's wrong codes
+            for (int i = 0; i < 3; i++) await Refusal(await Connect(server, Guest("Eve", room: wrong)));
+            Assert.StartsWith("Too many failed logins", await Refusal(await Connect(server, Guest("Eve", room: code))));
+            // A Discord user from the same address still gets in: Discord vouches for them
+            JsonObject hello = new() { ["type"] = "hello", ["discord"] = new JsonObject { ["accessToken"] = "token-of-nelly", ["instanceId"] = "i-77" } };
+            using ClientWebSocket nelly = await Connect(server, hello, discordOrigin);
+            await Expect(nelly, "joined");
+        }
+
+        [Fact]
+        public async Task AnIPv6AddressIsLockedOutWithItsNetwork()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(proxy: true));
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            string wrong = code[0] == 'A' ? "B" + code[1..] : "A" + code[1..];
+            // Three addresses of one /64 count as one
+            foreach (string address in new[] { "2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2:ffff::3" })
+                await Refusal(await Connect(server, Guest("Eve", room: wrong), headers: new() { ["X-Forwarded-For"] = address }));
+            Assert.StartsWith("Too many failed logins", await Refusal(await Connect(server, Guest("Eve", room: code), headers: new() { ["X-Forwarded-For"] = "2001:db8:1:2::99" })));
+            using ClientWebSocket neighbour = await Connect(server, Guest("Bo", room: code), headers: new() { ["X-Forwarded-For"] = "2001:db8:1:3::1" });
+            await Expect(neighbour, "joined");
+        }
+
+        [Fact]
+        public async Task WithoutTheServersOwnMatchOnlyTheRoomsAreThere()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config() with { ServeMatch = false });
+            foreach (string path in new[] { "/web", "/match" })
+            {
+                using ClientWebSocket socket = new();
+                if (path == "/web") socket.Options.SetRequestHeader("Origin", Origin(server));
+                await Assert.ThrowsAnyAsync<WebSocketException>(() => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}{path}"), CancellationToken.None));
+            }
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "joined");
         }
 
         [Fact]

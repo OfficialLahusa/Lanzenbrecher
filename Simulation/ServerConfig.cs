@@ -101,6 +101,12 @@ namespace Simulation
         /// </summary>
         public bool BehindLocalProxy { get; init; }
 
+        /// <summary>
+        /// Whether the server's own match is reachable: /match for the clients, /web for its page. A public server for the
+        /// rooms alone turns it off.
+        /// </summary>
+        public bool ServeMatch { get; init; } = true;
+
         public static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
         /// <summary>
@@ -227,14 +233,16 @@ namespace Simulation
         }
     }
     /// <summary>
-    /// The public rooms: how many at once (and per visitor's address), when an empty one closes, the bots a new one gets,
-    /// the address in its invite links (or the request's own), and Discord for the activity
+    /// The public rooms: how many at once (and per visitor's address, an IPv6 address with its /64), how many connections
+    /// one address may hold, when a game nobody is in closes (a lobby nobody is in closes after the lobby's grace), the
+    /// bots a new one gets, the address in its invite links (or the request's own), and Discord for the activity
     /// </summary>
     public sealed record RoomsConfig
     {
         public int MaxRooms { get; init; } = 4;
         public int MaxRoomsPerAddress { get; init; } = 2;
-        public int IdleMinutes { get; init; } = 15;
+        public int MaxConnectionsPerAddress { get; init; } = 8;
+        public int IdleMinutes { get; init; } = 5;
         public SeatKind DefaultBots { get; init; } = SeatKind.PIMCMedium;
 
         /// <summary>

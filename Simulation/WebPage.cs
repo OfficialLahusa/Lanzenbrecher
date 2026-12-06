@@ -77,8 +77,11 @@ namespace Simulation
             };
             // The default encoder writes <, > and & as escapes, so the JSON can't end the script element
             StringBuilder head = new($"<script type=\"application/json\" id=\"lanzenbrecher-config\">{config.ToJsonString()}</script>\n");
-            if (room != null && rooms?.Describe(room) is string description)
+            // A room's link shows the same preview whether the room is open or not: otherwise plain requests would tell a
+            // script which codes are open, past the lockout that wrong codes bring on /room
+            if (room != null && rooms != null)
             {
+                const string description = "Play against strong bots, alone or with friends. Open the link to join this game.";
                 head.Append(Meta("og:title", $"Join game {room} of Lanzenbrecher"));
                 head.Append(Meta("og:description", description));
                 head.Append(Meta("og:url", rooms.Link(request, room)));

@@ -157,6 +157,31 @@ namespace Tests
             Assert.True(DateTime.UtcNow - start < TimeSpan.FromSeconds(5));
         }
 
+        [Fact]
+        public async Task DiscordIsAskedOnlySoOftenAndNotBeforeItsRetryTime()
+        {
+            // At most three calls a minute here: the fourth doesn't reach Discord (scripts with made-up tokens would otherwise
+            // get the server's address banned from Discord's API)
+            FakeDiscord fake = new();
+            fake.Answers["GET /api/users/@me"] = (HttpStatusCode.OK, """{"id": "1", "username": "a"}""");
+            DiscordAuth auth = new(Config, new HttpClient(fake), callsPerMinute: 3);
+            for (int i = 0; i < 3; i++) Assert.NotNull(await auth.GetUserAsync("user-token", CancellationToken.None));
+            Assert.Null(await auth.GetUserAsync("user-token", CancellationToken.None));
+            Assert.Equal(3, fake.Requests.Count);
+
+            // Discord's 429: nothing more until its retry time has passed
+            FakeDiscord busy = new();
+            busy.Answers["GET /api/users/@me"] = (HttpStatusCode.TooManyRequests, """{"message": "You are being rate limited.", "retry_after": 0.4, "global": false}""");
+            DiscordAuth limited = new(Config, new HttpClient(busy));
+            Assert.Null(await limited.GetUserAsync("user-token", CancellationToken.None));
+            busy.Answers["GET /api/users/@me"] = (HttpStatusCode.OK, """{"id": "1", "username": "a"}""");
+            Assert.Null(await limited.GetUserAsync("user-token", CancellationToken.None));
+            Assert.Single(busy.Requests);
+            await Task.Delay(500);
+            Assert.NotNull(await limited.GetUserAsync("user-token", CancellationToken.None));
+            Assert.Equal(2, busy.Requests.Count);
+        }
+
         private sealed class HangingHandler : HttpMessageHandler
         {
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

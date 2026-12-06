@@ -14,14 +14,17 @@ StandardInput=null
 Restart=on-failure
 RestartSec=5
 
-# Below other work on the machine, and capped: the bots' search trees grow with the rooms
-Nice=5
+# No higher than other work on the machine (duels and training run at nice 10), a smaller share of the CPU when it is
+# busy, and capped: the bots' search trees grow with the rooms
+Nice=10
+CPUWeight=50
 MemoryMax=12G
 TasksMax=1024
 
-# Where the value net runs: cuda (cuDNN on the library path) or cpu
-Environment=LANZENBRECHER_INFERENCE=cuda
-Environment=LD_LIBRARY_PATH=/opt/lanzenbrecher/cudnn/lib
+# Where the value net runs: cpu leaves the GPU to other work. For cuda, cuDNN 9 for CUDA 13 goes to /opt/lanzenbrecher/cudnn
+# and the library path below is turned on.
+Environment=LANZENBRECHER_INFERENCE=cpu
+#Environment=LD_LIBRARY_PATH=/opt/lanzenbrecher/cudnn/lib
 
 # Only its own folder to write. The GPU's device files stay reachable (no PrivateDevices)
 NoNewPrivileges=true

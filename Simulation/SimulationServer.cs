@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
+using System.Buffers;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
@@ -123,7 +124,9 @@ namespace Simulation
             builder.WebHost.UseKestrel(options =>
             {
                 options.Limits.MaxConcurrentUpgradedConnections = config.MaxConnections;
-                options.Limits.MaxConcurrentConnections = config.MaxConnections + 16;
+                // Room for the plain requests besides the WebSockets (upgraded ones count apart): a proxy in front keeps a pool
+                // of its own connections open
+                options.Limits.MaxConcurrentConnections = config.MaxConnections + (config.Rooms != null ? 128 : 16);
                 options.Limits.MaxRequestHeadersTotalSize = 16 * 1024;
                 options.Listen(IPAddress.Parse(config.BindAddress), config.Port, listen =>
                 {
@@ -159,8 +162,11 @@ namespace Simulation
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = files, RequestPath = $"/v/{page.Build}", OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable" });
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache" });
             }
-            app.Map(Protocol.Path, server.HandleAsync);
-            app.Map(Protocol.WebPath, server.HandleWebAsync);
+            if (config.ServeMatch)
+            {
+                app.Map(Protocol.Path, server.HandleAsync);
+                app.Map(Protocol.WebPath, server.HandleWebAsync);
+            }
             if (server._rooms != null)
             {
                 app.Map(RoomPath, server.HandleRoomAsync);
@@ -299,7 +305,8 @@ namespace Simulation
                 context.Response.StatusCode = 403;
                 return;
             }
-            await _rooms!.HandleAsync(context);
+            bool fromDiscord = _rooms?.DiscordOrigin is string discord && string.Equals(context.Request.Headers.Origin, discord, StringComparison.OrdinalIgnoreCase);
+            await _rooms!.HandleAsync(context, fromDiscord);
         }
 
         private bool IsRoomOrigin(HttpRequest request) => IsOwnOrigin(request)
@@ -584,6 +591,7 @@ namespace Simulation
                                 catch (Exception error) when (error is FormatException or InvalidOperationException or ArgumentException) { }
                                 if (action != null) _match.Handle(session, new PlayMove(action));
                                 else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "That move isn't possible now." }.ToJsonString());
+                                if (connection.Outgoing.Reader.Count > MaxQueuedMessages) connection.Closing.Cancel();
                             }
                         }
                     }
@@ -623,6 +631,8 @@ namespace Simulation
                     if (kind == "seen") work.Writer.TryWrite(Seen.Signal);
                     else if (move != null) work.Writer.TryWrite(move.DeepClone());
                     else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "Invalid message." }.ToJsonString());
+                    // A page that sends without reading the answers is closed once too many wait
+                    if (connection.Outgoing.Reader.Count > MaxQueuedMessages) connection.Closing.Cancel();
                 }
             }
             catch (Exception e) when (e is WebSocketException or OperationCanceledException)
@@ -873,7 +883,20 @@ namespace Simulation
         /// </summary>
         internal static async Task<string?> ReceiveAsync(WebSocket socket, CancellationToken cancellation, int maxBytes)
         {
-            byte[] buffer = new byte[64 * 1024];
+            // A buffer from the pool: a stream of tiny messages must not cost a new 64 KB each
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+            try
+            {
+                return await ReceiveAsync(socket, cancellation, maxBytes, buffer);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        private static async Task<string?> ReceiveAsync(WebSocket socket, CancellationToken cancellation, int maxBytes, byte[] buffer)
+        {
             using MemoryStream message = new MemoryStream();
             while (true)
             {
@@ -917,14 +940,29 @@ namespace Simulation
     }
 
     /// <summary>
-    /// Counts failed logins per address and locks an address out for a while after too many
+    /// Counts failed logins per address and locks an address out for a while after too many. An IPv6 address counts with
+    /// its whole /64, which one connection gets to pick its addresses from.
     /// </summary>
     internal sealed class LoginThrottle(int maxFailures, TimeSpan lockout)
     {
         private readonly Dictionary<IPAddress, (int failures, DateTime first, DateTime? lockedUntil)> _addresses = [];
+        private DateTime _pruned = DateTime.MinValue;
+
+        /// <summary>
+        /// The address a limit counts: IPv4 as it is (also when mapped into IPv6), IPv6 as its /64
+        /// </summary>
+        public static IPAddress Key(IPAddress address)
+        {
+            if (address.IsIPv4MappedToIPv6) return address.MapToIPv4();
+            if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return address;
+            byte[] bytes = address.GetAddressBytes();
+            Array.Clear(bytes, 8, 8);
+            return new IPAddress(bytes);
+        }
 
         public TimeSpan? LockedFor(IPAddress address)
         {
+            address = Key(address);
             lock (_addresses)
             {
                 if (!_addresses.TryGetValue(address, out var entry) || entry.lockedUntil is not DateTime until) return null;
@@ -937,23 +975,31 @@ namespace Simulation
 
         public void Failed(IPAddress address)
         {
+            address = Key(address);
             lock (_addresses)
             {
                 DateTime now = DateTime.UtcNow;
-                var entry = _addresses.TryGetValue(address, out var e) && now - e.first < lockout ? e : (0, now, null);
+                // The count goes on within its window or while locked out, and starts anew after either has run out
+                bool counting = _addresses.TryGetValue(address, out var e) && (e.lockedUntil is DateTime until ? until > now : now - e.first < lockout);
+                (int failures, DateTime first, DateTime? lockedUntil) entry = counting ? e : (0, now, null);
                 entry.failures++;
-                if (entry.failures >= maxFailures) entry.lockedUntil = now + lockout;
+                if (entry.failures >= maxFailures && entry.lockedUntil is null) entry.lockedUntil = now + lockout;
                 _addresses[address] = entry;
 
-                // Old entries go, so the table can't grow without end
-                if (_addresses.Count > 10_000)
-                    foreach (IPAddress old in _addresses.Where(a => now - a.Value.first > lockout && a.Value.lockedUntil is null).Select(a => a.Key).ToList())
+                // Entries that count for nothing any more go, at most once a minute, so the table can't grow without end and a
+                // full one doesn't cost a scan at every failure
+                if (_addresses.Count > 10_000 && now - _pruned > TimeSpan.FromMinutes(1))
+                {
+                    _pruned = now;
+                    foreach (IPAddress old in _addresses.Where(a => a.Value.lockedUntil is DateTime until ? until <= now : now - a.Value.first > lockout).Select(a => a.Key).ToList())
                         _addresses.Remove(old);
+                }
             }
         }
 
         public void Succeeded(IPAddress address)
         {
+            address = Key(address);
             lock (_addresses)
             {
                 if (_addresses.TryGetValue(address, out var entry) && entry.lockedUntil == null) _addresses.Remove(address);

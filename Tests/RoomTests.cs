@@ -137,6 +137,20 @@ namespace Tests
         }
 
         [Fact]
+        public void AGameThatCouldntStartGoesBackToTheLobby()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            Assert.Null(room.Start(host.Id).refusal);
+            int version = room.Version;
+            room.CancelStart();
+            Assert.Equal(RoomPhase.Lobby, room.Phase);
+            Assert.True(room.Version > version);
+            Assert.Equal(0, host.Seat);
+            Assert.Null(room.Start(host.Id).refusal);
+        }
+
+        [Fact]
         public void AReturningMemberKeepsTheirSeatAndTakesTheirNewName()
         {
             Room room = NewRoom();

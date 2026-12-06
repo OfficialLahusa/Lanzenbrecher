@@ -236,6 +236,18 @@ namespace Simulation
         }
 
         /// <summary>
+        /// Back to the lobby after a start whose game couldn't be made (the server's side failed, not the host)
+        /// </summary>
+        public void CancelStart()
+        {
+            lock (_lock)
+            {
+                Phase = RoomPhase.Lobby;
+                Version++;
+            }
+        }
+
+        /// <summary>
         /// Back to the lobby once the game has ended, with everyone in the seats they had
         /// </summary>
         public string? BackToLobby(string memberId, bool gameEnded)
