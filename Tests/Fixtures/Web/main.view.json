@@ -970,7 +970,7 @@
         900
       ]
     ],
-    "rollAge": 4.0001607
+    "rollAge": 4.000279
   },
   "topBar": {
     "network": "Local game",
@@ -8809,6 +8809,7 @@
     "monopoly": [],
     "discard": 0,
     "respond": false,
+    "accept": false,
     "freeRoads": 0,
     "hasPlayedDevelopment": false
   },
@@ -8828,6 +8829,8 @@
     "tradeGet": null,
     "plentyFirst": null,
     "plentySecond": null,
-    "pulseTime": 4.0001607
-  }
+    "pulseTime": 4.000279,
+    "endDismissed": false
+  },
+  "end": null
 }
