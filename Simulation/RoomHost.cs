@@ -222,7 +222,7 @@ namespace Simulation
             string link = Link(context.Request, entry.Room.Code);
             Post(page, new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
             Task viewing = Task.Run(() => ViewAsync(entry, page, link));
-            Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing);
+            Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing, waitForPeer: true);
             double allowance = MessageBurst;
             DateTime last = DateTime.UtcNow;
             try
@@ -231,6 +231,8 @@ namespace Simulation
                 {
                     string? message = await SimulationServer.ReceiveAsync(socket, page.Closing.Token, MaxMessageBytes);
                     if (message == null) break;
+                    // After the server's close the page's last words are read, not acted on
+                    if (socket.State != WebSocketState.Open) continue;
                     // A burst, then so many messages a second: a page sends a click now and then and its word for each view
                     DateTime now = DateTime.UtcNow;
                     allowance = Math.Min(MessageBurst, allowance + (now - last).TotalSeconds * MessagesPerSecond);

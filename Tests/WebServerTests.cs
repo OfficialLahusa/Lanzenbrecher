@@ -225,9 +225,20 @@ namespace Tests
             using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
             await NextView(socket);
             Task stopping = server.DisposeAsync().AsTask();
+            // A page that still sends while the server closes (its word for a view, a click) gets the reason all the same: the
+            // server reads on until the page answers its close, instead of leaving that unread and resetting the connection
+            for (int i = 0; i < 30; i++)
+            {
+                await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type": "seen"}"""), WebSocketMessageType.Text, true, CancellationToken.None);
+                await Task.Delay(5);
+            }
+            await Task.Delay(100);
             JsonNode closed = await Receive(socket);
             Assert.Equal(nameof(ClosedEvent), (string?)closed["type"]);
             Assert.Equal("The server stopped", (string?)closed["reason"]);
+            // The close answered, as a browser does
+            Assert.Equal(WebSocketMessageType.Close, (await socket.ReceiveAsync(new byte[1024], CancellationToken.None)).MessageType);
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
             await stopping;
         }
 

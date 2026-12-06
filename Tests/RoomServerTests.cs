@@ -104,7 +104,12 @@ namespace Tests
             do
             {
                 result = await socket.ReceiveAsync(buffer, timeout.Token);
-                if (result.MessageType == WebSocketMessageType.Close) return null;
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    // The close answered, as a browser does, so the server gives the connection back at once
+                    if (socket.State == WebSocketState.CloseReceived) await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+                    return null;
+                }
                 message.Write(buffer, 0, result.Count);
             } while (!result.EndOfMessage);
             JsonNode? received = JsonNode.Parse(Encoding.UTF8.GetString(message.ToArray()));
@@ -133,8 +138,6 @@ namespace Tests
             JsonNode message = await Receive(socket) ?? throw new Xunit.Sdk.XunitException("Closed without a reason.");
             Assert.Equal("ErrorEvent", (string?)message["type"]);
             Assert.Null(await Receive(socket));
-            // The close answered, as a browser does, so the server gives the connection back at once
-            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
             socket.Dispose();
             return (string)message["message"]!;
         }
@@ -631,6 +634,32 @@ namespace Tests
             Assert.Null(await Receive(bo));
             Assert.Equal([null, null, null], SeatNames(await Expect(ada, "room", r => r["seats"]![1] == null))[1..]);
             Assert.Equal("The host removed you from this game.", await Refusal(await Connect(server, Guest("Bo", room: code))));
+        }
+
+        [Fact]
+        public async Task APageStillSendingWhenItIsRemovedIsToldWhy()
+        {
+            // The server reads on after its close until the page answers it: what the page sent meanwhile, left unread, would
+            // make the server's side reset the connection, and the page would lose the reason with it
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            for (int round = 0; round < 5; round++)
+            {
+                using ClientWebSocket bo = await Connect(server, Guest($"Bo{round}", room: code));
+                string boId = (string)(await Expect(bo, "joined"))["member"]!;
+                await Expect(ada, "room", r => r["seats"]!.AsArray().Any(s => (string?)s?["member"] == boId));
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "kick", ["member"] = boId });
+                for (int i = 0; i < 30; i++)
+                {
+                    await Send(bo, new JsonObject { ["type"] = "seen" });
+                    await Task.Delay(5);
+                }
+                await Task.Delay(100);
+                Assert.Equal("The host removed you from this game.", (string?)(await Expect(bo, "ClosedEvent"))["reason"]);
+                Assert.Null(await Receive(bo));
+            }
         }
 
         [Fact]

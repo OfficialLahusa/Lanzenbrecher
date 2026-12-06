@@ -608,13 +608,15 @@ namespace Simulation
                 }
             });
 
-            Task sending = SendLoopAsync(connection);
+            Task sending = SendLoopAsync(connection.Socket, connection.Outgoing, connection.Closing, waitForPeer: true);
             try
             {
                 while (!connection.Closing.IsCancellationRequested)
                 {
                     string? text = await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes);
                     if (text == null) break;
+                    // After the server's close the page's last words are read, not acted on
+                    if (connection.Socket.State != WebSocketState.Open) continue;
                     // Only {"type": "move", "move": {...}} and {"type": "seen"}; anything else, JSON or not, is refused without
                     // closing
                     JsonObject? move = null;
@@ -828,10 +830,15 @@ namespace Simulation
         private static Task SendLoopAsync(Connection connection) => SendLoopAsync(connection.Socket, connection.Outgoing, connection.Closing);
 
         /// <summary>
-        /// Sends the queued messages until the queue completes, then closes the socket; cancels closing either way
+        /// Sends the queued messages until the queue completes, then the close (or the answer to the peer's), and cancels
+        /// closing. With waitForPeer the receiving side
+        /// reads on after this side's close until the peer answers it, a few seconds at most: what the peer sent meanwhile
+        /// (a page's word for a view, a click), left unread, would make this side reset the connection, and the peer would
+        /// lose the last messages with it. Browsers answer a close at once, the C# client doesn't, so only pages wait.
         /// </summary>
-        internal static async Task SendLoopAsync(WebSocket socket, Channel<string> outgoing, CancellationTokenSource closing)
+        internal static async Task SendLoopAsync(WebSocket socket, Channel<string> outgoing, CancellationTokenSource closing, bool waitForPeer = false)
         {
+            bool closeSent = false;
             try
             {
                 await foreach (string message in outgoing.Reader.ReadAllAsync(closing.Token))
@@ -839,8 +846,11 @@ namespace Simulation
                     if (socket.State != WebSocketState.Open) break;
                     await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, closing.Token);
                 }
-                if (socket.State == WebSocketState.Open)
+                if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                {
                     await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
+                    closeSent = true;
+                }
             }
             catch (Exception e) when (e is WebSocketException or ObjectDisposedException or OperationCanceledException)
             {
@@ -850,7 +860,8 @@ namespace Simulation
             {
                 try
                 {
-                    closing.Cancel();
+                    if (waitForPeer && closeSent && socket.State == WebSocketState.CloseSent) closing.CancelAfter(CloseTimeout);
+                    else closing.Cancel();
                 }
                 catch (ObjectDisposedException)
                 {
