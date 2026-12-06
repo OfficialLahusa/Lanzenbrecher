@@ -6,6 +6,7 @@ import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { presenceText } from "./roomlogic.js";
+import { Anchors } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
@@ -88,6 +89,8 @@ function drawSeatPanels(ctx, view) {
     textRight(ctx, Fonts.Regular13, max.x - 24, max.y - SeatHeight + 50, Theme.TextMuted, `/ ${seat.victoryPointGoal} VP`);
 
     drawSeatStats(ctx, seat, v2(min.x + 28, min.y + 78));
+    // Where cards fly to and from this seat for anyone but its own player (the client's seat card anchor)
+    Anchors.seats[index] = v2(min.x + 28 + 14, min.y + 78 + 12);
 
     // Turn order: from one seat to the next
     if (index < view.seats.length - 1) {
@@ -284,12 +287,19 @@ function drawBank(ctx, view, display, top) {
   const slotDraw = (count, draw) => {
     const cardMin = v2(x, midY - cardSize.y / 2);
     draw(cardMin, count === 0 ? 0.35 : 1);
+    center = v2(cardMin.x + cardSize.x / 2, cardMin.y + cardSize.y / 2);
     const color = count === 0 ? Theme.TextFaint : count <= 3 ? rgba(255, 110, 110) : Theme.Text;
     drawText(ctx, Fonts.Bold15, x + cardWidth + 7, midY - textSize(ctx, Fonts.Bold15, String(count)).y / 2, color, String(count));
     x += slot;
   };
-  for (const type of ResourceTypes) slotDraw(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, cardSize, true, alpha));
+  // Each slot's card is where a card of its kind flies to and from the bank
+  let center = null;
+  for (const type of ResourceTypes) {
+    slotDraw(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, cardSize, true, alpha));
+    Anchors.bank[type] = center;
+  }
   slotDraw(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, cardSize, true, alpha));
+  Anchors.bankDev = center;
 }
 
 export function drawButton(ctx, min, size, label, enabled, fill, border, font, key = null, action = null) {
@@ -362,6 +372,8 @@ function drawHandPanel(ctx, view, display) {
   if (!hand) return;
   const min = v2(Margin, display.y - Margin - 194);
   const size = v2(590, 194);
+  // Cards of the viewer's that have no stack yet fly here (the client's hand anchor)
+  Anchors.hand = v2(min.x + 120, min.y + 110);
   const cardSize = v2(80, 120);
   const gap = 12;
   const counts = [...ResourceTypes.map((t) => hand.cards[t]), ...DevelopmentTypes.map((t) => hand.development.find((d) => d.type === t)?.count ?? 0)];
@@ -391,6 +403,8 @@ function drawHandPanel(ctx, view, display) {
     if (count === 0) continue;
     const width = cardSize.x + (count - 1) * shift;
     for (let i = 0; i < count; i++) resourceCard(ctx, type, v2(x + i * shift, top), cardSize, i === count - 1);
+    // The stack's front card: where its cards fly to and from in the viewer's own hand
+    Anchors.stacks[type] = v2(x + width - cardSize.x / 2, top + cardSize.y / 2);
     x += width + gap;
   }
   for (const type of DevelopmentTypes) {
@@ -399,6 +413,7 @@ function drawHandPanel(ctx, view, display) {
     const playable = entry.count - entry.new;
     const width = cardSize.x + (entry.count - 1) * shift;
     for (let i = 0; i < entry.count; i++) developmentCard(ctx, type, v2(x + i * shift, top), cardSize, i === entry.count - 1, 1, i >= playable);
+    Anchors.devStacks[type] = v2(x + (entry.count - 1) * shift + cardSize.x / 2, top + cardSize.y / 2);
     x += width + gap;
   }
   if (!anyDev && x + 88 < min.x + size.x) {

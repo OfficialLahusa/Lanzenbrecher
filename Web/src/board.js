@@ -292,6 +292,9 @@ export function drawBoard(ctx, view, overlay = null) {
     ring(ctx, pt(rolled), radius + 6, 6, withAlpha(Theme.Highlight, 0.18 + 0.3 * flash));
     ring(ctx, pt(rolled), radius, 4, withAlpha(Theme.Highlight, 0.95));
   }
+  // A piece just placed or the robber just moved: a ring spreading from it in the player's color, white for the robber
+  // (BoardOverlay.ShowPlacement, the rings come from effects.js in board units)
+  for (const r of overlay?.rings ?? []) ring(ctx, pt(r.at), r.radius, r.width, withAlpha(r.seat == null ? Theme.White : playerColor(r.seat), r.alpha));
   drawGhosts(ctx, overlay, side, iconSize);
   ctx.restore();
 }

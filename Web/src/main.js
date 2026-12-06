@@ -18,11 +18,22 @@ import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence } from "./roomlogic.js";
+import { createEffects, newEffects, endpoint, beginAnchors, drawFlights } from "./effects.js";
+import { createSounds } from "./sounds.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
 const ProtocolVersion = 4;
+// Where the page's sounds lie: next to it, or under Discord's proxy (main)
+const Assets = { sounds: "sounds" };
 
+// A point of the board in HUD units: through the map view to device pixels, then by the UI scale (GameScreen.ScreenPosition)
+export function boardToHUD(view, [x, y]) {
+  const [w, h] = view.display, [cx, cy] = view.mapView.center, [sx, sy] = view.mapView.size;
+  return { x: (((x - (cx - sx / 2)) / sx) * w) / view.uiScale, y: (((y - (cy - sy / 2)) / sy) * h) / view.uiScale };
+}
+
+// The frame: the board, the HUD, and over everything the cards in flight (the overlay's effects, placed by its place)
 export function drawFrame(canvas, view, overlay = null) {
   const [width, height] = view.display;
   if (canvas.width !== width || canvas.height !== height) {
@@ -35,6 +46,14 @@ export function drawFrame(canvas, view, overlay = null) {
   ctx.fillRect(0, 0, width, height);
 
   drawBoard(ctx, view, overlay);
+  // The HUD notes where cards fly to and from as it draws: the viewer's hand, the seats, the bank
+  beginAnchors(view.hand?.seat ?? null);
+  const flights = () => {
+    if (!overlay?.effects) return;
+    UI.scale = view.uiScale;
+    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+    drawFlights(ctx, overlay.effects.frame(overlay.place));
+  };
   if (view.layout === "mobile") {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
@@ -44,6 +63,7 @@ export function drawFrame(canvas, view, overlay = null) {
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawDialogs(ctx, view, { x: 640, y: height / UI.scale });
     drawEndScreen(ctx, view, { x: 640, y: height / UI.scale });
+    flights();
     return;
   }
   drawDice(ctx, view);
@@ -51,6 +71,7 @@ export function drawFrame(canvas, view, overlay = null) {
   UI.scale = view.uiScale;
   ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
   drawHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
+  flights();
 }
 
 // A portrait window gets the phone's layout, everything else the client's
@@ -170,6 +191,11 @@ export function createGame(canvas, sendMove) {
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
   let room = null, roomAt = 0, presenceSecond = -1;
+  // What the moves do on screen: the cards in flight, the placement rings and the sounds of moves after the history seen
+  // last (effects.js), aged by the time between frames
+  const effects = createEffects(), sounds = createSounds(Assets.sounds);
+  let seenHistory = null, effectsAt = performance.now();
+  const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
@@ -182,7 +208,11 @@ export function createGame(canvas, sendMove) {
     // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
     const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
     UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength) : null;
-    const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (performance.now() - started) / 1000 };
+    const now = performance.now();
+    effects.update((now - effectsAt) / 1000, place);
+    effectsAt = now;
+    const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
+      rings: effects.rings(view.board.sideLength), effects, place };
     canvas.style.cursor = UIState.hovered ? "pointer" : "default";
     beginFrame();
     // The roll's rings flash on arrival, the thinking agent's time counts up in the banner's chip
@@ -211,12 +241,12 @@ export function createGame(canvas, sendMove) {
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
     if (!closed) requestAnimationFrame(loop);
-    // Redraw while something moves: the roll's flash, the thinking clock, the ghosts' pulse, and once a second while a
-    // seat counts down to its bot
+    // Redraw while something moves: the roll's flash, cards in flight and rings, the thinking clock, the ghosts' pulse, and
+    // once a second while a seat counts down to its bot
     const second = Math.floor(performance.now() / 1000);
     const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
     if (counting) presenceSecond = second;
-    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
+    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
   requestAnimationFrame(loop);
   window.addEventListener("resize", render);
@@ -250,7 +280,10 @@ export function createGame(canvas, sendMove) {
     // A drag that no click followed (browsers often send none after one) doesn't swallow this press's click
     swallowClick = false;
     if (Scrolls.press(mouseAt(event), event.pointerType === "touch")) {
-      canvas.setPointerCapture?.(event.pointerId);
+      // A pointer the browser no longer tracks (or a synthetic one) can't be captured, the drag works without it
+      try {
+        canvas.setPointerCapture?.(event.pointerId);
+      } catch {}
       render();
     }
   });
@@ -369,6 +402,16 @@ export function createGame(canvas, sendMove) {
     // A view of the game
     view(view) {
       latest = view;
+      // The moves since the last view: their cards, rings and sounds; an undo or a new game ends what still flies
+      const { play, clear } = newEffects(seenHistory, view);
+      if (clear) effects.clear();
+      // Time stood still since the last frame (nothing moved): the new cards start from now
+      if (play.length > 0 && !effects.busy) effectsAt = performance.now();
+      for (const effect of play) {
+        effects.play(effect);
+        if (effect.sound) sounds.play(effect.sound);
+      }
+      seenHistory = view.history ?? null;
       // The human's input belongs to the position it was made in: a move, an undo or a new game drops it, as in the
       // client (AfterPositionChanged); the end screen closed with "Look at the board" opens again for the next game
       if (latest.stateVersion !== stateVersion) {
@@ -465,6 +508,7 @@ async function main() {
   const discord = params.has("frame_id");
   // In Discord the fonts and the atlas come through Discord's proxy, under its prefix
   const res = params.get("res") ?? (discord ? "/.proxy/res" : "res");
+  Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   const canvas = document.getElementById("screen");
   const viewUrl = params.get("view");

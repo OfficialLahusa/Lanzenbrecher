@@ -8,6 +8,7 @@ import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { bannerContent, drawButton } from "./hud.js";
 import { presenceShort } from "./roomlogic.js";
+import { Anchors } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, drawText, textSize, textCentered, textRight,
@@ -78,6 +79,8 @@ function drawTopRow(ctx, view, display) {
   const label = UIState.logOpen ? "Close log" : "Log";
   const w = textSize(ctx, Fonts.Bold15, label).x + 32;
   const min = v2(display.x - M - w, M);
+  // The bank lives in the log's sheet: closed, cards fly to and from this button
+  Anchors.bankDev = v2(min.x + w / 2, min.y + 16);
   const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; }, UI.scale, "view");
   roundRectFilled(ctx, min, v2(min.x + w, min.y + 32), hovered ? Theme.PanelRaised : Theme.Panel, 16);
   roundRect(ctx, min, v2(min.x + w, min.y + 32), UIState.logOpen ? Theme.AccentBorder : Theme.Border, 16);
@@ -149,6 +152,7 @@ function drawSeatStrip(ctx, view, display, rows) {
     const y = min.y + 42;
     const colW = (w - 10) / 2;
     stat(ctx, min.x + 6, y - 9, (x, yy) => cardBack(ctx, v2(x + 1, yy), v2(10, 14)), seat.hand.count);
+    Anchors.seats[i] = v2(min.x + 6 + 1 + 5, y - 9 + 7);
     stat(ctx, min.x + 6 + colW, y - 9, (x, yy) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, v2(x + 1, yy), v2(10, 14), true, 1), seat.development.count);
     stat(ctx, min.x + 6, y + 9, (x, yy) => icon(ctx, Sprite.Knight, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.largestArmy ? Theme.Highlight : Theme.TextSoft), seat.knights, seat.largestArmy);
     stat(ctx, min.x + 6 + colW, y + 9, (x, yy) => icon(ctx, Sprite.Road, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.longestRoad ? Theme.Highlight : Theme.TextSoft), seat.roadLength, seat.longestRoad);
@@ -171,6 +175,7 @@ function drawHandStrip(ctx, view, display, rows) {
     textCentered(ctx, Fonts.Regular15, min.x + size.x / 2, min.y + size.y / 2, Theme.TextMuted, "Watching");
     return;
   }
+  Anchors.hand = v2(min.x + 40, min.y + 51);
   const total = ResourceTypes.reduce((s, t) => s + hand.cards[t], 0);
   drawText(ctx, Fonts.Bold13, min.x + 10, min.y + 6, Theme.Text, "Your hand");
   drawText(ctx, Fonts.Regular13, min.x + 10 + textSize(ctx, Fonts.Bold13, "Your hand").x, min.y + 6, Theme.TextMuted, ` (${total})`);
@@ -195,6 +200,8 @@ function drawHandStrip(ctx, view, display, rows) {
       if (st.dev) developmentCard(ctx, st.type, at, cardSize, i === st.count - 1, 1, i >= st.count - st.fresh);
       else resourceCard(ctx, st.type, at, cardSize, i === st.count - 1);
     }
+    // The stack's front card, where its cards fly to and from
+    (st.dev ? Anchors.devStacks : Anchors.stacks)[st.type] = v2(x + (st.count - 1) * shift + cardSize.x / 2, top + cardSize.y / 2);
     x += cardSize.x + (st.count - 1) * shift + 6;
   }
   if (stacks.length === 0) drawText(ctx, Fonts.Regular13, min.x + 10, top + 18, Theme.TextFaint, "No cards");
@@ -268,12 +275,19 @@ function drawLogSheet(ctx, view, display, rows) {
   const bankCard = v2(12, 16);
   const cell = (count, draw) => {
     draw(v2(x, y), count === 0 ? 0.35 : 1);
+    center = v2(x + bankCard.x / 2, y + bankCard.y / 2);
     const color = count === 0 ? Theme.TextFaint : count <= 3 ? rgba(255, 110, 110) : Theme.Text;
     drawText(ctx, Fonts.Bold13, x + 16, y + 1, color, String(count));
     x += slot;
   };
-  for (const type of ResourceTypes) cell(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, bankCard, true, alpha));
+  // Open, each slot's card is where cards of its kind fly
+  let center = null;
+  for (const type of ResourceTypes) {
+    cell(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, bankCard, true, alpha));
+    Anchors.bank[type] = center;
+  }
   cell(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, bankCard, true, alpha));
+  Anchors.bankDev = center;
 
   // The lines, oldest on top, each wrapped at the sheet's width (a word longer than that is cut at the edge): the newest
   // at the bottom, until a finger drags the sheet back (scroll.js)
