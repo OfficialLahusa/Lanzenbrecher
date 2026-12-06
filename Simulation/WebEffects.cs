@@ -251,7 +251,7 @@ namespace Simulation
         /// The label of a port of a type, preferring one the player has a building at (GameScreen.PortPosition); null if the
         /// board has none
         /// </summary>
-        private static Vector2? PortPosition(Board board, BoardLayout geometry, int player, Port.TradeType type)
+        internal static Vector2? PortPosition(Board board, BoardLayout geometry, int player, Port.TradeType type)
         {
             Port? best = null;
             foreach (Port port in board.Ports.Where(p => p.Type == type))

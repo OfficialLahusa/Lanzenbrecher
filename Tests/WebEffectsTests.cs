@@ -191,6 +191,135 @@ namespace Tests
         }
 
         [Fact]
+        public void RandomGamesFlyTheCardsOfEveryKindOfMove()
+        {
+            // Moves the endgame doesn't hold: monopolies, discards, trades with the bank and through ports, and rolls whose
+            // number the robber blocks on a tile that would pay a player who gets the same resource from another tile
+            int monopolies = 0, discards = 0, ports = 0, generic = 0, bank = 0, plenty = 0, blocked = 0;
+            static bool Seat(JsonNode? endpoint, int seat) => (int?)endpoint!["seat"] == seat;
+            static string? Bank(JsonNode? endpoint) => (string?)endpoint!["bank"];
+            static bool Near(JsonNode? endpoint, Vector2 point) => endpoint!["at"] is not null && Vector2.Distance(At(endpoint), point) < 0.01f;
+            for (int seed = 1; seed <= 12; seed++)
+            {
+                GameState state = HiddenInformationTests.NewGame(seed);
+                Agents.Agent[] agents = TestUtil.RandomAgents();
+                for (int i = 0; !state.HasEnded && i < 3000; i++)
+                {
+                    Action action = agents[TestUtil.ActingPlayer(state)].Act(state);
+                    action.Apply(state);
+                    JsonArray flights = WebEffects.Of(i, action, state, null)["flights"]!.AsArray();
+                    Board board = state.Board;
+                    BoardLayout geometry = new(board);
+                    int player = action.PlayerIndex;
+
+                    // A trade's input cards to the port (or the bank without one), then the output back to the player
+                    void Trade(ResourceCardType input, int ratio, ResourceCardType output, Func<JsonNode?, string, bool> place)
+                    {
+                        Assert.Equal(ratio + 1, flights.Count);
+                        for (int k = 0; k < ratio; k++)
+                        {
+                            Assert.Equal(input.ToString(), (string?)flights[k]!["card"]);
+                            Assert.True(Seat(flights[k]!["from"], player) && place(flights[k]!["to"], input.ToString()));
+                        }
+                        Assert.Equal(output.ToString(), (string?)flights[ratio]!["card"]);
+                        Assert.True(place(flights[ratio]!["from"], output.ToString()) && Seat(flights[ratio]!["to"], player));
+                    }
+                    Func<JsonNode?, string, bool> PortPlace(Port.TradeType type) => WebEffects.PortPosition(board, geometry, player, type) is Vector2 point
+                        ? (endpoint, _) => Near(endpoint, point) : (endpoint, card) => Bank(endpoint) == card;
+
+                    switch (action)
+                    {
+                        case RollAction roll when !roll.History!.TriggeredRobber && roll.History.AwardedYields is uint[,] awarded:
+                            {
+                                int total = roll.History.RollResult.Total;
+                                // Every card from a tile with the number that the robber doesn't stand on
+                                foreach (JsonNode? f in flights)
+                                {
+                                    Tile tile = Assert.Single(board.Map.Values, t => t.HasYield() && Vector2.Distance(geometry.TileCenter(t), At(f!["from"])) < 0.01f);
+                                    Assert.Equal(total, (int?)tile.Number);
+                                    Assert.False(board.HasRobber(tile));
+                                }
+                                if (board.Map.Values.Any(t => t.HasYield() && t.Number == total && board.HasRobber(t)
+                                        && board.Adjacency.GetIntersections(t).Any(x => board.HasBuilding(x.Index)
+                                            && awarded[board.GetBuildingOwner(x.Index), CardSet<ResourceCardType>.ToInt(t.Type.ToCardType())] > 0)))
+                                    blocked++;
+                                break;
+                            }
+
+                        case MonopolyAction monopoly when monopoly.History!.TransferredCards.Sum(t => t.Item2) > 0:
+                            monopolies++;
+                            Assert.All(flights, f => Assert.Equal(monopoly.ChosenType.ToString(), (string?)f!["card"]));
+                            Assert.All(flights, f => Assert.True(Seat(f!["to"], player)));
+                            foreach ((int victim, uint amount) in monopoly.History.TransferredCards)
+                                Assert.Equal((int)amount, flights.Count(f => Seat(f!["from"], victim)));
+                            Assert.Equal((int)monopoly.History.TransferredCards.Sum(t => t.Item2), flights.Count);
+                            break;
+
+                        case DiscardAction discard:
+                            discards++;
+                            Assert.Equal((int)discard.SelectedCards.Count(), flights.Count);
+                            Assert.All(flights, f => Assert.True(Seat(f!["from"], player) && Bank(f["to"]) == (string?)f["card"]));
+                            foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes)
+                                Assert.Equal((int)discard.SelectedCards.Get(type), flights.Count(f => (string?)f!["card"] == type.ToString()));
+                            break;
+
+                        case TwoToOneTradeAction trade:
+                            ports++;
+                            Trade(trade.InputType, 2, trade.OutputType, PortPlace(Enum.Parse<Port.TradeType>(trade.InputType.ToString())));
+                            break;
+
+                        case ThreeToOneTradeAction trade:
+                            generic++;
+                            Trade(trade.InputType, 3, trade.OutputType, PortPlace(Port.TradeType.Generic));
+                            break;
+
+                        case FourToOneTradeAction trade:
+                            bank++;
+                            Trade(trade.InputType, 4, trade.OutputType, (endpoint, card) => Bank(endpoint) == card);
+                            break;
+
+                        case YearOfPlentyAction year:
+                            plenty++;
+                            ResourceCardType[] chosen = year.SecondChoice is ResourceCardType second ? [year.FirstChoice, second] : [year.FirstChoice];
+                            Assert.Equal([.. chosen.Select(c => c.ToString())], Cards(flights));
+                            Assert.All(flights, f => Assert.True(Bank(f!["from"]) == (string?)f["card"] && Seat(f["to"], player)));
+                            break;
+                    }
+                }
+            }
+            Assert.True(monopolies > 0 && discards > 0 && ports > 0 && generic > 0 && bank > 0 && plenty > 0 && blocked > 0,
+                $"{monopolies} monopolies, {discards} discards, {ports} 2:1, {generic} 3:1, {bank} 4:1, {plenty} years of plenty, {blocked} blocked rolls");
+        }
+
+        [Fact]
+        public void TheViewShowsAnotherPlayersDrawnCardFaceDown()
+        {
+            // A random game up to a development card another seat buys, followed by a client as the match would send it
+            SnapshotEvent snapshot = (SnapshotEvent)Protocol.DeserializeEvent(File.ReadAllText(TestUtil.FixturePath("Web", "endgame.snapshot.json")));
+            for (int seed = 1; seed < 50; seed++)
+            {
+                GameState start = HiddenInformationTests.NewGame(seed), state = new(start);
+                Agents.Agent[] agents = TestUtil.RandomAgents();
+                List<HistoryEntry> played = [];
+                while (!state.HasEnded && played.Count < 3000)
+                {
+                    Action action = agents[TestUtil.ActingPlayer(state)].Act(state);
+                    action.Apply(state);
+                    played.Add(HistoryEntry.Of(action));
+                    if (action is not BuyDevelopmentCardAction || action.PlayerIndex == 3) continue;
+
+                    ClientGame game = new();
+                    game.Apply(snapshot with { State = state, History = played, Redo = [], Start = start });
+                    JsonArray effects = WebView.Build(game, new WebViewer(Viewer: 3, HumanSeat: 3, Network: "Local game"))["effects"]!.AsArray();
+                    Assert.Equal("hiddenDev", (string?)effects[effects.Count - 1]!["flights"]![3]!["card"]);
+                    Assert.Equal(WebEffects.Latest(game.Record, 3).ToJsonString(), effects.ToJsonString());
+                    return;
+                }
+            }
+            Assert.Fail("no game bought a development card");
+        }
+
+        [Fact]
         public void TheRollChartCountsEveryRollOfTheGame()
         {
             ClientGame game = SceneGame();
