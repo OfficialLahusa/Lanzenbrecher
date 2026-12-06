@@ -3,7 +3,7 @@
 // Everything is in HUD units: the canvas is scaled by the UI scale, as the client scales ImGui's vertices.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "./input.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
@@ -32,27 +32,16 @@ export function drawHUD(ctx, view, display) {
 
 function drawTopBar(ctx, view) {
   const o = v2(Margin, Margin);
-  block(o, v2(860, 50));
   // Menu button
   drawPanel(ctx, o, v2(o.x + 46, o.y + 46), Theme.Border, 12);
   for (let i = 0; i < 3; i++) line(ctx, o.x + 12, o.y + 13 + 10 * i, o.x + 34, o.y + 13 + 10 * i, rgba(223, 231, 255), 3.5);
 
-  // Mode switch
-  const s = v2(o.x + 58, o.y + 2);
-  roundRectFilled(ctx, s, v2(s.x + 270, s.y + 42), Theme.Panel, 21);
-  roundRect(ctx, s, v2(s.x + 270, s.y + 42), Theme.Border, 21);
-  const modes = ["play", "spectate", "edit"], labels = ["Play", "Spectate", "Edit"];
-  for (let i = 0; i < 3; i++) {
-    const min = v2(s.x + 4 + 88 * i, s.y + 4);
-    const active = view.mode === modes[i];
-    if (active) roundRectFilled(ctx, min, v2(min.x + 86, min.y + 34), playerColor(3), 17);
-    textCentered(ctx, Fonts.Bold15, min.x + 43, min.y + 17, active ? rgba(58, 38, 0) : Theme.TextMuted, labels[i]);
-  }
-
-  // Where the match runs
-  const chip = v2(o.x + 340, o.y + 7);
+  // Where the match runs. The client's switch between Play, Spectate and Edit stands between them, the browser has none
+  // (the one deliberate difference)
+  const chip = v2(o.x + 58, o.y + 7);
   const text = view.topBar.network;
   const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
+  block(o, v2(chip.x - o.x + width, 50));
   roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
   roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
   const [r, g, b, a] = view.topBar.networkDot;
@@ -223,8 +212,8 @@ function drawLogPanel(ctx, view, display, top, bottom) {
   textRight(ctx, Fonts.Regular13, min.x + size.x - 20, min.y + 18, Theme.TextMuted, `Round ${view.log.round}`);
   line(ctx, min.x + 16, min.y + 46 + 0.5, min.x + size.x - 16, min.y + 46 + 0.5, Theme.Border, 1);
 
-  // The log's child window: lines 15 high with 5 between, separators taking no height, scrolled to the end, a scrollbar
-  // on the right when the lines don't fit
+  // The log's child window: lines 15 high with 5 between, separators taking no height, a scrollbar on the right when the
+  // lines don't fit. The wheel and the scrollbar move it, new lines bring it to the end (scroll.js)
   const child = v2(min.x + 16, min.y + 54), childSize = v2(size.x - 24, size.y - 64);
   const lineHeight = 15, spacing = 5, scrollbar = 14;
   let content = 0;
@@ -235,7 +224,7 @@ function drawLogPanel(ctx, view, display, top, bottom) {
   }
   content -= spacing;
   const overflow = content > childSize.y;
-  const scroll = overflow ? content - childSize.y : 0;
+  const scroll = Scrolls.area("log", child, childSize, Math.max(content, 0), view.log.lines.length, UI.scale);
   const innerWidth = childSize.x - (overflow ? scrollbar : 0);
 
   ctx.save();
@@ -270,6 +259,7 @@ function drawLogPanel(ctx, view, display, top, bottom) {
     const grab = Math.max(trackHeight * (childSize.y / content), 10);
     const grabTop = track.y + inset + (trackHeight - grab) * (scroll / (content - childSize.y));
     roundRectFilled(ctx, v2(track.x + inset, grabTop), v2(track.x + scrollbar - inset, grabTop + grab), Theme.Border, 8);
+    Scrolls.bar("log", v2(track.x, track.y + inset), v2(scrollbar, trackHeight), grab);
   }
 }
 

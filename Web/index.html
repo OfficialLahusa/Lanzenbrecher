@@ -6,7 +6,8 @@
 <title>Lanzenbrecher</title>
 <style>
   html, body { margin: 0; padding: 0; background: rgb(8, 25, 75); overflow: hidden; }
-  canvas { display: block; }
+  /* A finger on the canvas drags the game's own lists, never the page */
+  canvas { display: block; touch-action: none; }
   #message { position: fixed; left: 50%; top: 45%; transform: translateX(-50%); padding: 14px 22px; border-radius: 12px;
     background: rgba(15, 33, 86, 0.96); border: 1px solid rgb(68, 96, 159); color: rgb(201, 214, 245);
     font: 15px system-ui, sans-serif; max-width: 480px; text-align: center; }

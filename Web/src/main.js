@@ -15,7 +15,7 @@ import { drawBoard } from "./board.js";
 import { drawHUD, drawDice } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
-import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas } from "./input.js";
+import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 
 const Background = rgba(8, 25, 75);
@@ -226,7 +226,39 @@ export function createGame(canvas, sendMove) {
     UIState.mouse = { x: -1, y: -1 };
     render();
   });
+  // The log scrolls under the mouse wheel and its scrollbar's grab, the phone's log sheet under a finger (scroll.js). A
+  // drag that moved swallows the click that ends it
+  let swallowClick = false;
+  canvas.addEventListener("wheel", (event) => {
+    UIState.mouse = mouseAt(event);
+    // The client scrolls five of its 15-unit lines a notch: a notch is 100 pixels here, or 3 lines in a browser that counts lines
+    const dy = event.deltaMode === 1 ? event.deltaY * 25 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY * 0.75;
+    if (Scrolls.wheel(UIState.mouse, dy)) {
+      event.preventDefault();
+      render();
+    }
+  }, { passive: false });
+  canvas.addEventListener("pointerdown", (event) => {
+    // A drag that no click followed (browsers often send none after one) doesn't swallow this press's click
+    swallowClick = false;
+    if (Scrolls.press(mouseAt(event), event.pointerType === "touch")) {
+      canvas.setPointerCapture?.(event.pointerId);
+      render();
+    }
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (Scrolls.move(mouseAt(event))) render();
+  });
+  const release = () => {
+    if (Scrolls.release().moved) swallowClick = true;
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
   canvas.addEventListener("click", (event) => {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
     UIState.mouse = mouseAt(event);
     render();
     click(current);
@@ -422,7 +454,10 @@ async function main() {
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   const canvas = document.getElementById("screen");
   const viewUrl = params.get("view");
-  if (viewUrl) await drawOnce(canvas, viewUrl);
+  // ?view=URL&live: an exported view through the game's own code, with the mouse, the wheel and the keys, for trying the
+  // HUD without a server (moves only go to the console)
+  if (viewUrl && params.has("live")) createGame(canvas, (move) => console.log("move", move)).view(await (await fetch(viewUrl)).json());
+  else if (viewUrl) await drawOnce(canvas, viewUrl);
   // A token in the fragment (or kept from one) still opens the server's own match
   else if ((config.rooms || discord) && !login.token) startRooms(canvas, config, discord);
   else connect(canvas, login);

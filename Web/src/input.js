@@ -4,6 +4,10 @@
 // to the server as descriptions (see Simulation.WebMoves).
 
 import { UI } from "./theme.js";
+import { createScrolls } from "./scroll.js";
+
+// The scrollable areas the HUD draws (the log, the phone's log sheet), see scroll.js
+export const Scrolls = createScrolls();
 
 export const UIState = {
   buildMode: null, // "road", "settlement" or "city"
@@ -31,6 +35,7 @@ let items = [], previous = [];
 export function beginFrame() {
   previous = items;
   items = [];
+  Scrolls.beginFrame();
 }
 
 // Whether the mouse (in device pixels) is over a rect in HUD units drawn at a scale

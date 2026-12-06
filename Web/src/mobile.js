@@ -5,7 +5,7 @@
 // wide, so a unit is about a CSS pixel on a phone; the dialogs keep their size and are drawn at a scale that fits them.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "./input.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { bannerContent, drawButton } from "./hud.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
@@ -268,7 +268,8 @@ function drawLogSheet(ctx, view, display, rows) {
   for (const type of ResourceTypes) cell(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, bankCard, true, alpha));
   cell(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, bankCard, true, alpha));
 
-  // The newest lines that fit, oldest on top, each wrapped at the sheet's width (a word longer than that is cut at the edge)
+  // The lines, oldest on top, each wrapped at the sheet's width (a word longer than that is cut at the edge): the newest
+  // at the bottom, until a finger drags the sheet back (scroll.js)
   const top = min.y + 80, bottom = min.y + size.y - 12, lineHeight = 18;
   const left = min.x + 16, width = size.x - 32;
   const lines = [];
@@ -277,13 +278,15 @@ function drawLogSheet(ctx, view, display, rows) {
     const segments = entry.segments ?? [[entry.wrapped, entry.color]];
     lines.push(...wrapSegments(ctx, Fonts.Regular13, segments, width));
   }
-  const fits = Math.floor((bottom - top) / lineHeight);
+  const offset = Scrolls.area("sheet", v2(left, top), v2(width, bottom - top), lines.length * lineHeight, lines.length, UI.scale);
   ctx.save();
   ctx.beginPath();
   ctx.rect(left, top, width, bottom - top);
   ctx.clip();
-  lines.slice(-fits).forEach((row, i) => {
-    for (const { text, color: [r, g, b, a], x } of row) drawText(ctx, Fonts.Regular13, left + x, top + i * lineHeight, rgba(r, g, b, a), text);
+  lines.forEach((row, i) => {
+    const y = top + i * lineHeight - offset;
+    if (y + lineHeight < top || y > bottom) return;
+    for (const { text, color: [r, g, b, a], x } of row) drawText(ctx, Fonts.Regular13, left + x, y, rgba(r, g, b, a), text);
   });
   ctx.restore();
 }
