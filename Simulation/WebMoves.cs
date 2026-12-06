@@ -93,6 +93,8 @@ namespace Simulation
                 ["monopoly"] = monopoly,
                 ["discard"] = legal.Any(a => a is DiscardAction) ? state.Players[player].ResourceCards.Count() / 2 : 0,
                 ["respond"] = legal.Any(a => a is RespondToTradeAction),
+                // Accepting needs the asked cards: without them only the rejection is legal
+                ["accept"] = legal.Any(a => a is RespondToTradeAction { Accept: true }),
                 ["freeRoads"] = state.Players[player].BuildingStock.FreeRoads,
                 ["hasPlayedDevelopment"] = state.Turn.HasPlayedDevelopmentCard,
             };

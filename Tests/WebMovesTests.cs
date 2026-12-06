@@ -92,9 +92,21 @@ namespace Tests
                 Action? found = WebMoves.Find(state, partner, new JsonObject { ["kind"] = "respond", ["accept"] = accept });
                 Assert.True(found is RespondToTradeAction r && r.Accept == accept && found.IsValidFor(state));
             }
-            // Only the one asked answers, and the view lists that the answer is due
+            // Only the one asked answers, and the view lists that the answer is due and that it may accept
             Assert.Null(WebMoves.Find(state, FreeTradeTests.Seat(active, 2), new JsonObject { ["kind"] = "respond", ["accept"] = true }));
             Assert.True((bool)WebMoves.Legal(state, partner)["respond"]!);
+            Assert.True((bool)WebMoves.Legal(state, partner)["accept"]!);
+
+            // Without the asked cards it may only reject (the page's Accept button is off then)
+            (GameState poor, sbyte offerer) = FreeTradeTests.MainPhase(seed: 2);
+            sbyte asked = FreeTradeTests.Seat(offerer, 1);
+            poor.Players[offerer].ResourceCards = FreeTradeTests.Cards((ResourceCardType.Lumber, 2));
+            poor.Players[asked].ResourceCards = FreeTradeTests.Cards((ResourceCardType.Wool, 1));
+            FreeTradeTests.Play(poor, new OfferTradeAction(offerer, FreeTradeTests.Cards((ResourceCardType.Lumber, 1)), FreeTradeTests.Cards((ResourceCardType.Ore, 1)), FreeTradeTests.To(asked)));
+            Assert.True((bool)WebMoves.Legal(poor, asked)["respond"]!);
+            Assert.False((bool)WebMoves.Legal(poor, asked)["accept"]!);
+            Assert.Null(WebMoves.Find(poor, asked, new JsonObject { ["kind"] = "respond", ["accept"] = true }));
+            Assert.NotNull(WebMoves.Find(poor, asked, new JsonObject { ["kind"] = "respond", ["accept"] = false }));
         }
 
         [Fact]

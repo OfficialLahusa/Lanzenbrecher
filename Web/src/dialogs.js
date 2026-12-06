@@ -242,7 +242,7 @@ function drawPendingTrade(ctx, view, display, offer) {
   }
   if (answering) {
     const bottom = min.y + size.y - 20 - 44;
-    drawButton(ctx, v2(min.x + size.x - 24 - 160, bottom), v2(160, 44), "Accept", true, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null, () => sendMove({ kind: "respond", accept: true }));
+    drawButton(ctx, v2(min.x + size.x - 24 - 160, bottom), v2(160, 44), "Accept", view.legal.accept === true, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null, () => sendMove({ kind: "respond", accept: true }));
     drawButton(ctx, v2(min.x + 24, bottom), v2(120, 44), "Reject", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => sendMove({ kind: "respond", accept: false }));
   }
 }
