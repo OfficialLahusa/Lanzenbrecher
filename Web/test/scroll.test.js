@@ -91,3 +91,20 @@ test("of two areas over each other, the one drawn last scrolls", () => {
   assert.equal(scrolls.area("log", v2(100, 100), v2(300, 200), 500, 25, 2), 300);
   assert.equal(scrolls.area("sheet", v2(150, 150), v2(100, 100), 400, 20, 2), 200);
 });
+
+test("a window that changes its size keeps a view at the end there, and a scrolled view within the new end", () => {
+  const scrolls = createScrolls();
+  const sized = (height) => {
+    scrolls.beginFrame();
+    return scrolls.area("log", v2(100, 100), v2(300, height), 500, 25, 2);
+  };
+  sized(200);
+  // Scrolled to the end by hand, then the log gets shorter: the view follows the new end
+  scrolls.wheel(at(150, 150), -50);
+  scrolls.wheel(at(150, 150), 500);
+  assert.equal(sized(100), 400);
+  // Scrolled up to 350, then the log gets taller: the view can't start below the new end
+  scrolls.wheel(at(150, 150), -50);
+  assert.equal(sized(100), 350);
+  assert.equal(sized(300), 200);
+});
