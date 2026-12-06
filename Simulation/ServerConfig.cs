@@ -89,6 +89,18 @@ namespace Simulation
         /// </summary>
         public int MaxMessageBytes { get; init; } = 8 * 1024 * 1024;
 
+        /// <summary>
+        /// Public rooms with invite codes, for browsers and the Discord activity, or null for none
+        /// </summary>
+        public RoomsConfig? Rooms { get; init; }
+
+        /// <summary>
+        /// Whether the server sits behind a proxy on this machine (cloudflared) and takes the visitor's address and scheme
+        /// from its X-Forwarded-For and X-Forwarded-Proto. Only requests from this machine are read that way, so nobody
+        /// else can claim another address.
+        /// </summary>
+        public bool BehindLocalProxy { get; init; }
+
         public static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
         /// <summary>
@@ -213,5 +225,40 @@ namespace Simulation
             }
             File.Move(temp, path, true);
         }
+    }
+    /// <summary>
+    /// The public rooms: how many at once (and per visitor's address), when an empty one closes, the bots a new one gets,
+    /// the address in its invite links (or the request's own), and Discord for the activity
+    /// </summary>
+    public sealed record RoomsConfig
+    {
+        public int MaxRooms { get; init; } = 4;
+        public int MaxRoomsPerAddress { get; init; } = 2;
+        public int IdleMinutes { get; init; } = 15;
+        public SeatKind DefaultBots { get; init; } = SeatKind.PIMCMedium;
+
+        /// <summary>
+        /// The address invite links start with (e.g. https://play.lanzenbrecher.de), or null for the one a page came from
+        /// </summary>
+        public string? PublicUrl { get; init; }
+
+        public DiscordConfig? Discord { get; init; }
+    }
+
+    /// <summary>
+    /// The Discord app the activity belongs to: its ID (public), its secret (trades sign-in codes for tokens) and its bot's
+    /// token (checks that a user is in an activity instance). The secrets live only in the server's configuration file.
+    /// </summary>
+    public sealed record DiscordConfig
+    {
+        public string ClientId { get; init; } = "";
+        public string ClientSecret { get; init; } = "";
+        public string BotToken { get; init; } = "";
+        public string ApiBase { get; init; } = "https://discord.com/api";
+
+        /// <summary>
+        /// The origin of the activity's pages, which Discord's proxy serves under the app's own name
+        /// </summary>
+        public string Origin => $"https://{ClientId}.discordsays.com";
     }
 }

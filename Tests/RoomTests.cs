@@ -1,0 +1,342 @@
+using Simulation;
+
+namespace Tests
+{
+    /// <summary>
+    /// The rooms of the public server (Room, RoomCodes): invite codes, the lobby's seats and its host, the start with bots,
+    /// members who leave and come back, and the bots standing in for a player who is gone. The room is a plain state with
+    /// the time passed in, so every rule is checked without a server.
+    /// </summary>
+    public class RoomTests
+    {
+        private static readonly DateTime T0 = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        private static readonly RoomRules Rules = new(LobbyGrace: TimeSpan.FromSeconds(30), GameGrace: TimeSpan.FromSeconds(60));
+
+        private static Room NewRoom(string? instance = null) => new("K7QX4", instance, SeatKind.PIMCMedium, Rules, T0);
+
+        // A member who joined and is connected, as the server does it
+        private static RoomMember Arrive(Room room, string identity, string name, DateTime? now = null)
+        {
+            (RoomMember? member, string? refusal) = room.Join(identity, name, now ?? T0);
+            Assert.Null(refusal);
+            room.Connected(member!);
+            return member!;
+        }
+
+        [Fact]
+        public void CodesAreFiveCharactersWithoutLookalikes()
+        {
+            Assert.Equal(31, RoomCodes.Alphabet.Length);
+            Assert.Equal(RoomCodes.Alphabet.Length, RoomCodes.Alphabet.Distinct().Count());
+            foreach (char lookalike in "0O1IL") Assert.DoesNotContain(lookalike, RoomCodes.Alphabet);
+
+            HashSet<string> codes = [];
+            for (int i = 0; i < 2000; i++)
+            {
+                string code = RoomCodes.New();
+                Assert.Equal(RoomCodes.Length, code.Length);
+                Assert.All(code, c => Assert.Contains(c, RoomCodes.Alphabet));
+                codes.Add(code);
+            }
+            // 31^5 codes: 2000 draws repeat one with a chance of about 7 %, never more than a few
+            Assert.True(codes.Count >= 1995, $"{codes.Count} distinct codes");
+            // Every character of the alphabet comes up, at both ends of the code
+            Assert.Equal(RoomCodes.Alphabet.Length, codes.Select(c => c[0]).Distinct().Count());
+            Assert.Equal(RoomCodes.Alphabet.Length, codes.Select(c => c[^1]).Distinct().Count());
+        }
+
+        [Theory]
+        [InlineData("K7QX4", "K7QX4")]
+        [InlineData("k7qx4", "K7QX4")]
+        [InlineData(" K7QX4 ", "K7QX4")]
+        [InlineData("K7QX", null)]
+        [InlineData("K7QX44", null)]
+        [InlineData("K7QX0", null)]
+        [InlineData("K7QXI", null)]
+        [InlineData("K7-X4", null)]
+        [InlineData("", null)]
+        [InlineData(null, null)]
+        public void CodesAreReadInEitherCaseAndOnlyFromTheAlphabet(string? text, string? code)
+        {
+            Assert.Equal(code, RoomCodes.Normalize(text));
+        }
+
+        [Fact]
+        public void TheFirstFourTakeTheSeatsInOrderAndTheRestWatch()
+        {
+            Room room = NewRoom();
+            RoomMember[] members = Enumerable.Range(0, 6).Select(i => Arrive(room, $"guest:{i}", $"P{i}")).ToArray();
+            Assert.Equal([0, 1, 2, 3, null, null], members.Select(m => m.Seat));
+            Assert.Equal(members[0].Id, room.HostId);
+            Assert.Equal(6, members.Select(m => m.Id).Distinct().Count());
+
+            // A seat that frees up goes to whoever takes it, not to the next in line by itself
+            Assert.Null(room.Watch(members[1].Id));
+            Assert.Null(members[1].Seat);
+            Assert.Null(members[5].Seat);
+            Assert.NotNull(room.TakeSeat(members[4].Id, 2));
+            Assert.Null(room.TakeSeat(members[5].Id, 1));
+            Assert.Equal(1, members[5].Seat);
+            Assert.NotNull(room.TakeSeat(members[4].Id, 4));
+            Assert.NotNull(room.TakeSeat(members[4].Id, -1));
+            // Moving to another free seat leaves the old one
+            Assert.Null(room.Watch(members[3].Id));
+            Assert.Null(room.TakeSeat(members[0].Id, 3));
+            Assert.Equal(3, members[0].Seat);
+            Assert.Null(room.TakeSeat(members[4].Id, 0));
+            Assert.Equal([3, null, 2, null, 0, 1], members.Select(m => m.Seat));
+        }
+
+        [Fact]
+        public void OnlyTheHostChoosesTheBotsLocksKicksAndStarts()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember other = Arrive(room, "guest:b", "B");
+
+            Assert.NotNull(room.SetBots(other.Id, SeatKind.PIMCHard));
+            Assert.NotNull(room.SetLocked(other.Id, true));
+            Assert.NotNull(room.Kick(other.Id, host.Id));
+            Assert.NotNull(room.Start(other.Id).refusal);
+            Assert.Equal(SeatKind.PIMCMedium, room.Bots);
+            Assert.False(room.Locked);
+            Assert.Equal(RoomPhase.Lobby, room.Phase);
+
+            Assert.Null(room.SetBots(host.Id, SeatKind.PIMCHard));
+            Assert.Equal(SeatKind.PIMCHard, room.Bots);
+            // Only the fair bots, which see what a player sees
+            Assert.NotNull(room.SetBots(host.Id, SeatKind.MCTSHard));
+            Assert.NotNull(room.SetBots(host.Id, SeatKind.Human));
+            Assert.Equal(SeatKind.PIMCHard, room.Bots);
+            Assert.NotNull(room.Kick(host.Id, host.Id));
+        }
+
+        [Fact]
+        public void TheStartFillsTheEmptySeatsWithTheBotsAndNeedsAPlayer()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember other = Arrive(room, "guest:b", "B");
+            Assert.Null(room.TakeSeat(other.Id, 3));
+            Assert.Null(room.SetBots(host.Id, SeatKind.PIMCEasy));
+            int version = room.Version;
+
+            (SeatKind[]? seats, string? refusal) = room.Start(host.Id);
+            Assert.Null(refusal);
+            Assert.Equal([SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy, SeatKind.Human], seats);
+            Assert.Equal(RoomPhase.Playing, room.Phase);
+            Assert.True(room.Version > version);
+            Assert.NotNull(room.Start(host.Id).refusal);
+
+            // A lobby where everyone watches has nobody to play for
+            Room empty = NewRoom();
+            RoomMember watcher = Arrive(empty, "guest:w", "W");
+            Assert.Null(empty.Watch(watcher.Id));
+            Assert.NotNull(empty.Start(watcher.Id).refusal);
+            Assert.Equal(RoomPhase.Lobby, empty.Phase);
+        }
+
+        [Fact]
+        public void AReturningMemberKeepsTheirSeatAndTakesTheirNewName()
+        {
+            Room room = NewRoom();
+            RoomMember a = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "discord:42", "Bea");
+            room.Disconnected(b, T0.AddSeconds(5));
+
+            (RoomMember? again, string? refusal) = room.Join("discord:42", "Bea B.", T0.AddSeconds(10));
+            Assert.Null(refusal);
+            Assert.Same(b, again);
+            Assert.Equal(1, again!.Seat);
+            Assert.Equal("Bea B.", again.Name);
+            Assert.True(again.Discord);
+            Assert.False(a.Discord);
+            // Two pages of the same member: gone only once both closed
+            room.Connected(again);
+            room.Connected(again);
+            room.Disconnected(again, T0.AddSeconds(11));
+            room.Tick(T0.AddSeconds(100));
+            Assert.Contains(b, room.Members);
+            Assert.Equal(1, b.Seat);
+        }
+
+        [Fact]
+        public void ALockedRoomTakesNoNewcomersButItsMembersComeBack()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            Assert.Null(room.SetLocked(host.Id, true));
+            Assert.NotNull(room.Join("guest:c", "C", T0).refusal);
+            room.Disconnected(b, T0);
+            Assert.Null(room.Join("guest:b", "B", T0.AddSeconds(1)).refusal);
+            Assert.Null(room.SetLocked(host.Id, false));
+            Assert.Null(room.Join("guest:c", "C", T0.AddSeconds(2)).refusal);
+        }
+
+        [Fact]
+        public void AKickedMemberLosesTheSeatAndCantComeBack()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            RoomMember c = Arrive(room, "guest:c", "C");
+            Assert.Null(room.Kick(host.Id, b.Id));
+            Assert.DoesNotContain(b, room.Members);
+            Assert.NotNull(room.Join("guest:b", "B", T0).refusal);
+            Assert.NotNull(room.Kick(host.Id, b.Id));
+            // The freed seat is open for the next one
+            RoomMember d = Arrive(room, "guest:d", "D");
+            Assert.Equal(1, d.Seat);
+            Assert.Equal(2, c.Seat);
+        }
+
+        [Fact]
+        public void InTheLobbyAMemberGoneLongerThanTheGraceLeavesAndTheHostPassesOn()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            RoomMember c = Arrive(room, "guest:c", "C");
+            room.Disconnected(host, T0.AddSeconds(10));
+            room.Disconnected(b, T0.AddSeconds(10));
+
+            // A reload within the grace changes nothing
+            room.Tick(T0.AddSeconds(39));
+            Assert.Equal(3, room.Members.Count);
+            Assert.Equal(host.Id, room.HostId);
+
+            room.Tick(T0.AddSeconds(41));
+            Assert.Equal([c], room.Members);
+            Assert.Equal(c.Id, room.HostId);
+            Assert.Equal(2, c.Seat);
+
+            // Coming back after that is joining anew
+            RoomMember again = Arrive(room, "guest:a", "A", T0.AddSeconds(50));
+            Assert.NotSame(host, again);
+            Assert.Equal(0, again.Seat);
+            Assert.Equal(c.Id, room.HostId);
+        }
+
+        [Fact]
+        public void TheHostPassesToAConnectedMemberOnceTheHostIsGone()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            RoomMember c = Arrive(room, "guest:c", "C");
+            Assert.Null(room.Start(host.Id).refusal);
+            // During a game seated members stay, so the host's role goes to the first one still there
+            room.Disconnected(host, T0.AddSeconds(1));
+            room.Disconnected(b, T0.AddSeconds(1));
+            room.Tick(T0.AddSeconds(30));
+            Assert.Equal(host.Id, room.HostId);
+            room.Tick(T0.AddSeconds(62));
+            Assert.Equal(c.Id, room.HostId);
+            Assert.Equal(3, room.Members.Count);
+        }
+
+        [Fact]
+        public void ABotStandsInForAPlayerWhoIsGoneAndHandsTheSeatBack()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            Assert.Null(room.TakeSeat(b.Id, 2));
+            Assert.Null(room.Start(host.Id).refusal);
+            SeatKind M = SeatKind.PIMCMedium, H = SeatKind.Human;
+            Assert.Equal([H, M, H, M], room.DesiredSeats(T0));
+
+            room.Disconnected(b, T0.AddSeconds(10));
+            Assert.Equal([H, M, H, M], room.DesiredSeats(T0.AddSeconds(69)));
+            Assert.Equal([H, M, M, M], room.DesiredSeats(T0.AddSeconds(71)));
+            room.Tick(T0.AddSeconds(200));
+            Assert.Equal(2, b.Seat);
+
+            (RoomMember? again, _) = room.Join("guest:b", "B", T0.AddSeconds(300));
+            room.Connected(again!);
+            Assert.Same(b, again);
+            Assert.Equal([H, M, H, M], room.DesiredSeats(T0.AddSeconds(300)));
+        }
+
+        [Fact]
+        public void NewcomersDuringAGameWatchAndSeatsStayUntilTheLobby()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            Assert.Null(room.Start(host.Id).refusal);
+            RoomMember late = Arrive(room, "guest:z", "Z");
+            Assert.Null(late.Seat);
+            Assert.NotNull(room.TakeSeat(late.Id, 1));
+            Assert.NotNull(room.Watch(host.Id));
+            Assert.NotNull(room.SetBots(host.Id, SeatKind.PIMCHard));
+
+            // Back to the lobby only once the game has ended, and only by the host
+            Assert.NotNull(room.BackToLobby(host.Id, gameEnded: false));
+            Assert.NotNull(room.BackToLobby(late.Id, gameEnded: true));
+            Assert.Null(room.BackToLobby(host.Id, gameEnded: true));
+            Assert.Equal(RoomPhase.Lobby, room.Phase);
+            Assert.Equal(0, host.Seat);
+            Assert.Null(room.TakeSeat(late.Id, 1));
+        }
+
+        [Fact]
+        public void AKickDuringAGameGivesTheSeatToABot()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            RoomMember b = Arrive(room, "guest:b", "B");
+            Assert.Null(room.Start(host.Id).refusal);
+            Assert.Null(room.Kick(host.Id, b.Id));
+            Assert.Equal([SeatKind.Human, SeatKind.PIMCMedium, SeatKind.PIMCMedium, SeatKind.PIMCMedium], room.DesiredSeats(T0));
+        }
+
+        [Fact]
+        public void ARoomHoldsSixteenMembers()
+        {
+            Room room = NewRoom();
+            for (int i = 0; i < Room.MaxMembers; i++) Arrive(room, $"guest:{i}", $"P{i}");
+            Assert.NotNull(room.Join("guest:x", "X", T0).refusal);
+            // A member coming back still gets in
+            Assert.Null(room.Join("guest:3", "P3", T0).refusal);
+        }
+
+        [Fact]
+        public void WatchersWhoLeaveGoAfterTheGraceInAGameToo()
+        {
+            Room room = NewRoom();
+            RoomMember host = Arrive(room, "guest:a", "A");
+            Assert.Null(room.Start(host.Id).refusal);
+            RoomMember watcher = Arrive(room, "guest:w", "W");
+            room.Disconnected(watcher, T0.AddSeconds(1));
+            room.Tick(T0.AddSeconds(60));
+            Assert.DoesNotContain(watcher, room.Members);
+        }
+
+        [Fact]
+        public void ARoomIsIdleOnceNobodyHasBeenConnectedForTheIdleTime()
+        {
+            Room room = NewRoom();
+            Assert.False(room.IsIdle(T0.AddMinutes(9), TimeSpan.FromMinutes(10)));
+            Assert.True(room.IsIdle(T0.AddMinutes(11), TimeSpan.FromMinutes(10)));
+
+            RoomMember a = Arrive(room, "guest:a", "A", T0.AddMinutes(11));
+            Assert.False(room.IsIdle(T0.AddMinutes(30), TimeSpan.FromMinutes(10)));
+            room.Disconnected(a, T0.AddMinutes(31));
+            Assert.False(room.IsIdle(T0.AddMinutes(40), TimeSpan.FromMinutes(10)));
+            Assert.True(room.IsIdle(T0.AddMinutes(42), TimeSpan.FromMinutes(10)));
+        }
+
+        [Fact]
+        public void NamesAreCleanedAndNeverEmpty()
+        {
+            Room room = NewRoom();
+            RoomMember a = Arrive(room, "guest:a", "  Lasse‮\u0007  ");
+            Assert.Equal("Lasse", a.Name);
+            RoomMember b = Arrive(room, "guest:b", "   ");
+            Assert.Equal("Guest", b.Name);
+            RoomMember c = Arrive(room, "guest:c", new string('x', 100));
+            Assert.Equal(Room.MaxNameLength, c.Name.Length);
+        }
+    }
+}
