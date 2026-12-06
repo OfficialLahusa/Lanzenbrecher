@@ -1,4 +1,5 @@
-"""Run registry (Agents/Training/runlog.py): the wrapper records command, commit, exit code and output; a tool started by
+"""Run registry (Agents/Training/runlog.py): the wrapper records command, commit, exit code and output, the commit from the
+repository or worktree it runs in (the one runlog.py lies in outside git, and always for the tools); a tool started by
 the wrapper adds to its run instead of starting a second one, anything it starts becomes a child; events merge per run;
 a run stopped by a signal records its end (the wrapper passes the signal on to its command and waits for it); sync merges
 without duplicates, copies every run folder however many there are and reports those that did not arrive; .NET build
@@ -433,6 +434,84 @@ class RunlogTest(unittest.TestCase):
         with open(patch, encoding="utf-8") as file:
             self.assertIn("new.py", file.read())
         self.assertIsNone(runlog.repo_state(self.directory.name + os.sep + "nowhere"))
+
+    @contextlib.contextmanager
+    def working_in(self, folder):
+        """The working directory set to folder for the block, as for a script started there (back before tearDown, which
+        can't delete a folder a process still works in on Windows)"""
+        previous = os.getcwd()
+        os.chdir(folder)
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+
+    def commit_in(self, checkout, message):
+        """An empty commit in checkout under a throwaway identity; returns its hash"""
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message],
+                       cwd=checkout, check=True)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=checkout, capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_the_wrapper_records_the_repository_it_runs_in(self):
+        # Scripts in other worktrees may call one checkout's chronicle.sh: the run belongs to the worktree it works in, not
+        # to the checkout chronicle lies in (which named that checkout's commit for every such run)
+        main = os.path.join(self.directory.name, "main")
+        os.makedirs(main)
+        subprocess.run(["git", "init", "-q"], cwd=main, check=True)
+        self.commit_in(main, "main")
+        # A space in the path, as under "Visual Studio" folders
+        worktree = os.path.join(self.directory.name, "the feature")
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feature", worktree], cwd=main, check=True)
+        subfolder = os.path.join(worktree, "Arena")
+        os.makedirs(subfolder)
+        program = os.path.join(subfolder, "Program.cs")
+        with open(program, "w", encoding="utf-8") as file:
+            file.write("class Program {}\n")
+        subprocess.run(["git", "add", "Arena/Program.cs"], cwd=worktree, check=True)
+        feature = self.commit_in(worktree, "feature")
+        outside = os.path.join(self.directory.name, "data")
+        os.makedirs(outside)
+        if runlog.repo_state(outside) is not None:
+            self.skipTest("the temporary folder lies inside a git repository")
+        here = runlog.repo_state(runlog.REPO)
+        self.assertNotEqual(here["commit"], feature)
+
+        def wrapped(name, folder):
+            # A run started from folder, then its entry
+            with self.working_in(folder):
+                self.assertEqual(runlog.wrap("duel", [sys.executable, "-c", "print('ok')"], name=name, quiet=True), 0)
+            return next(run for run in runlog.load() if run["name"] == name)
+
+        # From a subfolder of the clean worktree: its commit and branch, no diff
+        clean = wrapped("clean", subfolder)
+        self.assertEqual((clean["repo"]["commit"], clean["repo"]["branch"], clean["repo"]["dirty"]), (feature, "feature", False))
+        self.assertTrue(os.path.samefile(clean["repo"]["path"], worktree), clean["repo"]["path"])
+        self.assertTrue(os.path.samefile(clean["cwd"], subfolder))
+        self.assertFalse(os.path.exists(os.path.join(self.root, clean["id"], "diff.patch")))
+
+        # Uncommitted changes there: dirty, with the worktree's diff
+        with open(program, "w", encoding="utf-8") as file:
+            file.write("class Program { /* changed in the worktree */ }\n")
+        dirty = wrapped("dirty", subfolder)
+        self.assertEqual((dirty["repo"]["commit"], dirty["repo"]["dirty"]), (feature, True))
+        with open(os.path.join(self.root, dirty["id"], "diff.patch"), encoding="utf-8") as file:
+            self.assertIn("changed in the worktree", file.read())
+
+        # Outside any repository: the checkout chronicle lies in, as before
+        elsewhere = wrapped("elsewhere", outside)
+        self.assertEqual(elsewhere["repo"]["commit"], here["commit"])
+        self.assertTrue(os.path.samefile(elsewhere["repo"]["path"], runlog.REPO))
+
+        # A tool registering itself, and a command the self-play loop tracks, run the code beside runlog.py wherever they
+        # are started from
+        with self.working_in(subfolder):
+            runlog.begin("train", name="tool").end(0)
+            with runlog.track("collect", ["collector"], name="tracked") as finish:
+                finish(0)
+        for name in ("tool", "tracked"):
+            run = next(run for run in runlog.load() if run["name"] == name)
+            self.assertEqual(run["repo"]["commit"], here["commit"], name)
+            self.assertTrue(os.path.samefile(run["repo"]["path"], runlog.REPO), name)
 
     def test_a_selfplay_loop_registers_its_generations_and_their_steps(self):
         loop_dir = os.path.join(self.directory.name, "loop")
