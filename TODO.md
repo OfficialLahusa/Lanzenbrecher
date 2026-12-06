@@ -3,7 +3,7 @@
 	- Cloudflare eingerichtet (2026-12-06): lanzenbrecher.de mit DNSSEC, hexfarer.dev und hexfarer.com per 301 auf lanzenbrecher.de, Email Routing für contact@lanzenbrecher.de (Senden offen)
 	- Website/ als Worker-Assets (wrangler.jsonc) auf lanzenbrecher.de, das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel, Access vor /admin. Dienst, Konfiguration und Schritte in Server/deploy
 	- Dringend: Impressum und Datenschutzerklärung auf lanzenbrecher.de (/impressum, /datenschutz), verlinkt von allen Seiten und der Activity. Persönliche Angaben nur als Cloudflare-Build-Variablen, nie im Repo. Text vor dem Livegang mit einem Generator oder fachlich prüfen
-	- Dringend: Discord-Artwork (Cover 16:9 und 13:11, Embedded Background 16:9, je mindestens 1024 px), App-Icon (mindestens 512 px) und ein Projekt-Icon (Favicon für lanzenbrecher.de und play.lanzenbrecher.de, README, Hugging Face), als Variante des Ritter-Symbols aus dem Client (mounted-knight von game-icons.net, CC BY 3.0, Urheber noch in die Credits)
+	- Dringend: Discord-Artwork (Cover 16:9 und 13:11, Embedded Background 16:9, je mindestens 1024 px), App-Icon (mindestens 512 px) und ein Projekt-Icon (Favicon für lanzenbrecher.de und play.lanzenbrecher.de, README, Hugging Face), als Variante des Ritter-Symbols aus dem Client (mounted-knight von Skoll auf game-icons.net, CC BY 3.0, Variante als geändert kennzeichnen)
 - README deutlich kürzen, Zusatzinfos ggf. anderswohin auslagern
 - Save Files auch mit Handel vollständig, alte Dateien laden richtig => keine neue Version nötig
 	- Offen: Edits und Sitze im Save für Share Links
@@ -61,7 +61,7 @@
 - Client
 	- Bots in eigenem Prozess (z.B. lokaler Server): ihre GC-Pausen (mit Lobby-Bots noch bis ~0,2 s) frieren dann nicht mehr das Zeichnen ein; als Open Seat Agent (s. Agent-Rolle)
 	- Zwei Admin-Buttons unten am Bildschirm (nur für Admins): Karte zurücksetzen (Kartenlayout und Lobby-Einstellungen bleiben, der Rest des GameState wird neu) und neue Karte (dasselbe mit neu generierter Karte)
-	- Herkunft fehlender Assets/Sounds klären und herausfinden, welche Sounds noch ergänzt werden sollten
+	- Herkunft der Assets geklärt: Würfel-Sound Freesound #177208 (CC0), Ritter-Icon von Skoll (CC BY 3.0, in den Credits). place.wav unbekannter Herkunft: im Web durch Kenneys Impact Sounds (CC0) ersetzt, im Client offen. Noch klären, welche Sounds ergänzt werden sollten
 	- Linux-Port: RenderDataImpl.dll (nur Windows, ohne Quellcode) ersetzen, ShowWindow nur unter Windows (Ressourcen kommen schon aus res/ neben der Exe)
 
 ## Agents

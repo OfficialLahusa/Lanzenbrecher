@@ -56,6 +56,11 @@ namespace Simulation
                 ["bank"] = BankView(state),
                 ["actions"] = ActionsView(state, who, human),
                 ["roll"] = RollView(game, state, who),
+                // How often each total from 2 to 12 was rolled this game, for the dice's chart (GameScreen._rollDistribution)
+                ["rollCounts"] = RollCounts(game.Record),
+                // The history's length and what its latest moves do on screen, as the shown observer may know it (WebEffects)
+                ["history"] = game.Record.History.Count,
+                ["effects"] = WebEffects.Latest(game.Record, observer is int seenBy ? Math.Max(seenBy, BeliefTracker.Public) : null),
                 ["hand"] = HandView(state, who),
                 // The human's moves now (WebMoves), and an open trade offer, which everyone sees
                 ["legal"] = human is int p ? WebMoves.Legal(state, p) : null,
@@ -457,6 +462,14 @@ namespace Simulation
                 ["canEnd"] = Has<EndTurnAction>(),
                 ["mustRoll"] = Has<RollAction>(),
             };
+        }
+
+        private static JsonArray RollCounts(GameRecord record)
+        {
+            int[] counts = new int[11];
+            foreach (RollAction roll in record.History.Select(h => h.Action).OfType<RollAction>())
+                if (roll.History is RollAction.RollActionHistory outcome) counts[outcome.RollResult.Total - 2]++;
+            return new JsonArray([.. counts.Select(c => (JsonNode)c)]);
         }
 
         private static JsonObject RollView(ClientGame game, GameState state, WebViewer who)

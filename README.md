@@ -54,11 +54,13 @@ Based upon "CATAN", a creation and design of Klaus Teuber and property of CATAN 
 
 Built with [.NET](https://dotnet.microsoft.com/), [SFML.Net](https://www.sfml-dev.org/), [Dear ImGui](https://github.com/ocornut/imgui) ([ImGui.NET](https://github.com/ImGuiNET/ImGui.NET) with [ImGuiSFML](https://www.nuget.org/packages/Saffron.Util.ImGuiSFML/1.3.0/)), [ONNX Runtime](https://onnxruntime.ai/) and [YamlDotNet](https://github.com/aaubry/YamlDotNet). The nets are trained with [PyTorch](https://pytorch.org/) and [Lightning](https://lightning.ai/).
 
-Icons are provided by [Game-Icons.net](https://game-icons.net/) as [CC-BY](https://creativecommons.org/licenses/by/4.0/deed): 
+Icons are provided by [Game-Icons.net](https://game-icons.net/) as [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): 
 - "backup", "cash", "folded-paper", "galleon", "hourglass", "pine-tree", "stone-crafting", "uncertainty", "wheat" by Lorc
 - "bank", "brick-pile", "cactus", "castle", "check-mark", "confirmed", "dice-six-faces-one", "dice-six-faces-two", "dice-six-faces-three", "dice-six-faces-four", "dice-six-faces-five", "dice-six-faces-six", "house", "next-button", "polar-star", "robber", "rolled-cloth", "scroll-quill", "sheep", "sickle", "stone-path", "stone-pile", "thumb-down", "thumb-up", "village", "wood-pile" by Delapouite
 - "cancel" by sbed
 - "mounted-knight" by Skoll
+
+Sounds: the dice from "Dice Rolling - Dungeon and Dragons" by joanneneedsthesound ([Freesound](https://freesound.org/s/177208/), CC0, trimmed), the web client's placing from Kenney's [Impact Sounds](https://kenney.nl/assets/impact-sounds) (CC0).
 
 ## License
 All rights reserved (see [LICENSE](LICENSE)), except the adapters to other CATAN engines in [Bridges](Bridges/), which are licensed under the GNU General Public License v3.0 or later because they build on GPL-licensed engines. They talk to Lanzenbrecher only across a process boundary.
