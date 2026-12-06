@@ -14,7 +14,7 @@ import {
 } from "./theme.js";
 
 const Margin = 20, ColumnWidth = 380, SeatHeight = 112, SeatGap = 12, SeatTop = 92;
-const DiceSize = 120;
+const DiceSize = 120, DiceGap = 20;
 const v2 = (x, y) => ({ x, y });
 
 // The names the client gives cards in its texts (CardTypeExtensions.GetName)
@@ -122,7 +122,61 @@ export function drawHUD(ctx, view, display) {
   drawDialogs(ctx, view, display);
   drawEndScreen(ctx, view, display);
   drawGhostTooltip(ctx, view, display);
+  drawRollChart(ctx, view, display);
   for (const tip of tips) drawTooltip(ctx, display, tip.bottomCenter, tip.text);
+}
+
+// The expected count of a total in some rolls of two dice
+export const expectedRolls = (total, rolls) => (rolls * (6 - Math.abs(total - 7))) / 36;
+
+// The bars' heights in the chart's units: each total's count and the expected counts against the tallest of either
+export function rollChartScale(counts) {
+  const rolls = counts.reduce((s, c) => s + c, 0);
+  let scale = 1;
+  counts.forEach((count, i) => (scale = Math.max(scale, count, expectedRolls(i + 2, rolls))));
+  return { rolls, scale };
+}
+
+// Over the dice, or pinned by a click on them: how often each total came against the expected counts (DrawRollChart)
+function drawRollChart(ctx, view, display) {
+  const diceTop = display.y - Margin - DiceSize;
+  const area = v2(display.x - Margin - ColumnWidth / 2 - DiceSize - DiceGap / 2, diceTop - 32);
+  const mouse = v2(UIState.mouse.x / UI.scale, UIState.mouse.y / UI.scale);
+  const hovered = mouse.x >= area.x && mouse.y >= area.y && mouse.x <= display.x - Margin - ColumnWidth / 2 + DiceSize + DiceGap / 2 && mouse.y <= display.y - Margin;
+  if (!hovered && !UIState.rollChartPinned && !view.rollChartPinned) return;
+
+  const counts = view.rollCounts ?? new Array(11).fill(0);
+  const { rolls, scale } = rollChartScale(counts);
+  const size = v2(ColumnWidth, 220);
+  const min = v2(display.x - Margin - ColumnWidth, area.y - 10 - size.y);
+  drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 12, rgba(15, 33, 86));
+  drawText(ctx, Fonts.Bold15, min.x + 16, min.y + 12, Theme.Text, "Rolls");
+  drawText(ctx, Fonts.Regular13, min.x + 22 + textSize(ctx, Fonts.Bold15, "Rolls").x, min.y + 14, Theme.TextMuted, `(${rolls} so far)`);
+  // The legend of the expected counts
+  const legendX = min.x + size.x - 16 - textSize(ctx, Fonts.Regular13, "expected").x;
+  drawText(ctx, Fonts.Regular13, legendX, min.y + 14, Theme.TextMuted, "expected");
+  line(ctx, legendX - 26, min.y + 23, legendX - 6, min.y + 23, withAlpha(Theme.White, 0.75), 2);
+
+  const left = min.x + 16, baseline = min.y + size.y - 34, top = min.y + 60;
+  const slot = (size.x - 32) / 11;
+  if (rolls === 0) textCentered(ctx, Fonts.Regular15, min.x + size.x / 2, (top + baseline) / 2, Theme.TextMuted, "No rolls yet");
+  const red = rgba(232, 64, 64);
+  for (let total = 2; total <= 12; total++) {
+    const x = left + (total - 2) * slot;
+    const count = counts[total - 2];
+    // The 7 in gray: those rolls moved the robber instead of paying out
+    const color = total === 7 ? rgba(150, 158, 180) : total === 6 || total === 8 ? red : rgba(88, 140, 255);
+    const height = ((baseline - top) * count) / scale;
+    const expected = Math.round(baseline - ((baseline - top) * expectedRolls(total, rolls)) / scale);
+    if (count > 0) roundRectFilled(ctx, v2(x + 6, baseline - height), v2(x + slot - 6, baseline), color, 3, Corners.Top);
+    if (rolls > 0) line(ctx, x + 2, expected, x + slot - 2, expected, withAlpha(Theme.White, 0.75), 2);
+    // The count above the bar, and above the expected line where that is close to the bar's top
+    let labelY = baseline - height - 10;
+    if (rolls > 0 && labelY + 8 > expected - 1) labelY = Math.min(labelY, expected - 10);
+    if (count > 0) textCentered(ctx, Fonts.Bold13, x + slot / 2, labelY, Theme.Text, String(count));
+    textCentered(ctx, Fonts.Bold15, x + slot / 2, baseline + 16, total === 6 || total === 8 ? red : Theme.TextSoft, String(total));
+  }
+  line(ctx, left, baseline + 0.5, left + 11 * slot, baseline + 0.5, Theme.BorderLight, 1);
 }
 
 function drawTopBar(ctx, view) {
@@ -137,6 +191,8 @@ function drawTopBar(ctx, view) {
   const text = view.topBar.network;
   const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
   block(o, v2(chip.x - o.x + width, 50));
+  // The menu (menu.js), as Escape opens it
+  hitArea(o, v2(46, 46), () => { UIState.menu = "main"; }, UI.scale, "view");
   roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
   roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
   const [r, g, b, a] = view.topBar.networkDot;
@@ -583,6 +639,8 @@ export function drawDice(ctx, view) {
   const [first, second] = view.roll.dice;
   die(first, left);
   die(second, left + size + gap);
-  // The dice roll for a human who has to roll (in device pixels, under the HUD's panels)
+  // The dice roll for a human who has to roll (in device pixels, under the HUD's panels), otherwise a click pins the roll
+  // chart or takes it away
   if (view.legal?.roll) hitArea(v2(left, height - size - margin), v2(2 * size + gap, size), () => sendMove({ kind: "roll" }), 1);
+  else hitArea(v2(left, height - size - margin), v2(2 * size + gap, size), () => { UIState.rollChartPinned = !UIState.rollChartPinned; }, 1, "view");
 }

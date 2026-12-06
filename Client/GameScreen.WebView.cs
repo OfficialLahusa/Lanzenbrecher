@@ -54,6 +54,9 @@ namespace Client
                 ["bank"] = BankView(),
                 ["actions"] = ActionsView(),
                 ["roll"] = RollView(),
+                // How often each total from 2 to 12 came, and whether a click on the dice pinned their chart (DrawRollChart)
+                ["rollCounts"] = new JsonArray([.. Enumerable.Range(2, 11).Select(t => (JsonNode)(int)_rollDistribution[t])]),
+                ["rollChartPinned"] = _rollChartPinned,
                 ["hand"] = HandView(),
                 // The human's moves and an open offer as the server sends them, and this screen's own input
                 ["legal"] = HumanToAct is int human ? Simulation.WebMoves.Legal(State, human) : null,

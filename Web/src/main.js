@@ -21,6 +21,8 @@ import { seatPresence } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 import { createCamera, moveDirection } from "./camera.js";
+import { drawMenu, Sliders } from "./menu.js";
+import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
 
 const Background = rgba(8, 25, 75);
@@ -59,6 +61,7 @@ export function drawFrame(canvas, view, overlay = null) {
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawDialogs(ctx, view, { x: 640, y: height / UI.scale });
     drawEndScreen(ctx, view, { x: 640, y: height / UI.scale });
+    if (overlay?.menu) drawMenu(ctx, { x: 640, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale);
     flights();
     return;
   }
@@ -67,6 +70,7 @@ export function drawFrame(canvas, view, overlay = null) {
   UI.scale = view.uiScale;
   ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
   drawHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
+  if (overlay?.menu) drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale);
   flights();
 }
 
@@ -190,6 +194,27 @@ export function createGame(canvas, sendMove) {
   // What the moves do on screen: the cards in flight, the placement rings and the sounds of moves after the history seen
   // last (effects.js), aged by the time between frames
   const effects = createEffects(), sounds = createSounds(Assets.sounds);
+  // The menu's settings, kept in the browser (settings.js); a sandboxed frame may refuse the storage, then they last a visit
+  const storage = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  let settings = loadSettings(storage);
+  const applySettings = () => {
+    effects.flying = settings.flying;
+    sounds.enabled = settings.sounds;
+    sounds.volume = settings.volume;
+  };
+  applySettings();
+  const changeSettings = (next) => {
+    settings = next;
+    saveSettings(storage, settings);
+    applySettings();
+    render();
+  };
   let seenHistory = null, effectsAt = performance.now();
   const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
@@ -204,7 +229,7 @@ export function createGame(canvas, sendMove) {
     fit = laid.mapView;
     // W, A, S and D move the board while held, unless a dialog takes the keys (the client: while ImGui has them)
     const nowMoved = performance.now(), direction = moveDirection(held);
-    if ((direction.x || direction.y) && !UIState.dialog) camera.move(direction, Math.min(0.1, (nowMoved - movedAt) / 1000), fit, width, dpr);
+    if ((direction.x || direction.y) && !UIState.dialog && !UIState.menu) camera.move(direction, Math.min(0.1, (nowMoved - movedAt) / 1000), fit, width, dpr);
     movedAt = nowMoved;
     const view = { ...laid, mapView: camera.mapView(fit, width, height) };
     const uiScale = view.uiScale;
@@ -217,7 +242,7 @@ export function createGame(canvas, sendMove) {
     effects.update((now - effectsAt) / 1000, place);
     effectsAt = now;
     const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
-      rings: effects.rings(view.board.sideLength), effects, place };
+      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings } };
     canvas.style.cursor = UIState.hovered ? "pointer" : "default";
     beginFrame();
     // The roll's rings flash on arrival, the thinking agent's time counts up in the banner's chip
@@ -320,7 +345,8 @@ export function createGame(canvas, sendMove) {
         canvas.setPointerCapture?.(event.pointerId);
       } catch {}
     };
-    if (Scrolls.press(at, touch)) {
+    // The menu's volume follows a press and a drag (menu.js), the log a finger and its scrollbar (scroll.js)
+    if (Sliders.press(at) || Scrolls.press(at, touch)) {
       capture();
       render();
       return;
@@ -353,11 +379,12 @@ export function createGame(canvas, sendMove) {
       }
       return;
     }
-    if (Scrolls.move(at)) render();
+    if (Sliders.move(at) || Scrolls.move(at)) render();
   });
   const release = (event) => {
     touches.delete(event.pointerId);
     if (touches.size < 2) pinch = null;
+    if (Sliders.release()) return;
     if (pan) {
       // A finger that dragged the board swallows its tap, one that didn't taps where it lifted
       if (pan.moved && pan.touch) swallowClick = true;

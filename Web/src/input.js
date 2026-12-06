@@ -25,6 +25,9 @@ export const UIState = {
   hud: { x: -1, y: -1 },
   hovered: null,
   send: null,
+  // The menu's open page ("main", "settings", "keys"), and the roll chart pinned by a click on the dice
+  menu: null,
+  rollChartPinned: false,
 };
 
 // Rebuilt every frame by the HUD while it draws: its panels and hit areas in the order drawn, each with the UI scale it was
@@ -172,8 +175,15 @@ export function click(view) {
 export function key(view, event) {
   if (event.key === " ") event.preventDefault();
   if (event.repeat) return;
+  // The menu takes the keys, Escape goes back a page (menu.js)
+  if (UIState.menu) {
+    if (event.key === "Escape") UIState.menu = UIState.menu === "main" ? null : "main";
+    return;
+  }
   if (event.key === "Escape") {
-    if (UIState.dialog !== "discard" && UIState.dialog !== "victim") clearInput();
+    // With nothing to cancel it opens the menu
+    if (!UIState.buildMode && !UIState.dialog) UIState.menu = "main";
+    else if (UIState.dialog !== "discard" && UIState.dialog !== "victim") clearInput();
     return;
   }
   const legal = view?.legal;

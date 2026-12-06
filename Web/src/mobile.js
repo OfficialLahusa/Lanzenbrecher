@@ -11,7 +11,7 @@ import { presenceShort } from "./roomlogic.js";
 import { Anchors } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
-  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, drawText, textSize, textCentered, textRight,
+  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
   icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow,
 } from "./theme.js";
 
@@ -67,7 +67,13 @@ export function drawMobileHUD(ctx, view, display) {
 function drawTopRow(ctx, view, display) {
   const text = view.topBar.network;
   const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
-  const chip = v2(M, M);
+  // The menu (menu.js), a phone has no Escape key
+  const menu = v2(M, M);
+  const menuHovered = hitArea(menu, v2(32, 32), () => { UIState.menu = "main"; }, UI.scale, "view");
+  roundRectFilled(ctx, menu, v2(menu.x + 32, menu.y + 32), menuHovered ? Theme.PanelRaised : Theme.Panel, 16);
+  roundRect(ctx, menu, v2(menu.x + 32, menu.y + 32), Theme.Border, 16);
+  for (let i = 0; i < 3; i++) line(ctx, menu.x + 9, menu.y + 10 + 6 * i, menu.x + 23, menu.y + 10 + 6 * i, rgba(223, 231, 255), 2.5);
+  const chip = v2(M + 40, M);
   block(chip, v2(width, 32));
   roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
   roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
