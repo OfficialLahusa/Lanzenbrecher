@@ -301,6 +301,21 @@ namespace Client.UI
         /// <summary>
         /// Text centered on a point (horizontally, and vertically on the font's line height)
         /// </summary>
+        // Open Sans's capitals and lowercase letters in font units, of the 2789 from its ascender to its descender
+        private const float CapHeight = 1462, XHeight = 1096, LineUnits = 2789;
+
+        /// <summary>
+        /// The baseline that makes a line of text look centered on a height around centerY: the middle between its
+        /// capitals' center and its lowercase letters' center lies there. Centering the line's box, as ImGui's layout does,
+        /// leaves Open Sans's capitals high and its lowercase low in a pill
+        /// </summary>
+        public static float OpticalBaseline(ImFontPtr font, float centerY) => centerY + (CapHeight + XHeight) * font.FontSize * font.Scale / LineUnits / 4;
+
+        /// <summary>
+        /// Where to draw a line of text (its top) so its baseline lies at a height
+        /// </summary>
+        public static float TopForBaseline(ImFontPtr font, float baseline) => baseline - font.Ascent * font.Scale;
+
         public static void TextCentered(ImDrawListPtr dl, ImFontPtr font, Vector2 center, Color color, string text)
         {
             Vector2 size = TextSize(font, text);

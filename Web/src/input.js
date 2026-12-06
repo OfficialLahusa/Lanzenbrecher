@@ -42,6 +42,9 @@ export const UIState = {
   // The menu's open page ("main", "settings", "keys"), and the roll chart pinned by a click on the dice
   menu: null,
   rollChartPinned: false,
+  // The room's code hidden in the network chip (a setting), and what keeps the settings when the chip changes it
+  hideCode: false,
+  settingsChanged: null,
 };
 
 // Rebuilt every frame by the HUD while it draws: its panels and hit areas in the order drawn, each with the UI scale it was

@@ -11,7 +11,7 @@ const MenuWidth = 520, MenuLabelX = 28, MenuFieldX = 230, MenuFieldWidth = 262, 
 const v2 = (x, y) => ({ x, y });
 
 // The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for)
-const Heights = { main: 140 + 3 * 56, settings: 296, keys: 470 };
+const Heights = { main: 140 + 3 * 56, settings: 340, keys: 470 };
 
 // What the keys and the mouse do, for the keys' page
 export const KeyRows = [
@@ -108,7 +108,8 @@ export function drawMenu(ctx, display, settings, change, scale) {
     drawSlider(ctx, v2(min.x + MenuFieldX, min.y + 144), MenuFieldWidth, settings.volume, `${Math.round(settings.volume * 100)}%`,
       (volume) => change({ ...settings, volume }), scale);
     drawToggle(ctx, v2(min.x + MenuLabelX, min.y + 188), "Flying cards", settings.flying, (on) => change({ ...settings, flying: on }));
-    back(ctx, min, 232);
+    drawToggle(ctx, v2(min.x + MenuLabelX, min.y + 232), "Hide the game's code", settings.hideCode, (on) => change({ ...settings, hideCode: on }));
+    back(ctx, min, 276);
     return;
   }
   if (page === "keys") {

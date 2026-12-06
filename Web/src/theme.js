@@ -93,7 +93,7 @@ export const developmentSprite = (type) =>
 
 // Fonts: ImGui sizes a font by the height from its ascender to its descender (stbtt_ScaleForPixelHeight), CSS by the em.
 // Open Sans has 2048 units per em, an ascender of 2189 and a descender of -600 in every weight.
-const UnitsPerEm = 2048, Ascender = 2189, Descender = -600;
+const UnitsPerEm = 2048, Ascender = 2189, Descender = -600, CapHeight = 1462, XHeight = 1096;
 export const Fonts = {
   Regular13: { face: "OS Regular", size: 13 },
   Regular15: { face: "OS Regular", size: 15 },
@@ -143,6 +143,14 @@ export function drawText(ctx, font, x, y, color, text) {
   ctx.fillStyle = css(color);
   ctx.fillText(text, Math.floor(x), Math.floor(y) + ascent(font));
 }
+
+// The baseline that makes a line of text look centered on a height around cy (Theme.OpticalBaseline): the middle between
+// its capitals' center and its lowercase letters' center lies there. Centering the line's box, as ImGui's layout does,
+// leaves Open Sans's capitals high and its lowercase low in a pill
+export const opticalBaseline = (font, cy) => cy + ((CapHeight + XHeight) * font.size) / (Ascender - Descender) / 4;
+
+// Where to draw a line of text (drawText's top) so its baseline lies at a height (Theme.TopForBaseline)
+export const topForBaseline = (font, baseline) => baseline - ascent(font);
 
 export function textCentered(ctx, font, cx, cy, color, text) {
   const size = textSize(ctx, font, text);

@@ -17,14 +17,14 @@ test("settings come back as kept, broken or missing ones as the defaults", () =>
   assert.deepEqual(loadSettings(memory({ [SettingsKey]: "{not json" })), { ...Defaults });
   assert.deepEqual(loadSettings(memory({ [SettingsKey]: "null" })), { ...Defaults });
   // A partial entry keeps the rest at the defaults, a volume outside 0 to 100 % is clamped, wrong types ignored
-  assert.deepEqual(loadSettings(memory({ [SettingsKey]: JSON.stringify({ sounds: false }) })), { sounds: false, volume: 1, flying: true });
+  assert.deepEqual(loadSettings(memory({ [SettingsKey]: JSON.stringify({ sounds: false }) })), { sounds: false, volume: 1, flying: true, hideCode: false });
   assert.equal(loadSettings(memory({ [SettingsKey]: JSON.stringify({ volume: 1.7 }) })).volume, 1);
   assert.equal(loadSettings(memory({ [SettingsKey]: JSON.stringify({ volume: -2 }) })).volume, 0);
   assert.deepEqual(loadSettings(memory({ [SettingsKey]: JSON.stringify({ sounds: "no", flying: 0, volume: "loud" }) })), { ...Defaults });
 
   const store = memory();
-  assert.ok(saveSettings(store, { sounds: false, volume: 0.35, flying: false }));
-  assert.deepEqual(loadSettings(store), { sounds: false, volume: 0.35, flying: false });
+  assert.ok(saveSettings(store, { sounds: false, volume: 0.35, flying: false, hideCode: true }));
+  assert.deepEqual(loadSettings(store), { sounds: false, volume: 0.35, flying: false, hideCode: true });
   // A browser that refuses: nothing kept, nothing thrown
   assert.equal(saveSettings({ setItem: () => { throw new Error("full"); } }, Defaults), false);
 });

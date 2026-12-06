@@ -5,12 +5,12 @@
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable, openTrade } from "./input.js";
 import { drawDialogs, drawEndScreen, developmentPlayable, playDevelopment } from "./dialogs.js";
-import { presenceText } from "./roomlogic.js";
+import { presenceText, chipText } from "./roomlogic.js";
 import { Anchors, boardToHUD } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
-  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners, opticalBaseline, topForBaseline,
 } from "./theme.js";
 
 const Margin = 20, ColumnWidth = 380, SeatHeight = 112, SeatGap = 12, SeatTop = 92;
@@ -198,16 +198,32 @@ function drawTopBar(ctx, view) {
   // Where the match runs. The client's switch between Play, Spectate and Edit stands between them, the browser has none
   // (the one deliberate difference)
   const chip = v2(o.x + 58, o.y + 7);
-  const text = view.topBar.network;
-  const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
+  const width = networkChipWidth(ctx, view);
   block(o, v2(chip.x - o.x + width, 50));
   // The menu (menu.js), as Escape opens it
   hitArea(o, v2(46, 46), () => { UIState.menu = "main"; }, UI.scale, "view");
-  roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
-  roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
+  drawNetworkChip(ctx, view, chip, width, 32, true);
+}
+
+// The chip that says where the game runs (GameScreen.DrawNetworkChip): its dot and its text, centered to the eye. A room's
+// code (after its #) hides at a click on it, kept with the settings
+const chipTextOf = (view) => chipText(view.topBar.network, UIState.hideCode);
+export const networkChipWidth = (ctx, view) => textSize(ctx, Fonts.SemiBold15, chipTextOf(view)).x + 40;
+
+export function drawNetworkChip(ctx, view, at, width, height, withTooltip) {
+  const hasCode = /#\S/.test(view.topBar.network);
+  const hovered = hasCode && hitArea(at, v2(width, height), () => {
+    UIState.hideCode = !UIState.hideCode;
+    UIState.settingsChanged?.();
+  }, UI.scale, "view");
+  roundRectFilled(ctx, at, v2(at.x + width, at.y + height), hovered ? Theme.PanelRaised : Theme.Panel, height / 2);
+  roundRect(ctx, at, v2(at.x + width, at.y + height), Theme.Border, height / 2);
   const [r, g, b, a] = view.topBar.networkDot;
-  circleFilled(ctx, chip.x + 17, chip.y + 16, 5, rgba(r, g, b, a));
-  drawText(ctx, Fonts.SemiBold15, chip.x + 29, chip.y + 6, Theme.TextSoft, text);
+  circleFilled(ctx, at.x + 17, at.y + height / 2, 5, rgba(r, g, b, a));
+  const font = Fonts.SemiBold15;
+  drawText(ctx, font, at.x + 29, topForBaseline(font, opticalBaseline(font, at.y + height / 2)), Theme.TextSoft, chipTextOf(view));
+  // Below the chip, which sits at the top of the window
+  if (hovered && withTooltip) tooltip(v2(at.x + width / 2, at.y + height + 31), UIState.hideCode ? "Click to show the game's code" : "Click to hide the game's code");
 }
 
 function drawSeatPanels(ctx, view) {
@@ -368,8 +384,10 @@ function drawBanner(ctx, view, display) {
     const start = ((view.banner.thinkingTime ?? 0) * 6) % (2 * Math.PI);
     arc(ctx, min.x + 30, min.y + 25, 17, start, start + 2.2, color, 3);
   }
-  drawText(ctx, Fonts.Bold20, min.x + 54, min.y + 25 - head.y / 2, Theme.Text, headline);
-  drawText(ctx, Fonts.Regular17, min.x + 54 + head.x, min.y + 25 - det.y / 2, Theme.TextMuted, detail);
+  // Headline and detail on one baseline, which centers the line to the eye
+  const baseline = opticalBaseline(Fonts.Bold20, min.y + 25);
+  drawText(ctx, Fonts.Bold20, min.x + 54, topForBaseline(Fonts.Bold20, baseline), Theme.Text, headline);
+  drawText(ctx, Fonts.Regular17, min.x + 54 + head.x, topForBaseline(Fonts.Regular17, baseline), Theme.TextMuted, detail);
   if (chip != null) {
     const c = v2(min.x + width - 16 - chipWidth, min.y + 12);
     roundRectFilled(ctx, c, v2(c.x + chipWidth, c.y + 26), rgba(34, 51, 106), 6);

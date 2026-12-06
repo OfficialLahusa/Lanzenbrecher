@@ -447,8 +447,10 @@ namespace Client
                 dl.PathArcTo(dot, 17, start, start + 2.2f, 20);
                 dl.PathStroke(Theme.U32(color), false, 3);
             }
-            Theme.DrawText(dl, Theme.Bold20, min + new Vector2(54, 25 - headSize.Y / 2), Theme.Text, headline);
-            Theme.DrawText(dl, Theme.Regular17, min + new Vector2(54 + headSize.X, 25 - detailSize.Y / 2), Theme.TextMuted, detail);
+            // Headline and detail on one baseline, which centers the line to the eye
+            float baseline = Theme.OpticalBaseline(Theme.Bold20, min.Y + 25);
+            Theme.DrawText(dl, Theme.Bold20, new Vector2(min.X + 54, Theme.TopForBaseline(Theme.Bold20, baseline)), Theme.Text, headline);
+            Theme.DrawText(dl, Theme.Regular17, new Vector2(min.X + 54 + headSize.X, Theme.TopForBaseline(Theme.Regular17, baseline)), Theme.TextMuted, detail);
             if (chip != null)
             {
                 Vector2 c = new Vector2(min.X + width - 16 - chipWidth, min.Y + 12);

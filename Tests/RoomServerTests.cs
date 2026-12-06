@@ -296,7 +296,7 @@ namespace Tests
             Assert.Equal(2, (int?)boView["actions"]!["player"]);
             Assert.NotNull(adaView["legal"]);
             Assert.Null(boView["legal"]);
-            Assert.Equal($"Game {code}", (string?)adaView["topBar"]!["network"]);
+            Assert.Equal($"Game #{code}", (string?)adaView["topBar"]!["network"]);
             Match game = server.Rooms!.MatchOf(code)!;
             Assert.NotSame(match, game);
             Assert.Equal([SeatKind.Human, SeatKind.PIMCEasy, SeatKind.Human, SeatKind.PIMCEasy], game.Seats);

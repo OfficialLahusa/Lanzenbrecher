@@ -6,13 +6,13 @@
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, openTrade } from "./input.js";
-import { bannerContent, drawButton } from "./hud.js";
+import { bannerContent, drawButton, drawNetworkChip, networkChipWidth } from "./hud.js";
 import { presenceShort } from "./roomlogic.js";
 import { Anchors } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
-  icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow, opticalBaseline, topForBaseline,
 } from "./theme.js";
 
 export const MobileWidth = 400;
@@ -65,8 +65,7 @@ export function drawMobileHUD(ctx, view, display) {
 }
 
 function drawTopRow(ctx, view, display) {
-  const text = view.topBar.network;
-  const width = textSize(ctx, Fonts.SemiBold15, text).x + 40;
+  const width = networkChipWidth(ctx, view);
   // The menu (menu.js), a phone has no Escape key
   const menu = v2(M, M);
   const menuHovered = hitArea(menu, v2(32, 32), () => { UIState.menu = "main"; }, UI.scale, "view");
@@ -75,11 +74,7 @@ function drawTopRow(ctx, view, display) {
   for (let i = 0; i < 3; i++) line(ctx, menu.x + 9, menu.y + 10 + 6 * i, menu.x + 23, menu.y + 10 + 6 * i, rgba(223, 231, 255), 2.5);
   const chip = v2(M + 40, M);
   block(chip, v2(width, 32));
-  roundRectFilled(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Panel, 16);
-  roundRect(ctx, chip, v2(chip.x + width, chip.y + 32), Theme.Border, 16);
-  const [r, g, b, a] = view.topBar.networkDot;
-  circleFilled(ctx, chip.x + 17, chip.y + 16, 5, rgba(r, g, b, a));
-  drawText(ctx, Fonts.SemiBold15, chip.x + 29, chip.y + 6, Theme.TextSoft, text);
+  drawNetworkChip(ctx, view, chip, width, 32, false);
 
   // The log and the bank as a sheet
   const label = UIState.logOpen ? "Close log" : "Log";
@@ -114,12 +109,14 @@ function drawMobileBanner(ctx, view, display) {
     arc(ctx, min.x + 22, min.y + 19, 14, start, start + 2.2, color, 2.5);
   }
   const head = textSize(ctx, Fonts.Bold17, headline);
-  drawText(ctx, Fonts.Bold17, min.x + 40, min.y + 19 - head.y / 2, Theme.Text, headline);
+  // Headline and detail on one baseline, centered to the eye (as the desktop's banner)
+  const baseline = opticalBaseline(Fonts.Bold17, min.y + 19);
+  drawText(ctx, Fonts.Bold17, min.x + 40, topForBaseline(Fonts.Bold17, baseline), Theme.Text, headline);
   const chipText = chip ?? "";
   const chipWidth = chipText ? textSize(ctx, Fonts.Regular13, chipText).x + 16 : 0;
   const room = size.x - 40 - head.x - 12 - (chipWidth ? chipWidth + 8 : 0);
   const rest = fit(ctx, Fonts.Regular15, detail, room);
-  drawText(ctx, Fonts.Regular15, min.x + 40 + head.x, min.y + 19 - 15 / 2, Theme.TextMuted, rest);
+  drawText(ctx, Fonts.Regular15, min.x + 40 + head.x, topForBaseline(Fonts.Regular15, baseline), Theme.TextMuted, rest);
   if (chipText) {
     const c = v2(min.x + size.x - 10 - chipWidth, min.y + 7);
     roundRectFilled(ctx, c, v2(c.x + chipWidth, c.y + 24), rgba(34, 51, 106), 6);

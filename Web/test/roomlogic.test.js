@@ -157,3 +157,11 @@ test("a player who left shows the time until a bot takes their seat, shorter whi
   assert.equal(presenceShort({ name: "Bo", botIn: 52 }), "Left 0:52");
   assert.equal(presenceShort({ name: "Bo", botIn: 0 }), "Bot plays");
 });
+
+test("the network chip hides a room's code behind as many stars, and shows other texts as they are", async () => {
+  const { chipText } = await import("../src/roomlogic.js");
+  assert.equal(chipText("Game #K3TSD", false), "Game #K3TSD");
+  assert.equal(chipText("Game #K3TSD", true), "Game #*****");
+  assert.equal(chipText("Watching game #AB2CD", true), "Watching game #*****");
+  assert.equal(chipText("Local game", true), "Local game");
+});

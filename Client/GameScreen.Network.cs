@@ -266,7 +266,7 @@ namespace Client
             dl.RoundRectFilled(min, min + new Vector2(width, 32), Theme.U32(hovered ? Theme.PanelRaised : Theme.Panel), 16);
             dl.RoundRect(min, min + new Vector2(width, 32), Theme.U32(Theme.Border), 16);
             dl.AddCircleFilled(min + new Vector2(17, 16), 5, Theme.U32(dot), 12);
-            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(29, 6), Theme.TextSoft, text);
+            Theme.DrawText(dl, Theme.SemiBold15, new Vector2(min.X + 29, Theme.TopForBaseline(Theme.SemiBold15, Theme.OpticalBaseline(Theme.SemiBold15, min.Y + 16))), Theme.TextSoft, text);
             if (clicked) _showNetworkWindow = !_showNetworkWindow;
         }
 

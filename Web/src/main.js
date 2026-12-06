@@ -24,6 +24,7 @@ import { createCamera, moveDirection } from "./camera.js";
 import { drawMenu, Sliders } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
+import { chooseLayout, uiScaleFor } from "./layout.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -75,21 +76,17 @@ export function drawFrame(canvas, view, overlay = null) {
   flights();
 }
 
-// A portrait window gets the phone's layout, everything else the client's
-export const isPortrait = (width, height) => width < height;
-
-// The view laid out for a window in device pixels: the client's layout and fit, or the phone's
-export function layoutFor(view, width, height) {
-  if (isPortrait(width, height)) {
-    const uiScale = width / MobileWidth;
-    return { ...view, display: [width, height], uiScale, layout: "mobile", mapView: fitBoardIn(view.board, width, height, uiScale) };
-  }
-  const uiScale = uiScaleFor(height);
-  return { ...view, display: [width, height], uiScale, layout: "desktop", mapView: fitBoard(view.board, width, height, uiScale) };
+// The view laid out for a window in device pixels (layout.js): the client's layout and fit where it fits at a readable
+// size, otherwise the phone's, or the one asked for
+export function layoutFor(view, width, height, dpr = 1, forced = null) {
+  const chosen = chooseLayout(width, height, dpr);
+  const layout = forced ?? chosen.layout;
+  const uiScale = layout === chosen.layout ? chosen.uiScale : layout === "mobile" ? width / MobileWidth : uiScaleFor(height);
+  const mapView = layout === "mobile" ? fitBoardIn(view.board, width, height, uiScale) : fitBoard(view.board, width, height, uiScale);
+  return { ...view, display: [width, height], uiScale, layout, mapView };
 }
 
-// The HUD is laid out for a window about 1100 pixels high and scaled to it in quarter steps (Window.cs)
-export const uiScaleFor = (height) => Math.min(2, Math.max(0.75, Math.round((height / 1100) * 4) / 4));
+export { uiScaleFor };
 
 // Zooms and centers the board between the panel columns (GameScreen.FitBoard): the map view's center and size
 export function fitBoard(board, width, height, scale) {
@@ -130,11 +127,16 @@ export function showMessage(text, { sticky = false, passing = false } = {}) {
 
 async function drawOnce(canvas, url) {
   let view = await (await fetch(url)).json();
-  // ?mobile=W,H draws the exported view at a phone's size in the phone's layout
-  const mobile = new URLSearchParams(location.search).get("mobile");
-  if (mobile) {
+  // ?mobile=W,H draws the exported view at a phone's size in the phone's layout, ?window=W,H,DPR at a window's size (device
+  // pixels) in the layout a live page picks for it
+  const params = new URLSearchParams(location.search);
+  const mobile = params.get("mobile") ?? params.get("window");
+  if (params.get("mobile")) {
     const [w, h] = mobile.split(",").map(Number);
-    view = layoutFor(view, w, h);
+    view = layoutFor(view, w, h, 3, "mobile");
+  } else if (params.get("window")) {
+    const [w, h, dpr] = mobile.split(",").map(Number);
+    view = layoutFor(view, w, h, dpr || 1);
   }
   // The exported view has the client's map view: the page's own fit must give the same, or a live page would sit elsewhere
   if (!mobile) {
@@ -208,6 +210,7 @@ export function createGame(canvas, sendMove) {
     effects.flying = settings.flying;
     sounds.enabled = settings.sounds;
     sounds.volume = settings.volume;
+    UIState.hideCode = settings.hideCode;
   };
   applySettings();
   const changeSettings = (next) => {
@@ -216,6 +219,8 @@ export function createGame(canvas, sendMove) {
     applySettings();
     render();
   };
+  // A click on the network chip hides or shows the room's code (hud.js)
+  UIState.settingsChanged = () => changeSettings({ ...settings, hideCode: UIState.hideCode });
   let seenHistory = null, effectsAt = performance.now();
   const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
@@ -226,7 +231,7 @@ export function createGame(canvas, sendMove) {
     if (!latest || !active) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
-    const laid = layoutFor(latest, width, height);
+    const laid = layoutFor(latest, width, height, dpr);
     fit = laid.mapView;
     // W, A, S and D move the board while held, unless a dialog takes the keys (the client: while ImGui has them)
     const nowMoved = performance.now(), direction = moveDirection(held);

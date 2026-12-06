@@ -45,6 +45,9 @@ export function seatPresence(room, receivedAt, acting, now) {
   });
 }
 
+// The network chip's text with a room's code hidden: "Game #K3TSD" as "Game #*****"
+export const chipText = (network, hidden) => (hidden ? network.replace(/#(\S+)/, (_, code) => `#${"*".repeat(code.length)}`) : network);
+
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 // The seat panel's line for it (the name is the panel's title already), and the phone's short one

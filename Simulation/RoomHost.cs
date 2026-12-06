@@ -442,8 +442,8 @@ namespace Simulation
                                 seat != null ? Role.Player : Role.Spectator, seat);
                             session = following;
                             who = seat is int s
-                                ? new WebViewer(s, HumanSeat: s, Network: $"Game {room.Code}", NetworkDot: Online)
-                                : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game {room.Code}", NetworkDot: Online);
+                                ? new WebViewer(s, HumanSeat: s, Network: $"Game #{room.Code}", NetworkDot: Online)
+                                : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game #{room.Code}", NetworkDot: Online);
                             game = new ClientGame();
                             Match match = current;
                             listener = (e, to) =>

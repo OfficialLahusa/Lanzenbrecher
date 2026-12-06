@@ -161,7 +161,11 @@ export function drawBoard(ctx, view, overlay = null) {
   ctx.save();
   ctx.setTransform(k, 0, 0, height / size.y, -(center.x - size.x / 2) * k, -(center.y - size.y / 2) * (height / size.y));
 
-  // Tiles, then the beige borders around the land
+  // Tiles, then the beige borders around the land. Each tile's edge is also stroked in its own color, a device pixel and a
+  // half wide: the canvas smooths every hex's edge on its own, which left a faint seam between two tiles of one color (the
+  // client fills its hexes without smoothing, so its water is one surface)
+  ctx.lineWidth = 1.5 * zoom;
+  ctx.lineJoin = "round";
   for (const tile of board.tiles) {
     const color = tileColor(tile.type);
     if (!color) continue;
@@ -169,6 +173,8 @@ export function drawBoard(ctx, view, overlay = null) {
     polygon(ctx, hexPoints(pt(tile.center), side));
     ctx.fillStyle = css(color);
     ctx.fill();
+    ctx.strokeStyle = css(color);
+    ctx.stroke();
   }
   ctx.beginPath();
   for (const tile of board.tiles) {

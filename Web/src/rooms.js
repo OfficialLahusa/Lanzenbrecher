@@ -248,7 +248,7 @@ function showJoin(ctx, room, message = "") {
   elsewhere.href = "/";
   screen(ctx,
     el("div", "brand center", "Lanzenbrecher"),
-    el("h1", null, `Game ${room}`),
+    el("h1", null, `Game #${room}`),
     el("p", "lead center", "Pick the name the others will see."),
     el("label", null, "Your name"), name,
     button("Join", join, "primary wide"),
@@ -365,7 +365,7 @@ function openRoom(ctx, hello, back) {
 function showGone(ctx, reason) {
   const fresh = el("a", null, "Open a new game");
   fresh.href = "/";
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", ctx.room ? `Game ${ctx.room.code}` : "The game"),
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", ctx.room ? `Game #${ctx.room.code}` : "The game"),
     el("p", "lead center", reason), button("Connect again", () => again(ctx), "primary wide"),
     ctx.discord ? null : el("div", "foot", null, fresh));
 }
@@ -460,7 +460,7 @@ function showLobby(ctx) {
 
   screen(ctx,
     el("div", "brand", "Lanzenbrecher"),
-    el("h2", null, `Game ${room.code}`),
+    el("h2", null, `Game #${room.code}`),
     el("p", "lead", model.status),
     el("div", "section", "Invite"), invite,
     el("div", "section", "Seats"), ...seats,
