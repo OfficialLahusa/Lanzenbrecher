@@ -1,0 +1,701 @@
+using Common;
+using Microsoft.AspNetCore.Http;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+
+namespace Simulation
+{
+    /// <summary>
+    /// Settings for tests: a fake Discord, shorter graces, a faster tick
+    /// </summary>
+    internal sealed record RoomHostOptions
+    {
+        public HttpMessageHandler? DiscordHandler { get; init; }
+        public RoomRules? Rules { get; init; }
+        public TimeSpan? TickInterval { get; init; }
+    }
+
+    /// <summary>
+    /// The public rooms of a server (/room): pages open a room or join one by its code (browser guests, who keep a secret
+    /// that brings them back to their seat) or come from a Discord activity (signed in through Discord, the room of their
+    /// activity instance, which browser guests can join by its code as well). Each page gets the room's view after every
+    /// change and, during a game, the game's view as its seat (or as a watcher) sees it, built from its own copy of the
+    /// match as for /web. A timer lets members go who are gone, puts bots in for players who are gone and back out when
+    /// they return, and closes rooms nobody has been in for a while. Admins see every room and can close one.
+    /// </summary>
+    public sealed partial class RoomHost : IAsyncDisposable
+    {
+        /// <summary>
+        /// A page in a room: its member, and the queue its viewing loop reads (changes of the room, the game's events, the
+        /// page's own messages)
+        /// </summary>
+        private sealed class Page
+        {
+            public required RoomMember Member { get; init; }
+            public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
+            public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
+            public CancellationTokenSource Closing { get; } = new();
+        }
+
+        private sealed class Entry(Room room, IPAddress? creator, DateTime created)
+        {
+            public Room Room { get; } = room;
+            // The address that opened the room, for the limit per address (null for a Discord activity's room)
+            public IPAddress? Creator { get; } = creator;
+            public DateTime Created { get; } = created;
+            // The game, while one runs
+            public Match? Match;
+            public readonly List<Page> Pages = [];
+        }
+
+        // Tells a page's loop to look at the room again
+        private sealed class Changed
+        {
+            public static readonly Changed Signal = new();
+        }
+
+        // An event of a game, with the game it came from: a page may still get events of the last one
+        private sealed record FromMatch(Match Match, MatchEvent Event);
+
+        private const int MaxQueuedMessages = 10_000, MaxHelloBytes = 16 * 1024, MaxMessageBytes = 64 * 1024;
+        private static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(30), ViewPoll = TimeSpan.FromMilliseconds(20);
+        private static readonly byte[] Online = [80, 220, 120, 255];
+        // The room's own session, which changes the seats of its match
+        private static readonly SessionInfo RoomSession = new("room", "Room", Role.Admin, null);
+
+        private readonly ServerConfig _server;
+        private readonly RoomsConfig _config;
+        private readonly RoomRules _rules;
+        private readonly LoginThrottle _throttle;
+        private readonly DiscordAuth? _discord;
+        private readonly object _lock = new();
+        private readonly Dictionary<string, Entry> _rooms = [];
+        private readonly Dictionary<string, Entry> _instances = [];
+        private readonly Timer _timer;
+        private int _ticking, _pending, _sessions;
+        private bool _disposed;
+
+        internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options)
+        {
+            _server = server;
+            _config = server.Rooms ?? throw new ArgumentException("The server has no rooms configured.", nameof(server));
+            if (!Room.BotLevels.Contains(_config.DefaultBots)) throw new ArgumentException($"{_config.DefaultBots} is no bot a room can have.", nameof(server));
+            _rules = options?.Rules ?? RoomRules.Default;
+            _throttle = throttle;
+            if (_config.Discord is DiscordConfig discord)
+            {
+                if (discord.ClientId.Length == 0 || discord.ClientSecret.Length == 0 || discord.BotToken.Length == 0)
+                    throw new ArgumentException("Discord needs the app's ID, its secret and its bot's token.", nameof(server));
+                _discord = new DiscordAuth(discord, options?.DiscordHandler != null ? new HttpClient(options.DiscordHandler) : new HttpClient());
+            }
+            TimeSpan tick = options?.TickInterval ?? TimeSpan.FromSeconds(1);
+            _timer = new Timer(_ => Tick(), null, tick, tick);
+        }
+
+        /// <summary>
+        /// The origin of the Discord activity's pages, if the server has Discord
+        /// </summary>
+        public string? DiscordOrigin => _config.Discord?.Origin;
+
+        /// <summary>
+        /// The Discord app's ID, which the activity's page needs to start the SDK (public)
+        /// </summary>
+        public string? DiscordClientId => _config.Discord?.ClientId;
+
+        /// <summary>
+        /// Trades the code a page got from Discord for the user's token, which the page then signs in with
+        /// </summary>
+        internal Task<string?> ExchangeCodeAsync(string code, CancellationToken cancellation) =>
+            _discord?.ExchangeCodeAsync(code, cancellation) ?? Task.FromResult<string?>(null);
+
+        internal int Count
+        {
+            get { lock (_lock) return _rooms.Count; }
+        }
+
+        internal Match? MatchOf(string code)
+        {
+            lock (_lock) return _rooms.TryGetValue(code, out Entry? entry) ? entry.Match : null;
+        }
+
+        /// <summary>
+        /// What a room's link shows before anyone opens it (the preview of a chat that unfurls it): who is in, how many seats
+        /// are open, no names. Null for a code without a room.
+        /// </summary>
+        public string? Describe(string code)
+        {
+            Entry? entry;
+            lock (_lock) _rooms.TryGetValue(code, out entry);
+            if (entry == null) return null;
+            List<RoomMember> members = [.. entry.Room.Members];
+            int seated = members.Count(m => m.Seat != null);
+            string players = seated == 1 ? "1 player" : $"{seated} players";
+            if (entry.Room.Phase == RoomPhase.Playing) return $"A game with {players} is running. Join to watch.";
+            int open = Room.SeatCount - seated;
+            return $"{players} in the lobby, {(open == 1 ? "1 seat" : $"{open} seats")} open.";
+        }
+
+        public string Link(HttpRequest request, string code) => $"{(_config.PublicUrl ?? $"{request.Scheme}://{request.Host}").TrimEnd('/')}/{code}";
+
+        #region Connections
+        /// <summary>
+        /// A page's connection to /room; the origin and host are checked by the server before
+        /// </summary>
+        internal async Task HandleAsync(HttpContext context)
+        {
+            if (Interlocked.Increment(ref _pending) > _server.MaxConnections)
+            {
+                Interlocked.Decrement(ref _pending);
+                context.Response.StatusCode = 503;
+                return;
+            }
+            try
+            {
+                using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
+                await ServeAsync(context, socket);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pending);
+            }
+        }
+
+        [GeneratedRegex("^[A-Za-z0-9_-]{16,128}$")]
+        private static partial Regex GuestSecret();
+
+        private async Task ServeAsync(HttpContext context, WebSocket socket)
+        {
+            string? text;
+            using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted))
+            {
+                timeout.CancelAfter(HelloTimeout);
+                try
+                {
+                    text = await SimulationServer.ReceiveAsync(socket, timeout.Token, MaxHelloBytes);
+                }
+                catch (Exception e) when (e is WebSocketException or OperationCanceledException)
+                {
+                    return;
+                }
+            }
+            if (text == null) return;
+
+            IPAddress address = context.Connection.RemoteIpAddress ?? IPAddress.None;
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            (Entry? entry, RoomMember? member, Page? page, string? refusal) = await AdmitAsync(Parse(text), address, context.RequestAborted);
+            if (entry == null || member == null || page == null)
+            {
+                await SimulationServer.RefuseAsync(socket, refusal ?? "Invalid hello.");
+                return;
+            }
+
+            string link = Link(context.Request, entry.Room.Code);
+            page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
+            Task viewing = Task.Run(() => ViewAsync(entry, page, link));
+            Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing);
+            try
+            {
+                while (!page.Closing.IsCancellationRequested)
+                {
+                    string? message = await SimulationServer.ReceiveAsync(socket, page.Closing.Token, MaxMessageBytes);
+                    if (message == null) break;
+                    // Only moves, the room's commands and the word that a view was taken; anything else is refused without
+                    // closing
+                    JsonObject? json = Parse(message);
+                    string? kind = Text(json?["type"]);
+                    if (kind == "seen") page.Work.Writer.TryWrite(SimulationServer.Seen.Signal);
+                    else if (kind is "move" or "room") page.Work.Writer.TryWrite(json!);
+                    else page.Outgoing.Writer.TryWrite(Error("Invalid message."));
+                    if (page.Work.Reader.Count > MaxQueuedMessages) page.Closing.Cancel();
+                }
+            }
+            catch (Exception e) when (e is WebSocketException or OperationCanceledException)
+            {
+                // The connection broke or was closed
+            }
+            finally
+            {
+                lock (_lock) entry.Pages.Remove(page);
+                page.Work.Writer.TryComplete();
+                await viewing;
+                page.Outgoing.Writer.TryComplete();
+                await sending;
+                entry.Room.Disconnected(member, DateTime.UtcNow);
+                Signal(entry);
+            }
+        }
+
+        /// <summary>
+        /// The room and member a hello asks for: a new room, a room by its code, or the room of a Discord activity
+        /// instance. The member is connected and the page registered in one step with the lookup, so a room can't close
+        /// between them.
+        /// </summary>
+        private async Task<(Entry?, RoomMember?, Page?, string?)> AdmitAsync(JsonObject? hello, IPAddress address, CancellationToken cancellation)
+        {
+            if (hello == null || Text(hello["type"]) != "hello") return (null, null, null, "Invalid hello.");
+            if (_throttle.LockedFor(address) is TimeSpan wait)
+                return (null, null, null, $"Too many failed logins from this address; try again in {Math.Ceiling(wait.TotalSeconds)} s.");
+            DateTime now = DateTime.UtcNow;
+
+            if (hello["discord"] is JsonObject discord)
+            {
+                if (_discord == null) return (null, null, null, "This server has no Discord activity.");
+                if (Text(discord["accessToken"]) is not string token || Text(discord["instanceId"]) is not string instance) return (null, null, null, "Invalid hello.");
+                DiscordUser? user = await _discord.GetUserAsync(token, cancellation);
+                if (user == null) return (null, null, null, "Discord didn't confirm who you are.");
+                if (!await _discord.IsInInstanceAsync(instance, user.Id, cancellation)) return (null, null, null, "Discord doesn't list you in this activity.");
+                lock (_lock)
+                {
+                    if (!_instances.TryGetValue(instance, out Entry? entry))
+                    {
+                        if (CreateLocked(instance, null, now) is not Entry created) return (null, null, null, FullRefusal);
+                        entry = created;
+                    }
+                    return JoinLocked(entry, $"discord:{user.Id}", user.Name, now);
+                }
+            }
+
+            if (Text(hello["secret"]) is not string secret || !GuestSecret().IsMatch(secret)) return (null, null, null, "Invalid hello.");
+            string identity = $"guest:{ServerConfig.HashToken(secret)}";
+            string name = Text(hello["name"]) ?? "";
+            if (hello["create"] is JsonValue create && create.TryGetValue(out bool yes) && yes)
+            {
+                lock (_lock)
+                {
+                    int mine = _rooms.Values.Count(r => address.Equals(r.Creator));
+                    if (mine >= _config.MaxRoomsPerAddress) return (null, null, null, $"You have {mine} games open already.");
+                    if (CreateLocked(null, address, now) is not Entry created) return (null, null, null, FullRefusal);
+                    return JoinLocked(created, identity, name, now);
+                }
+            }
+            if (Text(hello["room"]) is not string typed) return (null, null, null, "Invalid hello.");
+            if (RoomCodes.Normalize(typed) is not string code) return (null, null, null, "That isn't a game code.");
+            Entry? room;
+            lock (_lock) _rooms.TryGetValue(code, out room);
+            if (room == null)
+            {
+                // As a wrong token: a pause, and the address locked out after too many
+                _throttle.Failed(address);
+                await Task.Delay(250, CancellationToken.None);
+                return (null, null, null, "There is no game with this code.");
+            }
+            lock (_lock)
+            {
+                // The room may have closed meanwhile
+                if (!_rooms.ContainsKey(code)) return (null, null, null, "There is no game with this code.");
+                return JoinLocked(room, identity, name, now);
+            }
+        }
+
+        private const string FullRefusal = "All tables are taken right now. Try again in a while.";
+
+        private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now)
+        {
+            if (_disposed || _rooms.Count >= _config.MaxRooms) return null;
+            string code;
+            do code = RoomCodes.New(); while (_rooms.ContainsKey(code));
+            Entry entry = new(new Room(code, instance, _config.DefaultBots, _rules, now), creator, now);
+            _rooms[code] = entry;
+            if (instance != null) _instances[instance] = entry;
+            return entry;
+        }
+
+        private (Entry?, RoomMember?, Page?, string?) JoinLocked(Entry entry, string identity, string name, DateTime now)
+        {
+            (RoomMember? member, string? refusal) = entry.Room.Join(identity, name, now);
+            if (member == null) return (null, null, null, refusal);
+            entry.Room.Connected(member);
+            Page page = new() { Member = member };
+            entry.Pages.Add(page);
+            SignalLocked(entry);
+            return (entry, member, page, null);
+        }
+
+        private void Signal(Entry entry)
+        {
+            lock (_lock) SignalLocked(entry);
+        }
+
+        private static void SignalLocked(Entry entry)
+        {
+            foreach (Page page in entry.Pages) page.Work.Writer.TryWrite(Changed.Signal);
+        }
+        #endregion
+
+        #region Views
+        /// <summary>
+        /// A page's loop: the room's view whenever the room changed and, during a game, the game's view after its events, each
+        /// only once the page has taken the last one (as for /web); the page's moves and commands in between, on this thread,
+        /// where the page's copy of the game lives
+        /// </summary>
+        private async Task ViewAsync(Entry entry, Page page, string link)
+        {
+            Room room = entry.Room;
+            RoomMember member = page.Member;
+            Match? followed = null;
+            Action<MatchEvent, string?>? listener = null;
+            SessionInfo? session = null;
+            WebViewer? who = null;
+            ClientGame? game = null;
+            int sentRoom = -1;
+            // A view of the room or the game waits for the page's word that it took the last one
+            bool changed = false, unseen = false;
+            try
+            {
+                while (true)
+                {
+                    // The page follows the room's current game: a new one after the lobby, none in it
+                    Match? current;
+                    lock (_lock) current = entry.Match;
+                    if (current != followed)
+                    {
+                        if (followed != null && listener != null) followed.Published -= listener;
+                        followed = current;
+                        listener = null;
+                        game = null;
+                        changed = false;
+                        if (current != null)
+                        {
+                            int? seat = member.Seat;
+                            SessionInfo following = new($"{member.Id}-{Interlocked.Increment(ref _sessions)}", member.Name,
+                                seat != null ? Role.Player : Role.Spectator, seat);
+                            session = following;
+                            who = seat is int s
+                                ? new WebViewer(s, HumanSeat: s, Network: $"Game {room.Code}", NetworkDot: Online)
+                                : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game {room.Code}", NetworkDot: Online);
+                            game = new ClientGame();
+                            Match match = current;
+                            listener = (e, to) =>
+                            {
+                                if (!Match.IsFor(to, following)) return;
+                                page.Work.Writer.TryWrite(new FromMatch(match, e));
+                                if (page.Work.Reader.Count > MaxQueuedMessages) page.Closing.Cancel();
+                            };
+                            current.Subscribe(following, listener, snapshot =>
+                            {
+                                page.Work.Writer.TryWrite(new FromMatch(match, new WelcomeEvent(following)));
+                                page.Work.Writer.TryWrite(new FromMatch(match, snapshot));
+                            });
+                        }
+                    }
+
+                    if (!unseen && page.Outgoing.Reader.Count == 0)
+                    {
+                        int version = room.Version;
+                        if (version != sentRoom)
+                        {
+                            page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "room", ["room"] = RoomView(entry, member, link) }.ToJsonString());
+                            sentRoom = version;
+                            unseen = true;
+                        }
+                        else if (changed && game != null && who != null)
+                        {
+                            page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
+                            changed = false;
+                            unseen = true;
+                        }
+                    }
+                    if (!unseen && (room.Version != sentRoom || changed && game != null)) await Task.Delay(ViewPoll, page.Closing.Token);
+                    else if (!await page.Work.Reader.WaitToReadAsync(page.Closing.Token)) break;
+
+                    while (page.Work.Reader.TryRead(out object? item))
+                    {
+                        switch (item)
+                        {
+                            case SimulationServer.Seen:
+                                unseen = false;
+                                break;
+                            case FromMatch { Event: ErrorEvent refusal } from when from.Match == followed:
+                                page.Outgoing.Writer.TryWrite(Error(refusal.Message));
+                                break;
+                            case FromMatch from when from.Match == followed && game != null:
+                                game.Apply(from.Event);
+                                changed |= SimulationServer.ChangesView(from.Event);
+                                break;
+                            case JsonObject message when Text(message["type"]) == "move":
+                                Play(message["move"], followed, session, who, game, page);
+                                break;
+                            case JsonObject message:
+                                if (Command(entry, member, message) is string error) page.Outgoing.Writer.TryWrite(Error(error));
+                                break;
+                            // A change of the room, or an event of an earlier game: the loop looks again
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The page closed
+            }
+            catch (Exception e)
+            {
+                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent($"The view failed: {e.Message}")));
+                page.Closing.Cancel();
+            }
+            finally
+            {
+                if (followed != null && listener != null) followed.Published -= listener;
+            }
+        }
+
+        /// <summary>
+        /// A move of the page's seat, if the position allows it now, as the session's move (which the match checks again)
+        /// </summary>
+        private static void Play(JsonNode? move, Match? match, SessionInfo? session, WebViewer? who, ClientGame? game, Page page)
+        {
+            Common.Actions.Action? action = null;
+            try
+            {
+                if (move is JsonObject && match != null && game != null && session?.Role == Role.Player && who?.HumanSeat is int seat)
+                    action = WebMoves.Find(game.Record.State, seat, move);
+            }
+            catch (Exception error) when (error is FormatException or InvalidOperationException or ArgumentException) { }
+            if (action != null) match!.Handle(session!, new PlayMove(action));
+            else page.Outgoing.Writer.TryWrite(Error("That move isn't possible now."));
+        }
+
+        private static readonly string[] LevelNames = ["easy", "medium", "hard"];
+
+        private static string LevelName(SeatKind bots) => LevelNames[Array.IndexOf(Room.BotLevels, bots)];
+
+        /// <summary>
+        /// A command of the room from a member's page; the reason it was refused, or null
+        /// </summary>
+        private string? Command(Entry entry, RoomMember member, JsonObject message)
+        {
+            Room room = entry.Room;
+            string? refusal = Text(message["do"]) switch
+            {
+                "seat" => message["seat"] is JsonValue seat && seat.TryGetValue(out int s) ? room.TakeSeat(member.Id, s) : "Which seat?",
+                "watch" => room.Watch(member.Id),
+                "bots" => Array.IndexOf(LevelNames, Text(message["level"])) is int level and >= 0 ? room.SetBots(member.Id, Room.BotLevels[level]) : "There is no such bot.",
+                "lock" => room.SetLocked(member.Id, true),
+                "unlock" => room.SetLocked(member.Id, false),
+                "kick" => Kick(entry, member, Text(message["member"])),
+                "start" => Start(entry, member),
+                "lobby" => BackToLobby(entry, member),
+                _ => "Invalid message.",
+            };
+            if (refusal == null) Signal(entry);
+            return refusal;
+        }
+
+        private string? Kick(Entry entry, RoomMember host, string? target)
+        {
+            if (target == null) return "Whom?";
+            string? refusal = entry.Room.Kick(host.Id, target);
+            if (refusal == null) ClosePages(entry, p => p.Member.Id == target, "The host removed you from this game.");
+            return refusal;
+        }
+
+        private string? Start(Entry entry, RoomMember member)
+        {
+            (SeatKind[]? seats, string? refusal) = entry.Room.Start(member.Id);
+            if (seats == null) return refusal;
+            GameState state = new GameState(MapGenerator.GenerateRandomClassic(), Room.SeatCount);
+            // As a new game in the client: players trade with each other
+            state.Settings.FreeTrade = true;
+            Match match = new(state, seats);
+            match.Start(analysis: false);
+            lock (_lock) entry.Match = match;
+            return null;
+        }
+
+        private string? BackToLobby(Entry entry, RoomMember member)
+        {
+            Match? match;
+            lock (_lock) match = entry.Match;
+            string? refusal = entry.Room.BackToLobby(member.Id, match?.HasEnded ?? true);
+            if (refusal != null) return refusal;
+            lock (_lock) entry.Match = null;
+            match?.Dispose();
+            return null;
+        }
+
+        private static JsonObject Person(RoomMember m) => new()
+        {
+            ["member"] = m.Id,
+            ["name"] = m.Name,
+            ["discord"] = m.Discord,
+            ["connected"] = m.Connections > 0,
+        };
+
+        /// <summary>
+        /// What a member's page shows of the room: the code and link, the phase, who is host and who the page is, the seats
+        /// and the watchers, the bots and whether it is locked
+        /// </summary>
+        private static JsonObject RoomView(Entry entry, RoomMember member, string link)
+        {
+            Room room = entry.Room;
+            List<RoomMember> members = [.. room.Members];
+            JsonArray seats = [];
+            for (int seat = 0; seat < Room.SeatCount; seat++) seats.Add(members.Find(m => m.Seat == seat) is RoomMember m ? Person(m) : null);
+            return new JsonObject
+            {
+                ["code"] = room.Code,
+                ["link"] = link,
+                ["phase"] = room.Phase == RoomPhase.Lobby ? "lobby" : "playing",
+                ["you"] = member.Id,
+                ["host"] = room.HostId,
+                ["bots"] = LevelName(room.Bots),
+                ["botLevels"] = new JsonArray([.. LevelNames.Select(n => (JsonNode)n)]),
+                ["locked"] = room.Locked,
+                ["discord"] = room.InstanceId != null,
+                ["seats"] = seats,
+                ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m))]),
+            };
+        }
+        #endregion
+
+        #region Timer and admins
+        /// <summary>
+        /// Lets members go who are gone, gives each game the seats its room asks for (a bot for a player gone too long, the
+        /// player again once back), and closes rooms nobody has been in for the idle time
+        /// </summary>
+        private void Tick()
+        {
+            if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
+            try
+            {
+                DateTime now = DateTime.UtcNow;
+                List<Entry> entries;
+                lock (_lock) entries = [.. _rooms.Values];
+                foreach (Entry entry in entries)
+                {
+                    bool changed = entry.Room.Tick(now);
+                    Match? match;
+                    lock (_lock) match = entry.Match;
+                    if (match != null && entry.Room.Phase == RoomPhase.Playing)
+                    {
+                        SeatKind[] desired = entry.Room.DesiredSeats(now), seats = match.Seats;
+                        for (int seat = 0; seat < seats.Length; seat++)
+                            if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
+                    }
+                    if (changed) Signal(entry);
+                    if (entry.Room.IsIdle(now, TimeSpan.FromMinutes(_config.IdleMinutes))) Close(entry, null);
+                }
+            }
+            catch (Exception)
+            {
+                // A tick that failed leaves the rooms as they were; the next one tries again
+            }
+            finally
+            {
+                Volatile.Write(ref _ticking, 0);
+            }
+        }
+
+        /// <summary>
+        /// Removes a room: its pages are told why (if anyone is still there), its game ends
+        /// </summary>
+        private void Close(Entry entry, string? reason)
+        {
+            Match? match;
+            lock (_lock)
+            {
+                if (!_rooms.Remove(entry.Room.Code)) return;
+                if (entry.Room.InstanceId is string instance) _instances.Remove(instance);
+                match = entry.Match;
+                entry.Match = null;
+            }
+            ClosePages(entry, _ => true, reason ?? "This game closed.");
+            match?.Dispose();
+        }
+
+        private void ClosePages(Entry entry, Func<Page, bool> which, string reason)
+        {
+            List<Page> pages;
+            lock (_lock) pages = entry.Pages.Where(which).ToList();
+            foreach (Page page in pages)
+            {
+                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ClosedEvent(reason)));
+                page.Outgoing.Writer.TryComplete();
+                page.Closing.CancelAfter(TimeSpan.FromSeconds(2));
+            }
+        }
+
+        /// <summary>
+        /// Every room for the admins: code, phase, when it opened, the bots, the members with their seats and whether they are
+        /// connected, and during a game its round and the points of each seat
+        /// </summary>
+        public JsonArray Overview()
+        {
+            List<Entry> entries;
+            lock (_lock) entries = [.. _rooms.Values.OrderBy(e => e.Created)];
+            JsonArray rooms = [];
+            foreach (Entry entry in entries)
+            {
+                Room room = entry.Room;
+                Match? match;
+                lock (_lock) match = entry.Match;
+                JsonObject? game = null;
+                if (match?.Progress() is (int round, int[] points, bool ended))
+                    game = new JsonObject { ["round"] = round, ["points"] = new JsonArray([.. points.Select(p => (JsonNode)p)]), ["ended"] = ended, ["seats"] = new JsonArray([.. match.Seats.Select(k => (JsonNode)Seats.Name(k))]) };
+                rooms.Add(new JsonObject
+                {
+                    ["code"] = room.Code,
+                    ["phase"] = room.Phase == RoomPhase.Lobby ? "lobby" : "playing",
+                    ["opened"] = entry.Created.ToString("O"),
+                    ["discord"] = room.InstanceId != null,
+                    ["bots"] = LevelName(room.Bots),
+                    ["locked"] = room.Locked,
+                    ["host"] = room.HostId,
+                    ["members"] = new JsonArray([.. room.Members.Select(m => (JsonNode)new JsonObject
+                    {
+                        ["member"] = m.Id,
+                        ["name"] = m.Name,
+                        ["seat"] = m.Seat,
+                        ["discord"] = m.Discord,
+                        ["connected"] = m.Connections > 0,
+                    })]),
+                    ["game"] = game,
+                });
+            }
+            return rooms;
+        }
+
+        /// <summary>
+        /// Closes a room for an admin; false if there is none with the code
+        /// </summary>
+        public bool CloseRoom(string code)
+        {
+            Entry? entry;
+            lock (_lock) _rooms.TryGetValue(code, out entry);
+            if (entry == null) return false;
+            Close(entry, "An admin closed this game.");
+            return true;
+        }
+        #endregion
+
+        internal static JsonObject? Parse(string text)
+        {
+            try
+            {
+                return JsonNode.Parse(text) as JsonObject;
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
+        private static string Error(string message) => new JsonObject { ["type"] = "error", ["message"] = message }.ToJsonString();
+
+        public async ValueTask DisposeAsync()
+        {
+            List<Entry> entries;
+            lock (_lock)
+            {
+                _disposed = true;
+                entries = [.. _rooms.Values];
+            }
+            await _timer.DisposeAsync();
+            foreach (Entry entry in entries) Close(entry, "The server stopped.");
+        }
+    }
+}

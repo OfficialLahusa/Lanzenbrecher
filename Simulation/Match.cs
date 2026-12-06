@@ -146,17 +146,34 @@ namespace Simulation
         public bool IsAgentThinking => _runner?.IsThinking ?? false;
 
         /// <summary>
-        /// Lets the agents play their seats from now on, and analyzes the positions for spectators and admins
+        /// Whether the game has ended, read under the match's lock (the agents move on their own thread)
         /// </summary>
-        public void Start()
+        public bool HasEnded
+        {
+            get { lock (_lock) return Record.State.HasEnded; }
+        }
+
+        /// <summary>
+        /// The round and every seat's points (hidden ones too), and whether the game has ended: for the admins' overview
+        /// </summary>
+        public (int round, int[] points, bool ended) Progress()
+        {
+            lock (_lock) return (Record.State.Turn.RoundCounter, [.. Record.State.Players.Select(p => (int)p.VictoryPoints.Total)], Record.State.HasEnded);
+        }
+
+        /// <summary>
+        /// Lets the agents play their seats from now on, and analyzes the positions for spectators and admins unless told not
+        /// to (the public rooms, whose pages show no analysis, spare the machine the extra net and searches)
+        /// </summary>
+        public void Start(bool analysis = true)
         {
             lock (_lock)
             {
                 _runner ??= new AgentRunner(this);
-                _analysis ??= new AnalysisRunner(this, _valueNetAvailable);
+                if (analysis) _analysis ??= new AnalysisRunner(this, _valueNetAvailable);
             }
             _runner.Wake();
-            _analysis.Wake();
+            _analysis?.Wake();
         }
 
         /// <summary>

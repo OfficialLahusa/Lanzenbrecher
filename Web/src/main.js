@@ -328,6 +328,9 @@ function connect(canvas, login) {
   socket.addEventListener("message", (message) => {
     const data = JSON.parse(message.data);
     if (data.type === "view") {
+      // The server builds the next view only once this one is taken, so a slow connection gets the latest position next
+      // instead of a backlog of old ones
+      socket.send(JSON.stringify({ type: "seen" }));
       latest = data.view;
       // The human's input belongs to the position it was made in: a move, an undo or a new game drops it, as in the
       // client (AfterPositionChanged); the end screen closed with "Look at the board" opens again for the next game

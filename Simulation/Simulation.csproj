@@ -19,6 +19,7 @@
     <!-- The web client the server serves (wwwroot next to every program that hosts a match): its page and scripts, and the
          C# client's atlas and fonts it draws with -->
     <None Include="..\Web\index.html" Link="wwwroot\index.html" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Web\admin.html" Link="wwwroot\admin.html" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Web\src\*.js" Link="wwwroot\src\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Client\res\atlas.png" Link="wwwroot\res\atlas.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Client\res\Open_Sans\static\OpenSans-Regular.ttf;..\Client\res\Open_Sans\static\OpenSans-SemiBold.ttf;..\Client\res\Open_Sans\static\OpenSans-Bold.ttf;..\Client\res\Open_Sans\static\OpenSans-ExtraBold.ttf"

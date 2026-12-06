@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,15 @@ namespace Simulation
             public string? TokenHash { get; init; }
         }
 
+        /// <summary>
+        /// A page's word that it took the last view ({"type": "seen"}): only then is the next one built. Waiting for the
+        /// socket's queue alone isn't enough, since the system's buffers take many views before a send waits.
+        /// </summary>
+        internal sealed class Seen
+        {
+            public static readonly Seen Signal = new();
+        }
+
         // A connection that falls this far behind with reading is closed instead of buffering without end
         private const int MaxQueuedMessages = 10_000;
         // How often a web connection's next view checks whether the page took the last one
@@ -47,6 +57,7 @@ namespace Simulation
         private readonly object _lock = new();
         private readonly Dictionary<string, Connection> _connections = [];
         private readonly LoginThrottle _throttle;
+        private readonly RoomHost? _rooms;
 
         // Sessions that may come back with their ID: the token hash they came with and their session
         private readonly Dictionary<string, (string? tokenHash, SessionInfo session)> _known = [];
@@ -73,6 +84,11 @@ namespace Simulation
         }
         public string? CertificateFingerprint => _certificate != null ? ServerCertificates.Fingerprint(_certificate) : null;
 
+        /// <summary>
+        /// The public rooms, if the configuration has them
+        /// </summary>
+        public RoomHost? Rooms => _rooms;
+
         public IReadOnlyList<SessionInfo> Sessions
         {
             get { lock (_lock) return _connections.Values.Select(c => c.Session).ToList(); }
@@ -82,7 +98,7 @@ namespace Simulation
 
         public ServerInfo Info => new(Port, _config.BindAddress, Secure, CertificateFingerprint, _config.AllowAnonymousSpectators, _config.AllowRemoteAdmins);
 
-        private SimulationServer(Match match, ServerConfig config, string? configPath, X509Certificate2? certificate, WebApplication app)
+        private SimulationServer(Match match, ServerConfig config, string? configPath, X509Certificate2? certificate, WebApplication app, RoomHostOptions? rooms)
         {
             _match = match;
             _config = config;
@@ -90,10 +106,13 @@ namespace Simulation
             _certificate = certificate;
             _app = app;
             _throttle = new LoginThrottle(config.MaxFailedLogins, TimeSpan.FromSeconds(config.LockoutSeconds));
+            _rooms = config.Rooms != null ? new RoomHost(config, _throttle, rooms) : null;
         }
 
         /// <param name="configPath">Where token and option changes are saved, or null to keep them in memory</param>
-        public static async Task<SimulationServer> StartAsync(Match match, ServerConfig config, string? configPath = null)
+        public static Task<SimulationServer> StartAsync(Match match, ServerConfig config, string? configPath = null) => StartAsync(match, config, configPath, null);
+
+        internal static async Task<SimulationServer> StartAsync(Match match, ServerConfig config, string? configPath, RoomHostOptions? rooms)
         {
             X509Certificate2? certificate = config.Certificate
                 ?? (config.CertificatePath != null ? ServerCertificates.LoadOrCreate(config.CertificatePath, config.CertificatePassword) : null);
@@ -113,19 +132,42 @@ namespace Simulation
             });
             WebApplication app = builder.Build();
 
-            SimulationServer server = new SimulationServer(match, config, configPath, certificate, app);
+            SimulationServer server = new SimulationServer(match, config, configPath, certificate, app, rooms);
+            // Behind cloudflared on this machine: the visitor's address and scheme from its headers, read only from this
+            // machine (the defaults trust loopback alone), so the lockouts and the admins' check see the visitor
+            if (config.BehindLocalProxy)
+                app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
+            // Discord's proxy may pass requests on with its /.proxy prefix
+            if (server._rooms?.DiscordOrigin != null)
+                app.Use(async (context, next) =>
+                {
+                    if (context.Request.Path.StartsWithSegments("/.proxy", out PathString rest)) context.Request.Path = rest.HasValue ? rest : "/";
+                    await next(context);
+                });
+            // The endpoints are matched here, after the paths are as the server knows them
+            app.UseRouting();
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20), KeepAliveTimeout = TimeSpan.FromSeconds(60) });
             // The web client's files (Web/ with the client's atlas and fonts, copied next to the program as wwwroot), if there
             string webRoot = System.IO.Path.Combine(AppContext.BaseDirectory, "wwwroot");
             if (Directory.Exists(webRoot))
             {
                 PhysicalFileProvider files = new(webRoot);
-                app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-                // Revalidated at every load (by the files' ETag), so a page never runs scripts older than the server's
+                WebPage page = WebPage.Load(webRoot);
+                app.Use((context, next) => page.ServeAsync(context, () => next(context), server._rooms));
+                // The scripts under this build's path, cached for good; every file also as itself, revalidated at every load (by
+                // its ETag), so a page never runs scripts older than the server's
+                app.UseStaticFiles(new StaticFileOptions { FileProvider = files, RequestPath = $"/v/{page.Build}", OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable" });
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache" });
             }
             app.Map(Protocol.Path, server.HandleAsync);
             app.Map(Protocol.WebPath, server.HandleWebAsync);
+            if (server._rooms != null)
+            {
+                app.Map(RoomPath, server.HandleRoomAsync);
+                app.Map("/api/admin/rooms", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
+                if (server._rooms.DiscordOrigin != null) app.Map("/api/discord/token", server.HandleDiscordTokenAsync);
+            }
             match.HostCommand += server.OnHostCommand;
 
             await app.StartAsync();
@@ -233,6 +275,123 @@ namespace Simulation
             if (name.Length == 0) return false;
             return IPAddress.TryParse(name, out _) || string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)
                 || names.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// The public rooms' connection
+        /// </summary>
+        public const string RoomPath = "/room";
+
+        /// <summary>
+        /// A page's connection to the rooms: from a page this server served under one of its names, or from the Discord
+        /// activity's pages (which Discord's proxy serves under the app's own origin)
+        /// </summary>
+        private async Task HandleRoomAsync(HttpContext context)
+        {
+            if (!context.WebSockets.IsWebSocketRequest)
+            {
+                context.Response.StatusCode = 400;
+                await context.Response.WriteAsync("Lanzenbrecher rooms: connect with a WebSocket.");
+                return;
+            }
+            if (!IsRoomOrigin(context.Request) || !IsKnownHost(context.Request.Host, _config.WebHosts))
+            {
+                context.Response.StatusCode = 403;
+                return;
+            }
+            await _rooms!.HandleAsync(context);
+        }
+
+        private bool IsRoomOrigin(HttpRequest request) => IsOwnOrigin(request)
+            || _rooms?.DiscordOrigin is string discord && string.Equals(request.Headers.Origin, discord, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The activity's page trades the code it got from Discord for the user's token here, where the app's secret is
+        /// </summary>
+        private async Task HandleDiscordTokenAsync(HttpContext context)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!HttpMethods.IsPost(context.Request.Method))
+            {
+                context.Response.StatusCode = 405;
+                return;
+            }
+            if (!IsRoomOrigin(context.Request) || !IsKnownHost(context.Request.Host, _config.WebHosts))
+            {
+                context.Response.StatusCode = 403;
+                return;
+            }
+            string? code = null;
+            if (context.Request.ContentLength is null or <= 4096)
+            {
+                using StreamReader reader = new(context.Request.Body);
+                char[] buffer = new char[4097];
+                int read = await reader.ReadBlockAsync(buffer, context.RequestAborted);
+                if (read <= 4096 && RoomHost.Parse(new string(buffer, 0, read)) is JsonObject body && body["code"] is JsonValue value && value.TryGetValue(out string? text)) code = text;
+            }
+            string? token = code != null ? await _rooms!.ExchangeCodeAsync(code, context.RequestAborted) : null;
+            context.Response.ContentType = "application/json";
+            if (token == null) context.Response.StatusCode = 400;
+            await context.Response.WriteAsync((token != null ? new JsonObject { ["access_token"] = token } : new JsonObject { ["error"] = "Discord didn't accept the sign-in." }).ToJsonString());
+        }
+
+        /// <summary>
+        /// The admins' view of the rooms: GET /api/admin/rooms lists them, POST /api/admin/rooms/CODE/close closes one. With
+        /// an admin's token as a bearer token, from this machine unless remote admins are allowed, and wrong tokens count as
+        /// failed logins.
+        /// </summary>
+        private async Task HandleAdminRoomsAsync(HttpContext context)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            (int status, string? refusal) = AuthorizeAdmin(context.Request, context.Connection.RemoteIpAddress ?? IPAddress.None);
+            string path = context.Request.Path.Value ?? "";
+            JsonObject answer;
+            if (refusal != null)
+            {
+                await Task.Delay(250);
+                answer = new JsonObject { ["error"] = refusal };
+            }
+            else if (HttpMethods.IsGet(context.Request.Method) && path == "/api/admin/rooms")
+            {
+                answer = new JsonObject { ["rooms"] = _rooms!.Overview() };
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && context.Request.RouteValues["code"] is string typed && RoomCodes.Normalize(typed) is string code)
+            {
+                (status, answer) = _rooms!.CloseRoom(code) ? (200, new JsonObject { ["closed"] = code }) : (404, new JsonObject { ["error"] = "There is no game with this code." });
+            }
+            else
+            {
+                (status, answer) = (404, new JsonObject { ["error"] = "There is no such request." });
+            }
+            context.Response.StatusCode = status;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(answer.ToJsonString());
+        }
+
+        private (int status, string? refusal) AuthorizeAdmin(HttpRequest request, IPAddress address)
+        {
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            // A page from elsewhere can't send the header without the browser asking first, which this server never allows;
+            // a page that does send an Origin must be this server's own
+            if (!string.IsNullOrEmpty(request.Headers.Origin) && !IsOwnOrigin(request)) return (403, "Not from this page.");
+            if (_throttle.LockedFor(address) is TimeSpan wait) return (429, $"Too many failed logins from this address; try again in {Math.Ceiling(wait.TotalSeconds)} s.");
+            string? header = request.Headers.Authorization;
+            if (header == null || !header.StartsWith("Bearer ", StringComparison.Ordinal)) return (401, "An admin token is needed.");
+            TokenEntry? token = _config.Find(header["Bearer ".Length..].Trim());
+            if (token == null)
+            {
+                _throttle.Failed(address);
+                return (401, "The token is not valid.");
+            }
+            if (token.Role != Role.Admin)
+            {
+                _throttle.Failed(address);
+                return (403, "This token isn't an admin's.");
+            }
+            if (!IPAddress.IsLoopback(address) && !_config.AllowRemoteAdmins)
+                return (403, "Admins can't log in from other computers on this server (AllowRemoteAdmins is off).");
+            _throttle.Succeeded(address);
+            return (200, null);
         }
 
         private async Task ServeAsync(HttpContext context, WebSocket socket, bool web)
@@ -343,8 +502,8 @@ namespace Simulation
 
         /// <summary>
         /// Serves a web client: the session's events applied to its own copy of the match away from the match's thread, and a
-        /// view of that copy (WebView) sent whenever no further events wait and the page has taken the last one, so a burst
-        /// of moves costs one view and a page that is behind gets the latest position instead of a queue of old ones. The
+        /// view of that copy (WebView) sent whenever no further events wait and the page has said it took the last one, so a
+        /// burst of moves costs one view and a page that is behind gets the latest position instead of a queue of old ones. The
         /// page's moves come as descriptions (WebMoves), matched on the same thread against that copy's position and handed to
         /// the match as the session's moves, which the match checks as any client's. The match's errors go to the page as
         /// notes.
@@ -386,7 +545,7 @@ namespace Simulation
             Task viewing = Task.Run(async () =>
             {
                 ClientGame game = new();
-                bool changed = false;
+                bool changed = false, unseen = false;
                 try
                 {
                     while (true)
@@ -394,17 +553,19 @@ namespace Simulation
                         // A new view once the page has taken the last one; until then the events wait here and are applied
                         // in turn, so the next view shows all of them (a page that stops reading is closed by the listener
                         // once too many wait)
-                        if (changed && connection.Outgoing.Reader.Count == 0)
+                        if (changed && !unseen && connection.Outgoing.Reader.Count == 0)
                         {
                             connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
                             changed = false;
+                            unseen = true;
                         }
-                        if (changed) await Task.Delay(ViewPoll, connection.Closing.Token);
+                        if (changed && !unseen) await Task.Delay(ViewPoll, connection.Closing.Token);
                         else if (!await work.Reader.WaitToReadAsync(connection.Closing.Token)) break;
 
                         while (work.Reader.TryRead(out object? item))
                         {
-                            if (item is ErrorEvent refusal)
+                            if (item is Seen) unseen = false;
+                            else if (item is ErrorEvent refusal)
                                 connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = refusal.Message }.ToJsonString());
                             else if (item is MatchEvent e)
                             {
@@ -446,18 +607,21 @@ namespace Simulation
                 {
                     string? text = await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes);
                     if (text == null) break;
-                    // Only {"type": "move", "move": {...}}; anything else, JSON or not, is refused without closing
+                    // Only {"type": "move", "move": {...}} and {"type": "seen"}; anything else, JSON or not, is refused without
+                    // closing
                     JsonObject? move = null;
+                    string? kind = null;
                     try
                     {
-                        if (JsonNode.Parse(text) is JsonObject message && message["type"] is JsonValue type && type.TryGetValue(out string? kind) && kind == "move")
+                        if (JsonNode.Parse(text) is JsonObject message && message["type"] is JsonValue type && type.TryGetValue(out kind) && kind == "move")
                             move = message["move"] as JsonObject;
                     }
                     catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException or InvalidOperationException)
                     {
-                        move = null;
+                        (move, kind) = (null, null);
                     }
-                    if (move != null) work.Writer.TryWrite(move.DeepClone());
+                    if (kind == "seen") work.Writer.TryWrite(Seen.Signal);
+                    else if (move != null) work.Writer.TryWrite(move.DeepClone());
                     else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "Invalid message." }.ToJsonString());
                 }
             }
@@ -651,17 +815,22 @@ namespace Simulation
         }
         #endregion
 
-        private static async Task SendLoopAsync(Connection connection)
+        private static Task SendLoopAsync(Connection connection) => SendLoopAsync(connection.Socket, connection.Outgoing, connection.Closing);
+
+        /// <summary>
+        /// Sends the queued messages until the queue completes, then closes the socket; cancels closing either way
+        /// </summary>
+        internal static async Task SendLoopAsync(WebSocket socket, Channel<string> outgoing, CancellationTokenSource closing)
         {
             try
             {
-                await foreach (string message in connection.Outgoing.Reader.ReadAllAsync(connection.Closing.Token))
+                await foreach (string message in outgoing.Reader.ReadAllAsync(closing.Token))
                 {
-                    if (connection.Socket.State != WebSocketState.Open) break;
-                    await connection.Socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, connection.Closing.Token);
+                    if (socket.State != WebSocketState.Open) break;
+                    await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, closing.Token);
                 }
-                if (connection.Socket.State == WebSocketState.Open)
-                    await connection.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
+                if (socket.State == WebSocketState.Open)
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
             }
             catch (Exception e) when (e is WebSocketException or ObjectDisposedException or OperationCanceledException)
             {
@@ -669,11 +838,18 @@ namespace Simulation
             }
             finally
             {
-                connection.Closing.Cancel();
+                try
+                {
+                    closing.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Closed already
+                }
             }
         }
 
-        private static async Task RefuseAsync(WebSocket socket, string reason)
+        internal static async Task RefuseAsync(WebSocket socket, string reason)
         {
             // A peer that never answers the close must not keep its connection's slot: after a few seconds the socket is
             // dropped, or a handful of silent peers would fill the server
@@ -733,6 +909,7 @@ namespace Simulation
                 connection.Outgoing.Writer.TryComplete();
             }
             _match.Notify(new ServerInfoEvent(null), Match.Admins);
+            if (_rooms != null) await _rooms.DisposeAsync();
             await Task.Delay(100);
             await _app.StopAsync();
             await _app.DisposeAsync();

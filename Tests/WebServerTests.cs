@@ -57,7 +57,11 @@ namespace Tests
                 result = await socket.ReceiveAsync(buffer, timeout.Token);
                 message.Write(buffer, 0, result.Count);
             } while (!result.EndOfMessage);
-            return JsonNode.Parse(Encoding.UTF8.GetString(message.ToArray()))!;
+            JsonNode received = JsonNode.Parse(Encoding.UTF8.GetString(message.ToArray()))!;
+            // As the page does: a view is acknowledged, or the server sends no next one
+            if ((string?)received["type"] == "view")
+                await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type": "seen"}"""), WebSocketMessageType.Text, true, CancellationToken.None);
+            return received;
         }
 
         // The next view, skipping none: the server sends one after the snapshot and one per burst of changes
