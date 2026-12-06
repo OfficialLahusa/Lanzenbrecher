@@ -136,6 +136,10 @@ namespace Tests
             Assert.Equal("Bot", request.Headers.Authorization!.Scheme);
             Assert.Equal("bot-token", request.Headers.Authorization.Parameter);
 
+            // An answer about another instance than the one asked for is no answer for it
+            fake.Answers["GET /api/applications/1234567890/activity-instances/i-5"] = (HttpStatusCode.OK,
+                """{"application_id": "1234567890", "instance_id": "i-6", "users": ["41771983423143937"]}""");
+            Assert.False(await auth.IsInInstanceAsync("i-5", "41771983423143937", CancellationToken.None));
             // An instance Discord doesn't know, and IDs that could leave the path, are no instance
             Assert.False(await auth.IsInInstanceAsync("i-404", "41771983423143937", CancellationToken.None));
             int sent = fake.Requests.Count;
