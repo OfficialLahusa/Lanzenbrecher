@@ -229,6 +229,25 @@ namespace Tests
         }
 
         [Fact]
+        public void TheMatchWaitsOnEverySeatThatMayAct()
+        {
+            // A seven with two hands to halve: the match waits on both (a room gives each the turn's grace), the acting
+            // player is the first of them
+            for (int seed = 1; seed < 200; seed++)
+            {
+                TestUtil.Seed(seed);
+                GameState state = TestUtil.NewGame();
+                if (!TestUtil.PlayUntil(state, s => s.Turn.MustDiscard && s.Turn.AwaitedPlayerDiscards.Count(a => a) >= 2)) continue;
+                int[] awaited = [.. Enumerable.Range(0, 4).Where(p => state.Turn.AwaitedPlayerDiscards[p])];
+                using Match match = new(state, AllHuman, valueNetAvailable: false);
+                Assert.Equal(awaited, match.WaitingOn);
+                Assert.Equal(awaited[0], match.ActingPlayer);
+                return;
+            }
+            Assert.Fail("no seven with two hands to halve came up");
+        }
+
+        [Fact]
         public void AgentSeatsPlayUntilAHumanMustAct()
         {
             using Match match = NewMatch([SeatKind.Random, SeatKind.Random, SeatKind.Random, SeatKind.Human], 7);

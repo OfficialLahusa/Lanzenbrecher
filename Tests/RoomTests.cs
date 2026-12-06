@@ -309,6 +309,17 @@ namespace Tests
             Assert.Equal([H, M, M, M], room.DesiredSeats(T0.AddSeconds(89), waitingOn: [0]));
             Assert.Equal([M, M, M, M], room.DesiredSeats(T0.AddSeconds(91), waitingOn: [0]));
 
+            // A new game starts every left player's grace afresh: a bot from the last game keeps no seat
+            Room again = NewRoom();
+            RoomMember fay = Arrive(again, "guest:f", "F"), gus = Arrive(again, "guest:g", "G");
+            Assert.Null(again.Start(fay.Id).refusal);
+            again.Disconnected(gus, T0);
+            Assert.Equal([H, M, M, M], again.DesiredSeats(T0.AddSeconds(21), waitingOn: [1]));
+            Assert.Null(again.BackToLobby(fay.Id, gameEnded: true));
+            Assert.Null(again.Start(fay.Id).refusal);
+            Assert.False(gus.BotStandsIn);
+            Assert.Equal([H, H, M, M], again.DesiredSeats(T0.AddSeconds(25)));
+
             // Several seats the game waits on (the discards after a seven): each gets the turn's grace, not only the first
             Room sevens = NewRoom();
             RoomMember cy = Arrive(sevens, "guest:c", "C"), dee = Arrive(sevens, "guest:d", "D");

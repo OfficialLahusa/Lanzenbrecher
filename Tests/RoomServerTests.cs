@@ -370,6 +370,9 @@ namespace Tests
             double goneFor = (double)room["seats"]![1]!["goneFor"]!;
             Assert.InRange(goneFor, 0, 10);
             Assert.Null(room["seats"]![2]!["goneFor"]);
+            // And that a bot plays Ada's seat (taken after the turn's grace, kept until she returns), not the seat of Cy, who stayed
+            room = await Expect(cy, "room", r => r["seats"]![0]?["botPlays"] is JsonNode b && (bool)b);
+            Assert.False((bool)room["seats"]![2]!["botPlays"]!);
         }
 
         [Fact]

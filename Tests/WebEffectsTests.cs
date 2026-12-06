@@ -292,6 +292,80 @@ namespace Tests
         }
 
         [Fact]
+        public void EveryViewOfASeatReplaysItsLatestMoves()
+        {
+            // The same records as a seat's page gets them (its view, its redacted history, its view of the start), built
+            // from seeded games on this thread, so the same games every run: each position of each game for each seat
+            // gives the effects of all its latest moves
+            SnapshotEvent template = (SnapshotEvent)Protocol.DeserializeEvent(File.ReadAllText(TestUtil.FixturePath("Web", "main.snapshot.json")));
+            int checkedViews = 0;
+            foreach (int seed in Enumerable.Range(1, 12))
+            {
+                GameState start = HiddenInformationTests.NewGame(seed), truth = new(start);
+                RecordBeliefs beliefs = new(start, 4);
+                List<HistoryEntry> played = [];
+                Agents.Agent[] agents = TestUtil.RandomAgents();
+                while (!truth.HasEnded && played.Count < 400)
+                {
+                    Action action = agents[TestUtil.ActingPlayer(truth)].Act(truth);
+                    GameState before = new(truth);
+                    action.Apply(truth);
+                    HistoryEntry entry = HistoryEntry.Of(action);
+                    played.Add(entry);
+                    beliefs.Apply(before, entry, truth);
+                    for (int seat = 0; seat < 4; seat++)
+                    {
+                        ClientGame page = new();
+                        page.Apply(template with { State = beliefs.View(truth, seat), History = beliefs.Redact(played, seat), Redo = [], Start = beliefs.StartView(seat) });
+                        Assert.Equal(Math.Min(WebEffects.Recent, played.Count), WebEffects.Latest(page.Record, seat).Count);
+                        checkedViews++;
+                    }
+                }
+            }
+            Assert.True(checkedViews > 10000);
+        }
+
+        [Fact]
+        public void AnEditEndsTheEffectsBeforeIt()
+        {
+            // A few moves, an edit, three moves: every page plays those three only, a seat's (forward from its start) and
+            // the admins' (taken back from the end)
+            SessionInfo admin = new("admin", "Admin", Role.Admin, null);
+            Utils.Random.SeedCurrentThread(9);
+            using Match match = new(new GameState(MapGenerator.GenerateRandomClassic(), 4), [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human], valueNetAvailable: false);
+            SessionInfo[] players = [.. Enumerable.Range(0, 4).Select(s => new SessionInfo($"player{s}", $"Player {s}", Role.Player, s))];
+            ClientGame[] pages = [.. players.Select(_ => new ClientGame())];
+            ClientGame full = new();
+            match.Published += (e, to) =>
+            {
+                for (int s = 0; s < 4; s++) if (Match.IsFor(to, players[s])) pages[s].Apply(e);
+                if (Match.IsFor(to, admin)) full.Apply(e);
+            };
+            for (int s = 0; s < 4; s++) pages[s].Apply(match.SnapshotFor(players[s]));
+            full.Apply(match.SnapshotFor(admin));
+            Random random = new(9);
+            void Play(int moves)
+            {
+                for (int i = 0; i < moves; i++)
+                {
+                    GameState state = match.Record.State;
+                    int acting = Enumerable.Range(0, 4).First(p => state.CanPlayerAct(p));
+                    List<Action> legal = LegalActionProvider.GetActionsForState(state, (sbyte)acting);
+                    match.Handle(admin, new PlayMove(legal[random.Next(legal.Count)]));
+                }
+            }
+            Play(30);
+            GameState edited = new(match.Record.State);
+            edited.Players[1].ResourceCards.Add(ResourceCardType.Ore, 1);
+            edited.ResourceBank.Remove(ResourceCardType.Ore, 1);
+            match.Handle(admin, new ApplyEdit(new BoardEdit("gave Red an ore card", 1, match.Record.State, edited)));
+            Play(3);
+            int count = match.Record.History.Count;
+            foreach (ClientGame page in pages.Append(full))
+                Assert.Equal([count - 3, count - 2, count - 1], WebEffects.Latest(page.Record, null).Select(e => (int)e!["index"]!));
+        }
+
+        [Fact]
         public void EveryPlayersPageBuildsItsEffectsFromItsOwnViewOfTheGame()
         {
             // Four players' pages follow a match as the server feeds them: each its seat's view and a history with the
