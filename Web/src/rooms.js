@@ -4,7 +4,7 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
@@ -389,7 +389,7 @@ function showLobby(ctx) {
   link.addEventListener("focus", () => link.select());
   const inDiscord = !ctx.discord ? discordLink(ctx.config.discordClientId, room.code) : null;
   const invite = el("div", "row", null, link, copyButton("Copy link", webLink, link),
-    ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code)) : null,
+    ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code, inviteText(ctx.room))) : null,
     inDiscord ? copyButton("Copy Discord link", inDiscord, link) : null);
 
   const seats = model.seats.map((s) => {

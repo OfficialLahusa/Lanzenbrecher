@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText } from "../src/roomlogic.js";
 
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
@@ -121,4 +121,14 @@ test("a step of Discord's sign-in ends in time: its value, its own error, or aft
   const result = within(slow, 20, "the token");
   await assert.rejects(result, /the token/);
   late(7);
+});
+
+test("the invite shared in Discord says whether there are seats free, the table is full or the game runs", () => {
+  // room(): seats 1 and 3 taken, two free
+  assert.equal(inviteText(room()), "Take a seat at my Lanzenbrecher table! 2 seats free, bots play the rest. (game K7QX4)");
+  const oneFree = room({ seats: [{ member: "a" }, { member: "b" }, { member: "c" }, null] });
+  assert.equal(inviteText(oneFree), "Take a seat at my Lanzenbrecher table! 1 seat free, bots play the rest. (game K7QX4)");
+  const full = room({ seats: [{ member: "a" }, { member: "b" }, { member: "c" }, { member: "d" }] });
+  assert.equal(inviteText(full), "Come watch my Lanzenbrecher game (K7QX4), the table is full.");
+  assert.equal(inviteText(room({ phase: "playing" })), "Watch my Lanzenbrecher game live (K7QX4).");
 });

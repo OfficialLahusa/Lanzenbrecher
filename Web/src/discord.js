@@ -37,13 +37,13 @@ export async function signInWithDiscord(clientId, sdk) {
   return { accessToken: data.access_token, instanceId: sdk.instanceId, customId: sdk.customId ?? null };
 }
 
-// Discord's share dialog with a link to the game (custom_id = its code): whoever clicks it lands in this game, from any
-// channel or direct message. Where Discord can't share links, its invite dialog to this channel's activity instead (only
-// in a server's channel). Returns whether either opened
-export async function shareGame(sdk, code) {
+// Discord's share dialog with a link to the game (custom_id = its code) and a message (inviteText): whoever clicks it lands
+// in this game, from any channel or direct message. Where Discord can't share links, its invite dialog to this channel's
+// activity instead (only in a server's channel). Returns whether either opened
+export async function shareGame(sdk, code, message) {
   if (!sdk) return false;
   try {
-    await sdk.commands.shareLink({ message: `Join my game of Lanzenbrecher (code ${code})`, custom_id: code });
+    await sdk.commands.shareLink({ message, custom_id: code });
     return true;
   } catch {
     if (!sdk.guildId) return false;

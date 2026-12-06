@@ -31,6 +31,15 @@ export function within(promise, ms, step) {
   });
 }
 
+// The text Discord's share dialog sends with a game's link: a seat to take while the lobby has room, otherwise a game to
+// watch
+export function inviteText(room) {
+  if (room.phase !== "lobby") return `Watch my Lanzenbrecher game live (${room.code}).`;
+  const free = room.seats.filter((s) => s == null).length;
+  if (free === 0) return `Come watch my Lanzenbrecher game (${room.code}), the table is full.`;
+  return `Take a seat at my Lanzenbrecher table! ${free} seat${free === 1 ? "" : "s"} free, bots play the rest. (game ${room.code})`;
+}
+
 // The game an activity was launched for (the custom_id of its link), or null: links made in Discord's developer portal
 // carry other ids, and most launches none
 export const linkedCode = (customId) => normalizeCode(customId);
