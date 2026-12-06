@@ -47,8 +47,14 @@ namespace Simulation
         /// </summary>
         public TokenCreatedEvent? CreatedToken { get; set; }
 
+        /// <summary>
+        /// Counts the changes of position and of seats (a new game, a move, an undo), as the C# client's state version
+        /// </summary>
+        public int Version { get; private set; }
+
         public void Apply(MatchEvent e)
         {
+            if (e is SnapshotEvent or AppliedEvent or UndoneEvent or SeatsEvent) Version++;
             switch (e)
             {
                 case SnapshotEvent snapshot:

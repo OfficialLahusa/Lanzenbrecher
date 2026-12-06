@@ -29,16 +29,18 @@ namespace Tests
             Port = 0,
             Tokens = [new TokenEntry(ServerConfig.HashToken("seat2-secret"), Role.Player, 2)],
             AllowAnonymousSpectators = anonymous,
+            WebHosts = ["lanzenbrecher.test"],
         };
 
         private static Uri WebUri(SimulationServer server) => new($"ws://127.0.0.1:{server.Port}{Protocol.WebPath}");
 
         private static string OwnOrigin(SimulationServer server) => $"http://127.0.0.1:{server.Port}";
 
-        private static async Task<ClientWebSocket> Open(SimulationServer server, string? origin, Hello hello)
+        private static async Task<ClientWebSocket> Open(SimulationServer server, string? origin, Hello hello, string? host = null)
         {
             ClientWebSocket socket = new();
             if (origin != null) socket.Options.SetRequestHeader("Origin", origin);
+            if (host != null) socket.Options.SetRequestHeader("Host", host);
             await socket.ConnectAsync(WebUri(server), CancellationToken.None);
             await socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(hello)), WebSocketMessageType.Text, true, CancellationToken.None);
             return socket;
@@ -150,6 +152,123 @@ namespace Tests
             Assert.Equal(2, (int)view["hand"]!["seat"]!);
             Assert.Equal("You", (string?)seats[2]!["name"]);
             Assert.Equal("Online as seat 3", (string?)view["topBar"]!["network"]);
+        }
+
+        [Fact]
+        public async Task AWatchersPageSeesNoHand()
+        {
+            using Match match = NewMatch();
+            Play(match, new Random(5), 16);
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
+            JsonNode view = await NextView(socket);
+            // Every hand only as its count and nobody's development cards, as in the client of a spectator
+            foreach (JsonNode? seat in view["seats"]!.AsArray())
+            {
+                Assert.False((bool)seat!["hand"]!["shown"]!);
+                Assert.False((bool)seat["development"]!["shown"]!);
+            }
+            Assert.Null(view["legal"]);
+        }
+
+        [Fact]
+        public async Task EventsThatChangeNothingBringNoViewAndTheMatchsErrorsReachThePage()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
+            await NextView(socket);
+
+            // An agent's search and evaluation (shown nowhere on the page), then an error of the match for everyone
+            match.Notify(new SearchEvent(0, 1000, [1], [1f], [[0.5f]]), Match.Watchers);
+            match.Notify(new EvaluationEvent([0.25f, 0.25f, 0.25f, 0.25f], [1f]), Match.Watchers);
+            match.Notify(new ErrorEvent("The agent of seat 1 failed"), null);
+            JsonNode error = await Receive(socket);
+            Assert.Equal("error", (string?)error["type"]);
+            Assert.Equal("The agent of seat 1 failed", (string?)error["message"]);
+            await Task.Delay(300);
+
+            // The next view is the move's
+            Play(match, new Random(3), 1);
+            JsonNode view = await NextView(socket);
+            Assert.Single(view["board"]!["buildings"]!.AsArray());
+        }
+
+        [Fact]
+        public async Task MessagesThatArentMovesAreRefusedAndTheConnectionStays()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Ann", "seat2-secret", Role.Player, 2, null));
+            JsonNode first = await NextView(socket);
+            foreach (string text in new[] { "[]", "5", "\"move\"", "null", "{\"type\":5}", "{\"type\":[]}", "{\"type\":\"move\"}", "{\"type\":\"move\",\"move\":5}", "{\"type\":\"move\",\"move\":{\"kind\":[]}}", "{\"type\":\"move\",\"type\":\"move\"}", "{" })
+            {
+                await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
+                JsonNode reply = await Receive(socket);
+                Assert.Equal("error", (string?)reply["type"]);
+            }
+            // Still connected: a change of the game still comes as a view
+            Play(match, new Random(3), 1);
+            JsonNode view = await NextView(socket);
+            Assert.True((int)view["stateVersion"]! > (int)first["stateVersion"]!);
+        }
+
+        [Fact]
+        public async Task WhenTheServerStopsThePageIsToldWhy()
+        {
+            using Match match = NewMatch();
+            SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
+            await NextView(socket);
+            Task stopping = server.DisposeAsync().AsTask();
+            JsonNode closed = await Receive(socket);
+            Assert.Equal(nameof(ClosedEvent), (string?)closed["type"]);
+            Assert.Equal("The server stopped", (string?)closed["reason"]);
+            await stopping;
+        }
+
+        [Fact]
+        public async Task OnlyPagesUnderAnAddressLocalhostOrAListedNameCanConnect()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            // A name that only points here for the moment (DNS rebinding): its page's Origin matches its Host, and still no
+            foreach (string name in new[] { "evil.example", "lanzenbrecher.test.evil.example", "evil.lanzenbrecher.test", "localhost.evil.example" })
+            {
+                using ClientWebSocket refused = new();
+                refused.Options.SetRequestHeader("Origin", $"http://{name}:{server.Port}");
+                refused.Options.SetRequestHeader("Host", $"{name}:{server.Port}");
+                await Assert.ThrowsAnyAsync<WebSocketException>(() => refused.ConnectAsync(WebUri(server), CancellationToken.None));
+            }
+            // This machine's names and addresses, and the names the configuration lists
+            foreach (string name in new[] { "localhost", "LOCALHOST", "127.0.0.1", "[::1]", "lanzenbrecher.test", "Lanzenbrecher.Test" })
+            {
+                using ClientWebSocket socket = await Open(server, $"http://{name}:{server.Port}", new Hello("Page", null, Role.Spectator, null, null), $"{name}:{server.Port}");
+                Assert.Equal("view", (string?)(await Receive(socket))["type"]);
+            }
+        }
+
+        [Fact]
+        public async Task APageThatDoesntReadHoldsBackItsViewsInsteadOfQueueingThem()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
+            using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
+            // The page reads nothing while the game goes on: the views it can't take wait as events, never more than one
+            // queued to send (every view carries the whole log, a queue of them grew without end)
+            Random random = new(11);
+            int longest = 0;
+            for (int i = 0; i < 400 && !match.Record.State.HasEnded; i++)
+            {
+                Play(match, random, 1);
+                if (i % 4 == 0) await Task.Delay(5);
+                longest = Math.Max(longest, server.LongestSendQueue);
+            }
+            Assert.True(longest <= 1, $"{longest} messages queued");
+            // Once it reads again, the latest position comes (the snapshot was the first, each move one more)
+            JsonNode view = await NextView(socket);
+            for (int i = 0; i < 50 && (int)view["stateVersion"]! != match.Record.History.Count + 1; i++) view = await NextView(socket);
+            Assert.Equal(match.Record.History.Count + 1, (int)view["stateVersion"]!);
         }
 
         [Fact]

@@ -250,6 +250,16 @@ export function circle(ctx, cx, cy, r, color, thickness) {
   ctx.stroke();
 }
 
+// An open arc from one angle to another (radians, clockwise from the right, as ImGui's PathArcTo and PathStroke)
+export function arc(ctx, cx, cy, r, start, end, color, thickness) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, start, end);
+  ctx.strokeStyle = css(color);
+  ctx.lineWidth = thickness;
+  ctx.lineCap = "butt";
+  ctx.stroke();
+}
+
 export function line(ctx, ax, ay, bx, by, color, thickness = 1) {
   ctx.beginPath();
   ctx.moveTo(ax, ay);

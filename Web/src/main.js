@@ -4,7 +4,8 @@
 //    with the client's screenshots)
 //  - otherwise the page connects to the server that served it (/web) and draws each view it sends, laid out for the
 //    window in device pixels as the client lays out its window. The URL's fragment names the role and the token
-//    (#role=player&token=...; without a token a spectator, if the match lets anyone watch), and is cleared at once.
+//    (#role=player&token=...; without a token a spectator, if the match lets anyone watch). It is cleared at once and kept
+//    in the tab's session storage, so a reload logs in again.
 
 import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba } from "./theme.js";
@@ -82,15 +83,23 @@ export function fitBoard(board, width, height, scale) {
   return { center: [(minX + maxX) / 2, (minY + maxY) / 2], size: [width * zoom, height * zoom] };
 }
 
-function showMessage(text) {
+// The note over the page: a refused move passes after a while, a refused or closed connection stays. A passing note is
+// cleared only by its own timer, so it can't clear a later one.
+let noteId = 0, noteSticky = false;
+function showMessage(text, { sticky = false, passing = false } = {}) {
   let box = document.getElementById("message");
   if (!box) {
     box = document.createElement("div");
     box.id = "message";
     document.body.appendChild(box);
   }
+  // A new view clears passing notes, never the reason a connection ended
+  if (!text && noteSticky) return;
+  const id = ++noteId;
+  noteSticky = sticky;
   box.textContent = text;
   box.hidden = !text;
+  if (passing) setTimeout(() => { if (noteId === id) showMessage(""); }, 2500);
 }
 
 async function drawOnce(canvas, url) {
@@ -126,16 +135,36 @@ async function drawOnce(canvas, url) {
   document.body.dataset.drawn = "true";
 }
 
-function connect(canvas) {
-  const params = new URLSearchParams(location.hash.slice(1));
-  // The token stays out of the address bar and the history
-  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  const role = { player: "Player", admin: "Admin", spectator: "Spectator" }[params.get("role") ?? "spectator"] ?? "Spectator";
-  const seat = params.has("seat") ? Number(params.get("seat")) - 1 : null;
-  const hello = { type: "Hello", name: params.get("name") ?? "Browser", token: params.get("token"), role, seat, sessionId: null, version: ProtocolVersion };
+// The role, seat, name and token the page logs in with: from the URL's fragment, which is cleared at once so the token
+// stays out of the address bar and the history, and kept in this tab's session storage, so a reload logs in again (the
+// storage is this tab's and this server's alone, and goes with the tab)
+const LoginKey = "lanzenbrecher.login";
+function takeLogin() {
+  if (location.hash.length > 1) {
+    const params = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, "", location.pathname + location.search);
+    const login = { role: params.get("role"), seat: params.get("seat"), name: params.get("name"), token: params.get("token") };
+    try {
+      sessionStorage.setItem(LoginKey, JSON.stringify(login));
+    } catch {
+      // Without storage a reload comes back as a spectator
+    }
+    return login;
+  }
+  try {
+    return JSON.parse(sessionStorage.getItem(LoginKey) ?? "null") ?? {};
+  } catch {
+    return {};
+  }
+}
 
-  let latest = null, current = null;
-  let rolledKey = "", rolledAt = 0, thinkingSince = null;
+function connect(canvas, login) {
+  const role = { player: "Player", admin: "Admin", spectator: "Spectator" }[login.role ?? "spectator"] ?? "Spectator";
+  const seat = login.seat != null ? Number(login.seat) - 1 : null;
+  const hello = { type: "Hello", name: login.name ?? "Browser", token: login.token ?? null, role, seat, sessionId: null, version: ProtocolVersion };
+
+  let latest = null, current = null, closed = false, closingReason = null;
+  let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   const started = performance.now();
   const render = () => {
     if (!latest) return;
@@ -158,33 +187,46 @@ function connect(canvas) {
       rolledAt = performance.now();
     }
     view.board = { ...view.board, rollAge: (performance.now() - rolledAt) / 1000 };
+    // The thinking clock starts again for every agent that starts thinking: a new position or another seat (the client
+    // restarts it at each ThinkingEvent; a view may bring a move and the next agent's start at once)
     if (view.banner.thinking) {
-      thinkingSince ??= performance.now();
-      view.banner = { ...view.banner, chip: `${((performance.now() - thinkingSince) / 1000).toFixed(1)} s` };
-    } else thinkingSince = null;
+      const key = `${view.stateVersion}/${view.banner.colorSeat}`;
+      if (key !== thinkingKey) {
+        thinkingKey = key;
+        thinkingSince = performance.now();
+      }
+      const seconds = (performance.now() - thinkingSince) / 1000;
+      view.banner = { ...view.banner, chip: `${seconds.toFixed(1)} s`, thinkingTime: seconds };
+    } else thinkingKey = "";
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
     drawFrame(canvas, view, overlay);
   };
   const loop = () => {
+    // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
+    if (!closed) requestAnimationFrame(loop);
     // Redraw while something moves: the roll's flash, the thinking clock, the ghosts' pulse
     if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking || (latest.legal && !UIState.dialog))) render();
-    requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
   window.addEventListener("resize", render);
 
   // The mouse in device pixels, as the client's window sees it
+  const mouseAt = (event) => {
+    const dpr = window.devicePixelRatio || 1, rect = canvas.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) * dpr, y: (event.clientY - rect.top) * dpr };
+  };
   canvas.addEventListener("mousemove", (event) => {
-    const dpr = window.devicePixelRatio || 1;
-    UIState.mouse = { x: event.offsetX * dpr, y: event.offsetY * dpr };
+    UIState.mouse = mouseAt(event);
     render();
   });
   canvas.addEventListener("mouseleave", () => {
     UIState.mouse = { x: -1, y: -1 };
     render();
   });
-  canvas.addEventListener("click", () => {
+  canvas.addEventListener("click", (event) => {
+    UIState.mouse = mouseAt(event);
+    render();
     click(current);
     render();
   });
@@ -204,45 +246,67 @@ function connect(canvas) {
     },
   };
 
-  // ?selftest: the page plays its seat itself through its own clicks (like the client's --selftest), choosing at random
-  // among the enabled HUD areas and the board's ghosts, and counts what goes wrong: moves the server refuses, script
-  // errors, turns where nothing can be clicked
+  // ?selftest: the page plays its seat itself (like the client's --selftest) through the same mouse and key events a person
+  // makes: clicks at random among the enabled HUD areas on top and the board's ghosts, now and then a key, some of them
+  // held (a repeat, which must play nothing), and Escape while the rules hold a dialog open (which must stay). It counts
+  // what goes wrong: moves the server refuses or doesn't answer, script errors, moves from held keys, dialogs Escape closed,
+  // and stretches of three seconds on its turn with nothing to click; done once the game ends or the connection closes.
   const selfTest = new URLSearchParams(location.search).has("selftest")
-    ? { clicks: 0, moves: 0, refused: 0, refusedMoves: [], unanswered: 0, errors: 0, stuck: 0, maxStuck: 0, waiting: false, sentAt: 0, lastMove: null, done: false } : null;
+    ? { clicks: 0, keys: 0, moves: 0, refused: 0, refusedMoves: [], unanswered: 0, errors: 0, repeatMoves: 0, escapeClosed: 0, stuck: 0,
+        stuckTicks: 0, waiting: false, sentAt: 0, sentVersion: null, lastMove: null, done: false, closed: false } : null;
   window.lanzenbrecher.selfTest = selfTest;
   if (selfTest) {
     window.addEventListener("error", () => selfTest.errors++);
+    const dpr = () => window.devicePixelRatio || 1;
     const clickAt = (x, y) => {
-      UIState.mouse = { x, y };
-      render();
-      click(current);
+      const rect = canvas.getBoundingClientRect();
+      const at = { clientX: rect.left + x / dpr(), clientY: rect.top + y / dpr(), bubbles: true };
+      canvas.dispatchEvent(new MouseEvent("mousemove", at));
+      canvas.dispatchEvent(new MouseEvent("click", at));
       selfTest.clicks++;
-      render();
+    };
+    const press = (key, repeat) => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true }));
+      selfTest.keys++;
     };
     setInterval(() => {
-      // After a move, the next click waits for the view it brings (a move that brings none within 5 s is counted)
+      if (selfTest.done) return;
+      // After a move, the next click waits for its answer: a view of a new position or a refusal (a move that brings
+      // neither within 5 s is counted)
       if (selfTest.waiting && performance.now() - selfTest.sentAt > 5000) {
         selfTest.unanswered++;
         selfTest.waiting = false;
       }
-      if (!current || selfTest.done || selfTest.waiting) return;
+      if (!current || selfTest.waiting) return;
       if (current.end) return (selfTest.done = true);
       const ours = current.legal || UIState.dialog;
-      if (!ours) return (selfTest.stuck = 0);
+      if (!ours) return (selfTest.stuckTicks = 0);
+
+      // Now and then a key: a held one must play nothing, Escape must leave the discard and the robbing open
+      if (Math.random() < 0.15) {
+        const key = [" ", "1", "2", "3", "4", "t", "T", "Escape"][Math.floor(Math.random() * 8)];
+        const moves = selfTest.moves, dialog = UIState.dialog;
+        press(key, true);
+        if (selfTest.moves !== moves) selfTest.repeatMoves++;
+        if (key === "Escape") {
+          press(key, false);
+          if ((dialog === "discard" || dialog === "victim") && UIState.dialog !== dialog) selfTest.escapeClosed++;
+        } else if (Math.random() < 0.5) press(key, false);
+        return;
+      }
+
       const candidates = enabledAreas().map((a) => [a.x, a.y]);
       if (current.legal && !UIState.dialog && !current.pendingTrade)
         for (const p of clickable(current.legal)) {
           const point = p.kind === "road" ? [(p.left[0] + p.right[0]) / 2, (p.left[1] + p.right[1]) / 2] : p.center;
           const [cx, cy] = window.lanzenbrecher.screenOf(point);
-          const dpr = window.devicePixelRatio || 1;
-          candidates.push([cx * dpr, cy * dpr]);
+          candidates.push([cx * dpr(), cy * dpr()]);
         }
       if (candidates.length === 0) {
-        selfTest.stuck++;
-        selfTest.maxStuck = Math.max(selfTest.maxStuck, selfTest.stuck);
+        if (++selfTest.stuckTicks === 20) selfTest.stuck++;
         return;
       }
-      selfTest.stuck = 0;
+      selfTest.stuckTicks = 0;
       const [x, y] = candidates[Math.floor(Math.random() * candidates.length)];
       clickAt(x, y);
     }, 150);
@@ -251,10 +315,12 @@ function connect(canvas) {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/web`);
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
   UIState.send = (move) => {
+    if (socket.readyState !== WebSocket.OPEN) return;
     if (selfTest) {
       selfTest.moves++;
       selfTest.waiting = true;
       selfTest.sentAt = performance.now();
+      selfTest.sentVersion = latest?.stateVersion ?? null;
       selfTest.lastMove = move;
     }
     socket.send(JSON.stringify({ type: "move", move }));
@@ -263,35 +329,54 @@ function connect(canvas) {
     const data = JSON.parse(message.data);
     if (data.type === "view") {
       latest = data.view;
-      if (selfTest) selfTest.waiting = false;
-      // The human's input belongs to the turn it was made in
-      if (!latest.legal) clearInput();
+      // The human's input belongs to the position it was made in: a move, an undo or a new game drops it, as in the
+      // client (AfterPositionChanged); the end screen closed with "Look at the board" opens again for the next game
+      if (latest.stateVersion !== stateVersion) {
+        stateVersion = latest.stateVersion;
+        clearInput();
+        if (selfTest && latest.stateVersion !== selfTest.sentVersion) selfTest.waiting = false;
+      }
+      if (!latest.end) UIState.endDismissed = false;
       showMessage("");
       render();
-    } else if (data.type === "ErrorEvent" || data.type === "error") {
-      showMessage(data.message);
-      // A refused move is a passing note, a refused connection stays
-      if (data.type === "error") {
-        if (selfTest) {
-          selfTest.refused++;
-          selfTest.refusedMoves.push(JSON.stringify(selfTest.lastMove));
-          selfTest.waiting = false;
-        }
-        setTimeout(() => showMessage(""), 2500);
+    } else if (data.type === "error") {
+      // A refused move or the match's error: a passing note
+      showMessage(data.message, { passing: true });
+      if (selfTest && selfTest.waiting) {
+        selfTest.refused++;
+        selfTest.refusedMoves.push(JSON.stringify(selfTest.lastMove));
+        selfTest.waiting = false;
       }
+    } else if (data.type === "ErrorEvent") {
+      // A refused login or a view the server couldn't build, which the server closes the connection after
+      closingReason = data.message;
+      showMessage(closingReason, { sticky: true });
+    } else if (data.type === "ClosedEvent") {
+      // A kick, a revoked token, the server stopping
+      closingReason = `The match closed the connection: ${data.reason}`;
+      showMessage(closingReason, { sticky: true });
     }
   });
-  socket.addEventListener("close", () => showMessage("The connection to the match closed. Reload the page to connect again."));
+  socket.addEventListener("close", () => {
+    closed = true;
+    if (selfTest) selfTest.closed = selfTest.done = true;
+    // The reason the server gave stays, with what to do
+    const reason = closingReason ? `${closingReason.replace(/\.$/, "")}.` : "The connection to the match closed.";
+    showMessage(`${reason} Reload the page to connect again.`, { sticky: true });
+    render();
+  });
 }
 
 async function main() {
   const params = new URLSearchParams(location.search);
+  // The login first, before anything can fail: the token leaves the address bar even if the fonts don't load
+  const login = takeLogin();
   const res = params.get("res") ?? "res";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   const canvas = document.getElementById("screen");
   const viewUrl = params.get("view");
   if (viewUrl) await drawOnce(canvas, viewUrl);
-  else connect(canvas);
+  else connect(canvas, login);
 }
 
 main();

@@ -145,7 +145,7 @@ function wrapCentered(ctx, font, cx, top, width, color, text) {
 
 function drawDevelopment(ctx, view, display) {
   const legal = view.legal, hand = view.hand;
-  const canPlay = { Knight: legal?.knight, RoadBuilding: legal?.roadBuilding, YearOfPlenty: legal?.plenty, Monopoly: (legal?.monopoly.length ?? 0) > 0 };
+  const canPlay = { Knight: legal?.knight, RoadBuilding: legal?.roadBuilding, YearOfPlenty: (legal?.plenty.length ?? 0) > 0, Monopoly: (legal?.monopoly.length ?? 0) > 0 };
   if (!legal || !Object.values(canPlay).some(Boolean)) return (UIState.dialog = null);
   const cards = [
     ["Knight", "Move the robber and steal a card"],
@@ -178,8 +178,15 @@ function drawDevelopment(ctx, view, display) {
   drawButton(ctx, v2(min.x + 600 - 24 - 120, min.y + 360 - 20 - 34), v2(120, 34), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, clearInput);
 }
 
+// The legal pair for the cards picked, in either order, or the single card where the bank holds only one (SelectedPlenty)
+function selectedPlenty(pairs) {
+  const first = UIState.plentyFirst, second = UIState.plentySecond;
+  return pairs.find(([a, b]) => (a === first && b === second) || (a === second && b === first) || (second == null && a === first && b == null)) ?? null;
+}
+
 function drawPlenty(ctx, view, display) {
-  if (!view.legal?.plenty) return (UIState.dialog = null);
+  const pairs = view.legal?.plenty ?? [];
+  if (pairs.length === 0) return (UIState.dialog = null);
   const player = view.actions.player;
   const min = beginDialog(ctx, display, v2(600, 300), "Year of plenty", "Pick two cards (the same one twice is fine).", player);
   ResourceTypes.forEach((type, i) => {
@@ -192,9 +199,9 @@ function drawPlenty(ctx, view, display) {
     });
     if (picked > 0) pill(ctx, v2(pos.x + 13, pos.y + 108), v2(pos.x + 53, pos.y + 130), playerColor(player), Fonts.Bold15, textOnPlayer(player), `+${picked}`);
   });
-  const ready = UIState.plentyFirst != null && UIState.plentySecond != null;
-  drawButton(ctx, v2(min.x + 600 - 24 - 180, min.y + 300 - 20 - 44), v2(180, 44), "Take", ready, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
-    () => { sendMove({ kind: "plenty", first: UIState.plentyFirst, second: UIState.plentySecond }); clearInput(); });
+  const match = selectedPlenty(pairs);
+  drawButton(ctx, v2(min.x + 600 - 24 - 180, min.y + 300 - 20 - 44), v2(180, 44), "Take", match != null, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+    () => { sendMove({ kind: "plenty", first: match[0], second: match[1] }); clearInput(); });
   drawButton(ctx, v2(min.x + 24, min.y + 300 - 20 - 44), v2(120, 44), "Back", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "development"; });
 }
 

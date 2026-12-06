@@ -21,10 +21,10 @@ namespace Tests
             return game;
         }
 
-        // Orange is the human at this screen (Play mode): on turn in the main scene, and after the game the screen shows
-        // everything (the client's Viewer is null once the game has ended)
-        private static JsonObject ServerView(ClientGame game, string scene = "main") =>
-            WebView.Build(game, new WebViewer(Viewer: scene == "endgame" ? null : 3, HumanSeat: 3, Network: "Local game"));
+        // Orange is the human at this screen (Play mode), on turn in the main scene. After the game the client shows
+        // everything (its Viewer is null once the game has ended): the server has to find that itself from the position.
+        private static JsonObject ServerView(ClientGame game, string scene = "main", int? viewer = 3) =>
+            WebView.Build(game, new WebViewer(Viewer: viewer, HumanSeat: 3, Network: "Local game"));
 
         private static string Text(JsonNode? node) => node?.ToJsonString() ?? "null";
 
@@ -86,6 +86,38 @@ namespace Tests
             JsonNode end = ClientView("endgame")["end"]!;
             Assert.Equal(4, end["rows"]!.AsArray().Count);
             Assert.True((int)end["rows"]![0]!["total"]! >= 10);
+        }
+
+        [Theory]
+        [InlineData(3)]
+        [InlineData(0)]
+        [InlineData(BeliefTracker.Public)]
+        [InlineData(null)]
+        public void AfterTheGameEveryoneSeesEverything(int? viewer)
+        {
+            // A player of any seat and a spectator alike: every hand, every development card and every point in the panels and
+            // the log, as the client shows them once the game is over
+            JsonNode server = JsonNode.Parse(ServerView(SceneGame("endgame"), "endgame", viewer).ToJsonString())!;
+            JsonNode client = ClientView("endgame");
+            foreach (string part in new[] { "seats", "log", "hand", "end" }) Assert.Equal(Text(client[part]), Text(server[part]));
+            Assert.All(server["seats"]!.AsArray(), seat => Assert.True((bool)seat!["hand"]!["shown"]!));
+        }
+
+        [Fact]
+        public void TheViewCountsThePositionsItWasBuiltFrom()
+        {
+            // A new number with every change of position, which is when the page drops the human's input as the client does
+            ClientGame game = SceneGame();
+            int first = (int)WebView.Build(game, new WebViewer(3))["stateVersion"]!;
+            GameState state = game.Record.State;
+            Common.Actions.Action move = Common.Actions.LegalActionProvider.GetActionsForState(state, (sbyte)WebView.ActingPlayer(state))[0];
+            game.Apply(new AppliedEvent(HistoryEntry.Of(move), IsRedo: false));
+            int second = (int)WebView.Build(game, new WebViewer(3))["stateVersion"]!;
+            Assert.True(second > first);
+            // Events that move nothing keep the number
+            game.Apply(new EvaluationEvent([0.25f, 0.25f, 0.25f, 0.25f], []));
+            game.Apply(new ThinkingEvent(0, true));
+            Assert.Equal(second, (int)WebView.Build(game, new WebViewer(3))["stateVersion"]!);
         }
 
         [Fact]

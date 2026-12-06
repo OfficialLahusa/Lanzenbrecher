@@ -7,7 +7,7 @@ import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
-  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, line, drawText, textSize, textCentered, textRight,
+  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
   icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners,
 } from "./theme.js";
 
@@ -198,6 +198,11 @@ function drawBanner(ctx, view, display) {
   drawPanel(ctx, min, v2(min.x + width, min.y + 50), color, 25, null, 2.5);
   circleFilled(ctx, min.x + 30, min.y + 25, 11, color);
   circle(ctx, min.x + 30, min.y + 25, 11, Theme.White, 2);
+  // A spinner around the dot while an agent thinks, turning with the thinking clock
+  if (view.banner.thinking) {
+    const start = ((view.banner.thinkingTime ?? 0) * 6) % (2 * Math.PI);
+    arc(ctx, min.x + 30, min.y + 25, 17, start, start + 2.2, color, 3);
+  }
   drawText(ctx, Fonts.Bold20, min.x + 54, min.y + 25 - head.y / 2, Theme.Text, headline);
   drawText(ctx, Fonts.Regular17, min.x + 54 + head.x, min.y + 25 - det.y / 2, Theme.TextMuted, detail);
   if (chip != null) {
@@ -431,4 +436,6 @@ export function drawDice(ctx, view) {
   const [first, second] = view.roll.dice;
   die(first, left);
   die(second, left + size + gap);
+  // The dice roll for a human who has to roll (in device pixels, under the HUD's panels)
+  if (view.legal?.roll) hitArea(v2(left, height - size - margin), v2(2 * size + gap, size), () => sendMove({ kind: "roll" }), 1);
 }

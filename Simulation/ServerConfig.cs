@@ -78,6 +78,13 @@ namespace Simulation
         public int MaxConnections { get; init; } = 64;
 
         /// <summary>
+        /// Host names the web client may be loaded under besides this machine's addresses and localhost (e.g. the server's
+        /// name in the network). Only these: a page under any other name may be someone else's, its name pointed here for a
+        /// moment (DNS rebinding), and is refused.
+        /// </summary>
+        public List<string> WebHosts { get; init; } = [];
+
+        /// <summary>
         /// The largest message a client may send (a loaded game with its history is far below this)
         /// </summary>
         public int MaxMessageBytes { get; init; } = 8 * 1024 * 1024;

@@ -89,7 +89,8 @@ namespace Simulation
                 ["buy"] = legal.Any(a => a is BuyDevelopmentCardAction),
                 ["knight"] = legal.Any(a => a is KnightAction),
                 ["roadBuilding"] = legal.Any(a => a is RoadBuildingAction),
-                ["plenty"] = legal.Any(a => a is YearOfPlentyAction),
+                // The pairs Year of Plenty may take (the second null where the bank holds a single card)
+                ["plenty"] = new JsonArray([.. legal.OfType<YearOfPlentyAction>().Select(a => (JsonNode)new JsonArray(Name(a.FirstChoice), a.SecondChoice is ResourceCardType second ? Name(second) : null))]),
                 ["monopoly"] = monopoly,
                 ["discard"] = legal.Any(a => a is DiscardAction) ? state.Players[player].ResourceCards.Count() / 2 : 0,
                 ["respond"] = legal.Any(a => a is RespondToTradeAction),

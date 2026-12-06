@@ -34,6 +34,8 @@ namespace Simulation
 
         // A connection that falls this far behind with reading is closed instead of buffering without end
         private const int MaxQueuedMessages = 10_000;
+        // How often a web connection's next view checks whether the page took the last one
+        private static readonly TimeSpan ViewPoll = TimeSpan.FromMilliseconds(20);
         private const int MaxHelloBytes = 16 * 1024;
         private static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(10);
 
@@ -58,6 +60,17 @@ namespace Simulation
         /// </summary>
         public Uri Uri => new($"{(Secure ? "wss" : "ws")}://{(IPAddress.Parse(_config.BindAddress).AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "[::1]" : "127.0.0.1")}:{Port}{Protocol.Path}");
         public ServerConfig Config => _config;
+
+        /// <summary>
+        /// The most messages waiting to be sent to one connection (for tests)
+        /// </summary>
+        internal int LongestSendQueue
+        {
+            get
+            {
+                lock (_lock) return _connections.Values.Select(c => c.Outgoing.Reader.Count).DefaultIfEmpty(0).Max();
+            }
+        }
         public string? CertificateFingerprint => _certificate != null ? ServerCertificates.Fingerprint(_certificate) : null;
 
         public IReadOnlyList<SessionInfo> Sessions
@@ -159,8 +172,9 @@ namespace Simulation
         }
 
         /// <summary>
-        /// The web client's connection: only from the page this server serves (the browser's Origin is the server's own), then
-        /// the same hello and tokens as the match's clients, and views of the game instead of its events
+        /// The web client's connection: only from the page this server serves (the browser's Origin is the server's own) under
+        /// a name that is this server's (see IsKnownHost), then the same hello and tokens as the match's clients, and views of
+        /// the game instead of its events
         /// </summary>
         private async Task HandleWebAsync(HttpContext context)
         {
@@ -171,8 +185,9 @@ namespace Simulation
                 return;
             }
 
-            // Browsers send the page's origin: a page from anywhere else can't open the match behind the user's back
-            if (!IsOwnOrigin(context.Request))
+            // Browsers send the page's origin: a page from anywhere else can't open the match behind the user's back, nor one
+            // whose name only points here for the moment
+            if (!IsOwnOrigin(context.Request) || !IsKnownHost(context.Request.Host, _config.WebHosts))
             {
                 context.Response.StatusCode = 403;
                 return;
@@ -203,6 +218,21 @@ namespace Simulation
         {
             string? origin = request.Headers.Origin;
             return !string.IsNullOrEmpty(origin) && string.Equals(origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Whether a page's host name is this server's: an IP address, localhost, or a name the configuration lists. Under
+        /// any other name the page may be someone else's whose name was pointed here for a moment (DNS rebinding): its Origin
+        /// matches its Host, yet it could lock this machine's logins out or fill the server's connections.
+        /// </summary>
+        internal static bool IsKnownHost(HostString host, IEnumerable<string> names)
+        {
+            // Without the port, and an IPv6 address without its brackets
+            string name = host.Host;
+            if (name.Length > 1 && name[0] == '[' && name[^1] == ']') name = name[1..^1];
+            if (name.Length == 0) return false;
+            return IPAddress.TryParse(name, out _) || string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)
+                || names.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
         }
 
         private async Task ServeAsync(HttpContext context, WebSocket socket, bool web)
@@ -313,9 +343,11 @@ namespace Simulation
 
         /// <summary>
         /// Serves a web client: the session's events applied to its own copy of the match away from the match's thread, and a
-        /// view of that copy (WebView) sent whenever no further events wait, so a burst of moves costs one view. The page's
-        /// moves come as descriptions (WebMoves), matched on the same thread against that copy's position and handed to the
-        /// match as the session's moves, which the match checks as any client's.
+        /// view of that copy (WebView) sent whenever no further events wait and the page has taken the last one, so a burst
+        /// of moves costs one view and a page that is behind gets the latest position instead of a queue of old ones. The
+        /// page's moves come as descriptions (WebMoves), matched on the same thread against that copy's position and handed to
+        /// the match as the session's moves, which the match checks as any client's. The match's errors go to the page as
+        /// notes.
         /// </summary>
         private async Task ServeWebAsync(Connection connection)
         {
@@ -341,8 +373,9 @@ namespace Simulation
             });
             SendSessionsToAdmins();
 
-            // Whose hidden information the page shows, as the C# client's Viewer: a seat's own, everything for an admin,
-            // nobody's for a spectator
+            // Whose hidden information the page shows, as the C# client's Viewer in Play mode: a seat's own, everything for an
+            // admin, nobody's for a spectator (the client of a remote spectator opens in Spectate mode, which the page doesn't
+            // have yet: there the same public view shows each hand as its unknown cards); everything once the game has ended
             byte[] online = [80, 220, 120, 255];
             WebViewer who = session.Role switch
             {
@@ -353,17 +386,30 @@ namespace Simulation
             Task viewing = Task.Run(async () =>
             {
                 ClientGame game = new();
+                bool changed = false;
                 try
                 {
-                    while (await work.Reader.WaitToReadAsync(connection.Closing.Token))
+                    while (true)
                     {
-                        bool changed = false;
+                        // A new view once the page has taken the last one; until then the events wait here and are applied
+                        // in turn, so the next view shows all of them (a page that stops reading is closed by the listener
+                        // once too many wait)
+                        if (changed && connection.Outgoing.Reader.Count == 0)
+                        {
+                            connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
+                            changed = false;
+                        }
+                        if (changed) await Task.Delay(ViewPoll, connection.Closing.Token);
+                        else if (!await work.Reader.WaitToReadAsync(connection.Closing.Token)) break;
+
                         while (work.Reader.TryRead(out object? item))
                         {
-                            if (item is MatchEvent e)
+                            if (item is ErrorEvent refusal)
+                                connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = refusal.Message }.ToJsonString());
+                            else if (item is MatchEvent e)
                             {
                                 game.Apply(e);
-                                changed = true;
+                                changed |= ChangesView(e);
                             }
                             else if (item is JsonNode move)
                             {
@@ -379,7 +425,6 @@ namespace Simulation
                                 else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "That move isn't possible now." }.ToJsonString());
                             }
                         }
-                        if (changed) connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
                     }
                 }
                 catch (OperationCanceledException)
@@ -388,7 +433,8 @@ namespace Simulation
                 }
                 catch (Exception e)
                 {
-                    connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = $"The view failed: {e.Message}" }.ToJsonString());
+                    // As an ErrorEvent, which the page keeps after the connection closed, unlike a refused move's passing note
+                    connection.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent($"The view failed: {e.Message}")));
                     connection.Closing.Cancel();
                 }
             });
@@ -400,16 +446,18 @@ namespace Simulation
                 {
                     string? text = await ReceiveAsync(connection.Socket, connection.Closing.Token, _config.MaxMessageBytes);
                     if (text == null) break;
-                    JsonNode? message;
+                    // Only {"type": "move", "move": {...}}; anything else, JSON or not, is refused without closing
+                    JsonObject? move = null;
                     try
                     {
-                        message = JsonNode.Parse(text);
+                        if (JsonNode.Parse(text) is JsonObject message && message["type"] is JsonValue type && type.TryGetValue(out string? kind) && kind == "move")
+                            move = message["move"] as JsonObject;
                     }
-                    catch (System.Text.Json.JsonException)
+                    catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException or InvalidOperationException)
                     {
-                        message = null;
+                        move = null;
                     }
-                    if ((string?)message?["type"] == "move" && message["move"] is JsonNode move) work.Writer.TryWrite(move.DeepClone());
+                    if (move != null) work.Writer.TryWrite(move.DeepClone());
                     else connection.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "error", ["message"] = "Invalid message." }.ToJsonString());
                 }
             }
@@ -428,6 +476,13 @@ namespace Simulation
                 SendSessionsToAdmins();
             }
         }
+
+        /// <summary>
+        /// Whether an event may change what the page shows; the agents' searches and evaluations, the connections, the tokens
+        /// and the server's settings don't, so they bring no new view (searches come several times a second while a bot thinks)
+        /// </summary>
+        internal static bool ChangesView(MatchEvent e) =>
+            e is not (SearchEvent or EvaluationEvent or SessionsEvent or TokensEvent or TokenCreatedEvent or ServerInfoEvent or WelcomeEvent or ErrorEvent);
 
         /// <summary>
         /// The session a hello asks for, if its token allows it: a token's role and seat, a spectator without a token if

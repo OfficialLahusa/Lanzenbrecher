@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "stateVersion": 1167,
   "display": [
     1920,
     1080
@@ -1234,7 +1235,7 @@
         900
       ]
     ],
-    "rollAge": 4.000401
+    "rollAge": 4.000937
   },
   "topBar": {
     "network": "Local game",
@@ -52424,7 +52425,7 @@
     "tradeGet": null,
     "plentyFirst": null,
     "plentySecond": null,
-    "pulseTime": 4.000401,
+    "pulseTime": 4.000937,
     "endDismissed": false
   },
   "end": {

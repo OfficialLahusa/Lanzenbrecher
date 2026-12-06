@@ -41,6 +41,7 @@ namespace Client
             return new JsonObject
             {
                 ["version"] = 1,
+                ["stateVersion"] = _stateVersion,
                 ["display"] = new JsonArray(_window.Size.X, _window.Size.Y),
                 ["uiScale"] = GUIImpl.UIScale,
                 ["mode"] = _mode.ToString().ToLowerInvariant(),

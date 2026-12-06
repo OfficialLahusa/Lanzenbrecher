@@ -23,12 +23,14 @@ export const UIState = {
   send: null,
 };
 
-// Rebuilt every frame by the HUD while it draws, each with the UI scale it was drawn at (the phone's dialogs have their own)
-let areas = [], blockers = [];
+// Rebuilt every frame by the HUD while it draws: its panels and hit areas in the order drawn, each with the UI scale it was
+// drawn at (the phone's dialogs have their own). What is drawn later lies on top, as ImGui's windows: a dialog's panel keeps
+// the mouse off the HUD under it, a panel's buttons lie on the panel.
+let items = [], previous = [];
 
 export function beginFrame() {
-  areas = [];
-  blockers = [];
+  previous = items;
+  items = [];
 }
 
 // Whether the mouse (in device pixels) is over a rect in HUD units drawn at a scale
@@ -37,23 +39,41 @@ const inside = (rect) => {
   return p.x >= rect.min.x && p.y >= rect.min.y && p.x < rect.min.x + rect.size.x && p.y < rect.min.y + rect.size.y;
 };
 
-// An invisible button over a rect in HUD units: whether the mouse is over it; a click calls the action
-export function hitArea(min, size, action) {
-  const area = { min, size, action, scale: UI.scale };
-  areas.push(area);
-  // Only the topmost area under the mouse is hovered, and areas are drawn bottom up: the dialogs come last
-  return inside(area);
+const sameRect = (a, b) => a.scale === b.scale && a.min.x === b.min.x && a.min.y === b.min.y && a.size.x === b.size.x && a.size.y === b.size.y;
+
+// The item on top under the mouse: the last drawn that holds it
+const topmost = (list) => list.findLast(inside) ?? null;
+
+// An invisible button over a rect in HUD units: whether the mouse is over it and nothing lies on top of it (as ImGui, by
+// the last frame, whose items are complete); a click calls the action. "view" marks an area that only changes what the
+// page shows (the phone's log), which the self-test doesn't count as something to do.
+export function hitArea(min, size, action, scale = UI.scale, kind = "move") {
+  const area = { min, size, action, scale, kind };
+  items.push(area);
+  if (!inside(area)) return false;
+  const top = topmost(previous);
+  return top === null || sameRect(top, area);
 }
 
-// A HUD panel: the board under it gets no hover or clicks
+// A HUD panel: the board and the HUD drawn before it get no hover or clicks under it
 export function block(min, size) {
-  blockers.push({ min, size, scale: UI.scale });
+  items.push({ min, size, scale: UI.scale });
 }
 
-// The areas of the last frame that do something when clicked, with their centers in device pixels (for the self-test)
-export const enabledAreas = () => areas.filter((a) => a.action).map((a) => ({ x: (a.min.x + a.size.x / 2) * a.scale, y: (a.min.y + a.size.y / 2) * a.scale }));
+// The areas of the last frame that do something when clicked and lie on top at their centers, with the centers in device
+// pixels (for the self-test)
+export function enabledAreas() {
+  const centers = [];
+  for (const [i, a] of items.entries()) {
+    if (!a.action || a.kind !== "move") continue;
+    const x = (a.min.x + a.size.x / 2) * a.scale, y = (a.min.y + a.size.y / 2) * a.scale;
+    const covers = (b) => x / b.scale >= b.min.x && y / b.scale >= b.min.y && x / b.scale < b.min.x + b.size.x && y / b.scale < b.min.y + b.size.y;
+    if (!items.slice(i + 1).some(covers)) centers.push({ x, y });
+  }
+  return centers;
+}
 
-export const overHUD = () => areas.some(inside) || blockers.some(inside);
+export const overHUD = () => items.some(inside);
 
 export function clearInput() {
   UIState.buildMode = null;
@@ -119,16 +139,14 @@ export function mapPoint(view) {
   return { x: cx - sx / 2 + (UIState.mouse.x / width) * sx, y: cy - sy / 2 + (UIState.mouse.y / height) * sy };
 }
 
-// A click: the topmost hit area under the mouse, or the board spot under it (HandlePlayClick)
+// A click: the hit area on top under the mouse (none if a panel lies on top), or the board spot under it (HandlePlayClick)
 export function click(view) {
-  for (let i = areas.length - 1; i >= 0; i--) {
-    const a = areas[i];
-    if (inside(a)) {
-      a.action?.();
-      return;
-    }
+  const top = topmost(items);
+  if (top) {
+    top.action?.();
+    return;
   }
-  if (overHUD() || UIState.dialog || !view?.legal) return;
+  if (UIState.dialog || !view?.legal) return;
   const hovered = UIState.hovered;
   if (!hovered) return;
   const atSpot = clickable(view.legal).filter((p) => p.kind === hovered.kind && p.index === hovered.index);
@@ -143,18 +161,31 @@ export function click(view) {
   }
 }
 
-// Space rolls or ends the turn, 1-3 pick a build mode, 4 buys a development card, Esc clears the input
+// Space rolls or ends the turn, 1-3 pick a build mode, 4 buys a development card, T opens the bank trade, Esc clears the
+// input but the discard and the choice whom to rob, which the rules ask for (Window_KeyPressed). A held key repeats as more
+// presses, which play nothing: holding Space rolled and then ended the turn, holding 4 bought a card per repeat.
 export function key(view, event) {
+  if (event.key === " ") event.preventDefault();
+  if (event.repeat) return;
+  if (event.key === "Escape") {
+    if (UIState.dialog !== "discard" && UIState.dialog !== "victim") clearInput();
+    return;
+  }
   const legal = view?.legal;
-  if (event.key === "Escape") return clearInput();
-  if (!legal || UIState.dialog) return;
+  if (!legal) return;
   const build = { 1: "road", 2: "settlement", 3: "city" }[event.key];
   if (event.key === " ") {
-    event.preventDefault();
+    if (UIState.dialog) return;
     if (legal.roll) sendMove({ kind: "roll" });
     else if (legal.end) sendMove({ kind: "end" });
   } else if (build) toggleBuildMode(view, build);
   else if (event.key === "4" && legal.buy) sendMove({ kind: "buy" });
+  else if ((event.key === "t" || event.key === "T") && legal.trades.length > 0) openTrade();
+}
+
+// The bank trade's dialog (OpenTradeDialog)
+export function openTrade() {
+  UIState.dialog = "trade";
 }
 
 export function toggleBuildMode(view, mode) {

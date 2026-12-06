@@ -149,6 +149,30 @@ namespace Tests
         }
 
         [Fact]
+        public void TheYearOfPlentyPairsAreTheLegalOnes()
+        {
+            // Every position where Year of Plenty may be played lists exactly its legal pairs (the second card null where
+            // the bank holds a single card), so the page offers no pair the bank can't pay
+            int checkedPositions = 0;
+            foreach (int seed in new[] { 1, 2, 3, 4, 5, 6, 7, 8 })
+            {
+                TestUtil.Seed(seed);
+                GameState state = TestUtil.NewGame();
+                TestUtil.PlayRandomGame(state, beforeApply: (s, _) =>
+                {
+                    int player = TestUtil.ActingPlayer(s);
+                    List<string> legal = LegalActionProvider.GetActionsForState(s, (sbyte)player).OfType<YearOfPlentyAction>()
+                        .Select(a => $"{a.FirstChoice}/{a.SecondChoice}").Order().ToList();
+                    List<string> listed = WebMoves.Legal(s, player)["plenty"]!.AsArray()
+                        .Select(pair => $"{(string)pair![0]!}/{(string?)pair[1]}").Order().ToList();
+                    Assert.Equal(legal, listed);
+                    if (legal.Count > 0) checkedPositions++;
+                });
+            }
+            Assert.True(checkedPositions > 0, "Year of Plenty came up in no game");
+        }
+
+        [Fact]
         public void TheListedPlacementsAreTheLegalOnesWhereTheyLie()
         {
             TestUtil.Seed(6);

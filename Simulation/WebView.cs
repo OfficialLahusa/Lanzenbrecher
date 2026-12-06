@@ -33,6 +33,8 @@ namespace Simulation
         public static JsonObject Build(ClientGame game, WebViewer who)
         {
             GameState state = game.Record.State;
+            // Once the game has ended the screen shows everything, to players and spectators alike (GameScreen.Viewer)
+            if (state.HasEnded) who = who with { Viewer = null };
             int? observer = ShownObserver(state, who);
             // The position as the shown observer knows it: the full one, or its view from the trackers (a seat's own record
             // follows its view already)
@@ -42,6 +44,8 @@ namespace Simulation
             return new JsonObject
             {
                 ["version"] = 1,
+                // A new number for every change of position, when the page drops the human's input (GameScreen._stateVersion)
+                ["stateVersion"] = game.Version,
                 ["mode"] = who.Mode,
                 ["board"] = BoardView(state.Board, RolledTiles(game.Record)),
                 ["topBar"] = new JsonObject { ["network"] = who.Network, ["networkDot"] = who.NetworkDot is byte[] dot ? Rgba(dot[0], dot[1], dot[2], dot[3]) : Rgba(111, 128, 168) },
@@ -344,37 +348,47 @@ namespace Simulation
 
         /// <summary>
         /// The log's lines as a viewer sees them (GameScreen.RebuildLogAndRollDistribution): the history replayed from its
-        /// start, each move's sentences, an edit as one line
+        /// start, each move's sentences, an edit as one line. A history that doesn't replay gives the log's start and a line
+        /// saying so, as in the client, instead of failing the whole view.
         /// </summary>
         public static JsonArray LogView(ClientGame game, int? viewer)
         {
             GameLog log = new();
             List<LogLine> lines = log.Start();
-            GameRecord record = game.Record;
-            GameState replay;
-            if (record.Start is GameState start) replay = new GameState(start);
-            else
+            string? failure = null;
+            try
             {
-                replay = new GameState(record.State);
-                for (int i = record.History.Count - 1; i >= 0; i--)
-                {
-                    if (record.History[i].Action is Action action) action.Clone().Revert(replay);
-                    else replay = record.History[i].Edit!.Before;
-                }
-            }
-            foreach (HistoryEntry entry in record.History)
-            {
-                if (entry.Action is Action action)
-                {
-                    Action copy = action.Clone();
-                    copy.Apply(replay);
-                    lines.AddRange(log.Lines(copy, replay));
-                }
+                GameRecord record = game.Record;
+                GameState replay;
+                if (record.Start is GameState start) replay = new GameState(start);
                 else
                 {
-                    replay = entry.Edit!.After;
-                    lines.Add(new LogLine(LogLineKind.Sentence, [new LogPiece("Edit: ", LogTone.Muted), new LogPiece(Capitalized(entry.Edit.Description), LogTone.Plain)]));
+                    replay = new GameState(record.State);
+                    for (int i = record.History.Count - 1; i >= 0; i--)
+                    {
+                        if (record.History[i].Action is Action action) action.Clone().Revert(replay);
+                        else replay = record.History[i].Edit!.Before;
+                    }
                 }
+                foreach (HistoryEntry entry in record.History)
+                {
+                    if (entry.Action is Action action)
+                    {
+                        Action copy = action.Clone();
+                        copy.Apply(replay);
+                        lines.AddRange(log.Lines(copy, replay));
+                    }
+                    else
+                    {
+                        replay = entry.Edit!.After;
+                        lines.Add(new LogLine(LogLineKind.Sentence, [new LogPiece("Edit: ", LogTone.Muted), new LogPiece(Capitalized(entry.Edit.Description), LogTone.Plain)]));
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                lines = new GameLog().Start();
+                failure = $"Could not rebuild the log of this game: {e.Message}";
             }
 
             JsonArray json = [];
@@ -397,6 +411,7 @@ namespace Simulation
                         break;
                 }
             }
+            if (failure != null) json.Add(new JsonObject { ["wrapped"] = failure, ["color"] = Rgba(255, 0, 0) });
             return json;
         }
 

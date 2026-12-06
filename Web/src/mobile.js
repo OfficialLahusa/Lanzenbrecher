@@ -9,7 +9,7 @@ import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput } from "
 import { bannerContent, drawButton } from "./hud.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
-  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, drawText, textSize, textCentered, textRight,
+  drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, drawText, textSize, textCentered, textRight,
   icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow,
 } from "./theme.js";
 
@@ -77,7 +77,7 @@ function drawTopRow(ctx, view, display) {
   const label = UIState.logOpen ? "Close log" : "Log";
   const w = textSize(ctx, Fonts.Bold15, label).x + 32;
   const min = v2(display.x - M - w, M);
-  const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; });
+  const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; }, UI.scale, "view");
   roundRectFilled(ctx, min, v2(min.x + w, min.y + 32), hovered ? Theme.PanelRaised : Theme.Panel, 16);
   roundRect(ctx, min, v2(min.x + w, min.y + 32), UIState.logOpen ? Theme.AccentBorder : Theme.Border, 16);
   textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 16, Theme.TextSoft, label);
@@ -99,6 +99,10 @@ function drawMobileBanner(ctx, view, display) {
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 19, null, 2.5);
   circleFilled(ctx, min.x + 22, min.y + 19, 9, color);
   circle(ctx, min.x + 22, min.y + 19, 9, Theme.White, 2);
+  if (view.banner.thinking) {
+    const start = ((view.banner.thinkingTime ?? 0) * 6) % (2 * Math.PI);
+    arc(ctx, min.x + 22, min.y + 19, 14, start, start + 2.2, color, 2.5);
+  }
   const head = textSize(ctx, Fonts.Bold17, headline);
   drawText(ctx, Fonts.Bold17, min.x + 40, min.y + 19 - head.y / 2, Theme.Text, headline);
   const chipText = chip ?? "";
@@ -244,7 +248,6 @@ function drawTurnRows(ctx, view, display, rows) {
 function drawLogSheet(ctx, view, display, rows) {
   const min = v2(M, rows.seatsTop), size = v2(display.x - 2 * M, display.y - rows.seatsTop - M);
   block(min, size);
-  hitArea(min, size, () => {});
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 14, rgba(15, 33, 86, 250), 1.5);
   drawText(ctx, Fonts.Bold17, min.x + 16, min.y + 12, Theme.Text, "Game log");
   drawButton(ctx, v2(min.x + size.x - 16 - 80, min.y + 8), v2(80, 30), "Close", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold13, null, () => { UIState.logOpen = false; });
@@ -265,21 +268,43 @@ function drawLogSheet(ctx, view, display, rows) {
   for (const type of ResourceTypes) cell(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, bankCard, true, alpha));
   cell(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, bankCard, true, alpha));
 
-  // The newest lines that fit, oldest on top
+  // The newest lines that fit, oldest on top, each wrapped at the sheet's width (a word longer than that is cut at the edge)
   const top = min.y + 80, bottom = min.y + size.y - 12, lineHeight = 18;
-  const lines = view.log.lines.filter((l) => !l.separator);
+  const left = min.x + 16, width = size.x - 32;
+  const lines = [];
+  for (const entry of view.log.lines) {
+    if (entry.separator) continue;
+    const segments = entry.segments ?? [[entry.wrapped, entry.color]];
+    lines.push(...wrapSegments(ctx, Fonts.Regular13, segments, width));
+  }
   const fits = Math.floor((bottom - top) / lineHeight);
-  lines.slice(-fits).forEach((entry, i) => {
-    let cursor = min.x + 16;
-    const yy = top + i * lineHeight;
-    if (entry.segments) {
-      for (const [text, [r, g, b, a]] of entry.segments) {
-        drawText(ctx, Fonts.Regular13, cursor, yy, rgba(r, g, b, a), text);
-        cursor += textSize(ctx, Fonts.Regular13, text).x;
-      }
-    } else {
-      const [r, g, b, a] = entry.color;
-      drawText(ctx, Fonts.Regular13, cursor, yy, rgba(r, g, b, a), entry.wrapped);
-    }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, width, bottom - top);
+  ctx.clip();
+  lines.slice(-fits).forEach((row, i) => {
+    for (const { text, color: [r, g, b, a], x } of row) drawText(ctx, Fonts.Regular13, left + x, top + i * lineHeight, rgba(r, g, b, a), text);
   });
+  ctx.restore();
+}
+
+// A line of colored pieces broken into rows no wider than a width, at the spaces: each row a list of pieces with their x
+export function wrapSegments(ctx, font, segments, width) {
+  const rows = [[]];
+  let x = 0;
+  for (const [text, color] of segments) {
+    // Words with the spaces after them, so a row's end keeps no gap and the next row starts with a word
+    for (const word of text.match(/\S*\s*/g).filter((w) => w.length > 0)) {
+      const wordWidth = textSize(ctx, font, word.trimEnd()).x;
+      if (x > 0 && x + wordWidth > width) {
+        rows.push([]);
+        x = 0;
+      }
+      const shown = x === 0 ? word.trimStart() : word;
+      if (shown.length === 0) continue;
+      rows[rows.length - 1].push({ text: shown, color, x });
+      x += textSize(ctx, font, shown).x;
+    }
+  }
+  return rows;
 }

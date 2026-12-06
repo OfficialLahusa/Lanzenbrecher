@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "stateVersion": 178,
   "display": [
     1920,
     1080
@@ -970,7 +971,7 @@
         900
       ]
     ],
-    "rollAge": 4.000279
+    "rollAge": 4.001421
   },
   "topBar": {
     "network": "Local game",
@@ -8805,7 +8806,7 @@
     "buy": false,
     "knight": false,
     "roadBuilding": false,
-    "plenty": false,
+    "plenty": [],
     "monopoly": [],
     "discard": 0,
     "respond": false,
@@ -8829,7 +8830,7 @@
     "tradeGet": null,
     "plentyFirst": null,
     "plentySecond": null,
-    "pulseTime": 4.000279,
+    "pulseTime": 4.001421,
     "endDismissed": false
   },
   "end": null
