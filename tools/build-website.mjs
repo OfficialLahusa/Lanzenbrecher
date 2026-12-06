@@ -25,6 +25,10 @@ export function fill(html, env) {
     }
     return escape(value);
   });
+  // Anything else that looks like a placeholder (a typo such as {{ LEGAL_NAME }} or {{LEGAL_NAME2}}) would go online as it
+  // is, so it counts as missing too
+  for (const match of filled.matchAll(/\{\{(.{0,40}?)(\}\}|$)/gm))
+    if (!/^[A-Z_]+$/.test(match[1]) || !match[2]) missing.add(match[0]);
   return { html: filled, missing: [...missing] };
 }
 

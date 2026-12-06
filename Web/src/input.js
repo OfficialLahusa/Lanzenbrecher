@@ -8,7 +8,15 @@ import { createScrolls } from "./scroll.js";
 import { emptyCards } from "./trade.js";
 
 // The scrollable areas the HUD draws (the log, the phone's log sheet), see scroll.js
-export const Scrolls = createScrolls();
+// The log's scrolling yields to whatever was drawn over it since (a dialog, the menu), with the tap's slop in CSS pixels
+export const Scrolls = createScrolls({
+  mark: () => items.length,
+  covered: (mark, point) => items.slice(mark).some((item) => {
+    const x = point.x / item.scale, y = point.y / item.scale;
+    return x >= item.min.x && y >= item.min.y && x < item.min.x + item.size.x && y < item.min.y + item.size.y;
+  }),
+  slop: () => globalThis.devicePixelRatio || 1,
+});
 
 export const UIState = {
   buildMode: null, // "road", "settlement" or "city"

@@ -13,9 +13,10 @@ const zoomOf = (base, dpr) => Math.pow(ZoomStep, base) / ZoomStep / dpr;
 export function createCamera() {
   // The camera once moved: the map view's center, its zoom and the zoom's step count (the client's _viewZoomBase)
   let state = null;
-  // Takes over the layout's fit on the first move
+  // Takes over the layout's fit on the first move; none for a window with no width (a collapsed frame)
   const from = (fit, width, dpr) => {
     if (state) return state;
+    if (!(width > 0) || !fit) return null;
     const zoom = fit.size[0] / width;
     return (state = { center: [...fit.center], zoom, base: baseOf(zoom, dpr) });
   };
@@ -35,24 +36,30 @@ export function createCamera() {
     // Wheel notches (up positive): each zooms in by a step, never closer than the client's limit
     zoom(notches, fit, width, dpr = 1) {
       const s = from(fit, width, dpr);
+      if (!s || !Number.isFinite(notches)) return;
       s.base = Math.max(0.001, s.base - notches);
       s.zoom = zoomOf(s.base, dpr);
     },
     // A drag by device pixels: the board follows the pointer
     drag(dx, dy, fit, width, dpr = 1) {
       const s = from(fit, width, dpr);
+      if (!s) return;
       s.center = [s.center[0] - dx * s.zoom, s.center[1] - dy * s.zoom];
     },
     // W, A, S, D held for some seconds: a direction (x and y of -1, 0 or 1) at 300 pixels a second
     move(direction, seconds, fit, width, dpr = 1) {
       const s = from(fit, width, dpr);
+      if (!s) return;
       const step = seconds * MoveSpeed * s.zoom;
       s.center = [s.center[0] + direction.x * step, s.center[1] + direction.y * step];
     },
     // Two fingers: the board point under their middle before stays under it after, scaled by how far they spread
     pinch(scale, before, after, display, fit, dpr = 1) {
       const [width, height] = display;
+      // Two fingers on one spot spread nothing
+      if (!(scale > 0) || !Number.isFinite(scale)) return;
       const s = from(fit, width, dpr);
+      if (!s) return;
       const point = [s.center[0] + (before.x - width / 2) * s.zoom, s.center[1] + (before.y - height / 2) * s.zoom];
       s.base = Math.max(0.001, s.base - Math.log(scale) / Math.log(ZoomStep));
       s.zoom = zoomOf(s.base, dpr);

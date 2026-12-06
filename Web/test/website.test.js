@@ -24,6 +24,14 @@ test("a variable that is missing, empty or unknown is reported and its placehold
   assert.equal(html, "Ada {{LEGAL_STREET}} {{LEGAL_CITY}} {{LEGAL_PHONE}}");
 });
 
+test("a placeholder with a typo stops the build too, instead of going online as it is", () => {
+  const all = { LEGAL_NAME: "Ada", LEGAL_STREET: "Road 1", LEGAL_CITY: "Town" };
+  assert.deepEqual(fill("<p>{{ LEGAL_NAME }}</p>", all).missing, ["{{ LEGAL_NAME }}"]);
+  assert.deepEqual(fill("<p>{{LEGAL_NAME2}}</p>", all).missing, ["{{LEGAL_NAME2}}"]);
+  assert.deepEqual(fill("<p>{{LEGAL_NAME</p>", all).missing, ["{{LEGAL_NAME</p>"]);
+  assert.deepEqual(fill("<p>{{LEGAL_NAME}}, {{LEGAL_CITY}}</p>", all).missing, []);
+});
+
 test("the build copies every file, fills the pages and names what is missing", () => {
   const source = mkdtempSync(join(tmpdir(), "website-src-"));
   const target = join(mkdtempSync(join(tmpdir(), "website-out-")), "site");

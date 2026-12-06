@@ -12,7 +12,7 @@
 import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba } from "./theme.js";
 import { drawBoard } from "./board.js";
-import { drawHUD, drawDice } from "./hud.js";
+import { drawHUD, drawDice, beginHUDFrame } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
@@ -46,6 +46,7 @@ export function drawFrame(canvas, view, overlay = null) {
   drawBoard(ctx, view, overlay);
   // The HUD notes where cards fly to and from as it draws: the viewer's hand, the seats, the bank
   beginAnchors(view.hand?.seat ?? null);
+  beginHUDFrame();
   const flights = () => {
     if (!overlay?.effects) return;
     UI.scale = view.uiScale;
@@ -384,7 +385,11 @@ export function createGame(canvas, sendMove) {
   const release = (event) => {
     touches.delete(event.pointerId);
     if (touches.size < 2) pinch = null;
-    if (Sliders.release()) return;
+    // The volume let go: the click that follows the release lands wherever the pointer drifted, so it does nothing
+    if (Sliders.release()) {
+      swallowClick = true;
+      return;
+    }
     if (pan) {
       // A finger that dragged the board swallows its tap, one that didn't taps where it lifted
       if (pan.moved && pan.touch) swallowClick = true;
@@ -555,6 +560,11 @@ export function createGame(canvas, sendMove) {
     },
     // The room's view: who is gone from the game, for the seat panels
     room(view) {
+      // Another room (Connect again found a different game): its moves are not this page's to replay
+      if (room && view.code !== room.code) {
+        seenHistory = null;
+        effects.clear();
+      }
       room = view;
       roomAt = performance.now();
       render();

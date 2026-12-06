@@ -108,3 +108,31 @@ test("a window that changes its size keeps a view at the end there, and a scroll
   assert.equal(sized(100), 350);
   assert.equal(sized(300), 200);
 });
+
+test("what is drawn over an area takes the wheel and the finger, and the tap's slop grows with the pixel ratio", () => {
+  // The page's input: two items drawn after the area's mark, one of them (a dialog) over the area's middle
+  let items = 3, over = null, ratio = 1;
+  const scrolls = createScrolls({
+    mark: () => items,
+    covered: (mark, point) => mark < items && over != null && point.y >= over.top && point.y < over.bottom,
+    slop: () => ratio,
+  });
+  const frame = () => {
+    scrolls.beginFrame();
+    return scrolls.area("log", { x: 0, y: 0 }, { x: 100, y: 100 }, 400, 20, 1);
+  };
+  frame();
+  items = 5;
+  over = { top: 40, bottom: 60 };
+  assert.ok(!scrolls.wheel({ x: 50, y: 50 }, 30), "the dialog takes the wheel");
+  assert.ok(!scrolls.press({ x: 50, y: 50 }, true), "and the finger");
+  assert.ok(scrolls.wheel({ x: 50, y: 10 }, 30), "beside it the log scrolls");
+  // A wobble of 6 device pixels at a ratio of 3 is still a tap
+  ratio = 3;
+  assert.ok(scrolls.press({ x: 50, y: 10 }, true));
+  scrolls.move({ x: 50, y: 16 });
+  assert.equal(scrolls.release().moved, false);
+  assert.ok(scrolls.press({ x: 50, y: 10 }, true));
+  scrolls.move({ x: 50, y: 30 });
+  assert.equal(scrolls.release().moved, true);
+});

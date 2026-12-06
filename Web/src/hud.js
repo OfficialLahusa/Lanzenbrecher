@@ -102,10 +102,20 @@ function drawGhostTooltip(ctx, view, display) {
 // mouse is over it; resources first, then development cards
 const stackHover = new Array(ResourceTypes.length + DevelopmentTypes.length).fill(0);
 const stackHovered = new Array(stackHover.length).fill(false);
-let hoverAt = null;
+let hoverAt = null, handDrawn = false;
 const expOut = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
 // Whether a stack is still rising or settling, so the page keeps drawing
 export const hudAnimating = () => stackHover.some((h, i) => (stackHovered[i] ? h < 1 : h > 0));
+// A frame starts: a hand panel the last frame didn't draw (no hand any more, the phone's layout) lifts nothing, so the
+// page doesn't keep drawing for it
+export function beginHUDFrame() {
+  if (!handDrawn) {
+    stackHover.fill(0);
+    stackHovered.fill(false);
+    hoverAt = null;
+  }
+  handDrawn = false;
+}
 
 export function drawHUD(ctx, view, display) {
   tips = [];
@@ -560,6 +570,7 @@ function drawHandPanel(ctx, view, display) {
   let x = min.x + 16;
   const top = min.y + 56;
   // A stack under the mouse rises (eased out, up to 12 units) and names its cards
+  handDrawn = true;
   const now = performance.now(), dt = hoverAt === null ? 0 : Math.min(0.1, (now - hoverAt) / 1000);
   hoverAt = now;
   const lifted = (index, hovered) => {

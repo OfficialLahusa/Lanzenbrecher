@@ -75,3 +75,17 @@ test("a pinch keeps the board point between the fingers under them and zooms by 
   close(view.center[0] + (after.x - 800) * zoom, point[0], 1e-6);
   close(view.center[1] + (after.y - 450) * zoom, point[1], 1e-6);
 });
+
+test("a window with no width, or two fingers on one spot, leave the camera as it was", () => {
+  const camera = createCamera();
+  camera.zoom(1, fit, 0);
+  camera.move({ x: 1, y: 0 }, 0.5, fit, 0);
+  assert.ok(!camera.moved);
+  camera.pinch(0, { x: 10, y: 10 }, { x: 10, y: 10 }, [1600, 900], fit);
+  camera.pinch(Infinity, { x: 10, y: 10 }, { x: 10, y: 10 }, [1600, 900], fit);
+  assert.ok(!camera.moved);
+  camera.drag(10, 0, fit, 1600);
+  camera.pinch(0, { x: 10, y: 10 }, { x: 10, y: 10 }, [1600, 900], fit);
+  const view = camera.mapView(fit, 1600, 900);
+  assert.ok(view.center.every(Number.isFinite) && view.size.every(Number.isFinite));
+});

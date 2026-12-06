@@ -4,10 +4,13 @@
 // them, and an area scrolled back to its end stays there. Points are in device pixels, areas in HUD units at their UI
 // scale. No DOM or canvas here, so node --test checks it.
 
-// A finger that moves less than this (device pixels) taps instead of dragging
+// A finger that moves less than this (CSS pixels, times the device's pixel ratio) taps instead of dragging
 const TapSlop = 6;
 
-export function createScrolls() {
+// The page's input tells what lies over an area: mark() numbers the input items drawn so far when an area registers,
+// covered(mark, point) says whether an item drawn after that holds the point (a dialog or the menu over the log), which
+// then takes the wheel and the press. slop() is the device's pixel ratio
+export function createScrolls({ mark = () => 0, covered = () => false, slop = () => 1 } = {}) {
   // Per area: where its view starts (null: at the end) and how many lines it had
   const states = new Map();
   // The areas of the frame drawn last, in the order drawn (the last one lies on top)
@@ -19,7 +22,11 @@ export function createScrolls() {
     const x = point.x / area.scale, y = point.y / area.scale;
     return x >= rect.min.x && y >= rect.min.y && x < rect.min.x + rect.size.x && y < rect.min.y + rect.size.y;
   };
-  const areaAt = (point) => areas.findLast((a) => holds(a, a, point)) ?? null;
+  // The area under a point, unless something drawn after it lies there
+  const areaAt = (point) => {
+    const area = areas.findLast((a) => holds(a, a, point)) ?? null;
+    return area && !covered(area.mark, point) ? area : null;
+  };
   // A view moved to an offset: at the end it sticks there
   const setOffset = (id, offset, max) => {
     states.get(id).offset = offset >= max ? null : offset;
@@ -41,7 +48,7 @@ export function createScrolls() {
       }
       const max = Math.max(0, content - size.y);
       const offset = state.offset === null ? max : clamp(state.offset, max);
-      areas.push({ id, min, size, scale, max, offset, bar: null });
+      areas.push({ id, min, size, scale, max, offset, bar: null, mark: mark() });
       return offset;
     },
 
@@ -63,7 +70,7 @@ export function createScrolls() {
     // A press: on a scrollbar it grabs the grab (on its track the grab jumps there first, centered), with a finger
     // anywhere in an area it starts a drag. Whether it was taken
     press(point, touch = false) {
-      const withBar = areas.findLast((a) => a.bar && a.max > 0 && holds(a, a.bar, point));
+      const withBar = areas.findLast((a) => a.bar && a.max > 0 && holds(a, a.bar, point) && !covered(a.mark, point));
       if (withBar && !touch) {
         const { bar } = withBar;
         const travel = bar.size.y - bar.grab;
@@ -88,7 +95,7 @@ export function createScrolls() {
     // The pointer moved: whether a drag moved a view
     move(point) {
       if (!drag) return false;
-      if (Math.abs(point.y - drag.y) >= TapSlop) drag.moved = true;
+      if (Math.abs(point.y - drag.y) >= TapSlop * slop()) drag.moved = true;
       const dy = (point.y - drag.y) / drag.scale;
       setOffset(drag.id, clamp(drag.start + dy * drag.perUnit, drag.max), drag.max);
       return true;
