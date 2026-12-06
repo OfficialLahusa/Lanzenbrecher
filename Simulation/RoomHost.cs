@@ -680,7 +680,7 @@ namespace Simulation
                 ["seats"] = seats,
                 ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
                 // How long a seat waits for its player before a bot takes it: on the game's turn, otherwise (seconds)
-                ["graces"] = new JsonObject { ["turn"] = Math.Min(_rules.TurnGrace, _rules.GameGrace).TotalSeconds, ["game"] = _rules.GameGrace.TotalSeconds },
+                ["graces"] = new JsonObject { ["turn"] = (_rules.TurnGrace < _rules.GameGrace ? _rules.TurnGrace : _rules.GameGrace).TotalSeconds, ["game"] = _rules.GameGrace.TotalSeconds },
             };
         }
         #endregion
