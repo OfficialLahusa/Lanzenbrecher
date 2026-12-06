@@ -148,6 +148,7 @@ test("a player who left shows the time until a bot takes their seat, shorter whi
   assert.deepEqual(seatPresence(view, 0, 1, 20000)[1], { name: "Bo", botIn: 0 });
   assert.equal(presenceText({ name: "Bo", botIn: 52 }), "Left, bot takes over in 0:52");
   assert.equal(presenceText({ name: "Bo", botIn: 75 }), "Left, bot takes over in 1:15");
+  assert.equal(presenceText({ name: "Bo", botIn: 65 }), "Left, bot takes over in 1:05");
   assert.equal(presenceText({ name: "Bo", botIn: 0 }), "Bot plays until they return");
   // The phone's narrow seat cards
   assert.equal(presenceShort({ name: "Bo", botIn: 52 }), "Left 0:52");
