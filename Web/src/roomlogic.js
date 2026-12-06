@@ -31,6 +31,29 @@ export function within(promise, ms, step) {
   });
 }
 
+// What each seat panel shows about its player during a game: for one who left, the whole seconds until a bot takes the
+// seat (the turn's grace while the game waits on that seat, as the server's DesiredSeats), 0 once the bot plays. room: the
+// room's view received at receivedAt (ms, the page's clock), acting: the seat the game waits on (-1 for none)
+export function seatPresence(room, receivedAt, acting, now) {
+  return room.seats.map((s, seat) => {
+    if (!s || s.connected || s.goneFor == null) return null;
+    const gone = s.goneFor + (now - receivedAt) / 1000;
+    const grace = seat === acting ? room.graces.turn : room.graces.game;
+    return { name: s.name, botIn: Math.max(0, Math.ceil(grace - gone)) };
+  });
+}
+
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+// The seat panel's line for it (the name is the panel's title already), and the phone's short one
+export function presenceText(presence) {
+  return presence.botIn <= 0 ? "Bot plays until they return" : `Left, bot takes over in ${clock(presence.botIn)}`;
+}
+
+export function presenceShort(presence) {
+  return presence.botIn <= 0 ? "Bot plays" : `Left ${clock(presence.botIn)}`;
+}
+
 // The text Discord's share dialog sends with a game's link: a seat to take while the lobby has room, otherwise a game to
 // watch
 export function inviteText(room) {

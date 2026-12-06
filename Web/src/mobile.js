@@ -7,6 +7,7 @@
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { bannerContent, drawButton } from "./hud.js";
+import { presenceShort } from "./roomlogic.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, drawText, textSize, textCentered, textRight,
@@ -151,6 +152,12 @@ function drawSeatStrip(ctx, view, display, rows) {
     stat(ctx, min.x + 6 + colW, y - 9, (x, yy) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, v2(x + 1, yy), v2(10, 14), true, 1), seat.development.count);
     stat(ctx, min.x + 6, y + 9, (x, yy) => icon(ctx, Sprite.Knight, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.largestArmy ? Theme.Highlight : Theme.TextSoft), seat.knights, seat.largestArmy);
     stat(ctx, min.x + 6 + colW, y + 9, (x, yy) => icon(ctx, Sprite.Road, v2(x - 1, yy - 1), v2(x + 13, yy + 13), seat.longestRoad ? Theme.Highlight : Theme.TextSoft), seat.roadLength, seat.longestRoad);
+    // A player who left: the stats dimmed, the time until the bot or that it plays (the room's view, roomlogic.js)
+    const presence = view.presence?.[i];
+    if (presence) {
+      roundRectFilled(ctx, v2(min.x + 2, y - 12), v2(max.x - 2, max.y - 2), withAlpha(Theme.Panel, 0.85), 8);
+      textCentered(ctx, Fonts.Bold13, min.x + w / 2, (y - 12 + max.y - 2) / 2, rgba(255, 196, 120), presenceShort(presence));
+    }
   });
 }
 

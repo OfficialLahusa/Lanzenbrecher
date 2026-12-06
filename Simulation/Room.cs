@@ -6,10 +6,13 @@ namespace Simulation
 
     /// <summary>
     /// How long a room waits for members who closed their page: in the lobby (and for watchers) before they leave, during
-    /// a game before a bot stands in for their seat and before the host's role passes on
+    /// a game before a bot stands in for their seat and before the host's role passes on. When the game waits on that seat
+    /// (its turn), a bot comes after the turn's grace, so the others don't wait long for someone who left
     /// </summary>
     public sealed record RoomRules(TimeSpan LobbyGrace, TimeSpan GameGrace)
     {
+        public TimeSpan TurnGrace { get; init; } = TimeSpan.FromSeconds(20);
+
         public static readonly RoomRules Default = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60));
     }
 
@@ -281,11 +284,12 @@ namespace Simulation
 
         /// <summary>
         /// Who plays each seat now: its member, or the room's bots for an empty seat and, during a game, for a member gone
-        /// longer than the grace
+        /// longer than the grace: the game's, or the turn's for the seat the game waits on (never longer than the game's)
         /// </summary>
-        public SeatKind[] DesiredSeats(DateTime now)
+        public SeatKind[] DesiredSeats(DateTime now, int? waitingOn = null)
         {
-            lock (_lock) return SeatsLocked(m => m.GoneSince is not DateTime gone || now - gone <= _rules.GameGrace);
+            TimeSpan Grace(RoomMember m) => m.Seat == waitingOn && _rules.TurnGrace < _rules.GameGrace ? _rules.TurnGrace : _rules.GameGrace;
+            lock (_lock) return SeatsLocked(m => m.GoneSince is not DateTime gone || now - gone <= Grace(m));
         }
 
         private SeatKind[] SeatsLocked(Func<RoomMember, bool> plays)

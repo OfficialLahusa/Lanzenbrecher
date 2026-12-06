@@ -17,6 +17,7 @@ import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
+import { seatPresence } from "./roomlogic.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -167,6 +168,8 @@ function takeLogin() {
 export function createGame(canvas, sendMove) {
   let latest = null, current = null, closed = false, closingReason = null, active = true;
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
+  // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
+  let room = null, roomAt = 0, presenceSecond = -1;
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
@@ -189,6 +192,7 @@ export function createGame(canvas, sendMove) {
       rolledAt = performance.now();
     }
     view.board = { ...view.board, rollAge: (performance.now() - rolledAt) / 1000 };
+    if (room?.phase === "playing") view.presence = seatPresence(room, roomAt, view.seats.findIndex((s) => s.acting), performance.now());
     // The thinking clock starts again for every agent that starts thinking: a new position or another seat (the client
     // restarts it at each ThinkingEvent; a view may bring a move and the next agent's start at once)
     if (view.banner.thinking) {
@@ -207,8 +211,12 @@ export function createGame(canvas, sendMove) {
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
     if (!closed) requestAnimationFrame(loop);
-    // Redraw while something moves: the roll's flash, the thinking clock, the ghosts' pulse
-    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking || (latest.legal && !UIState.dialog))) render();
+    // Redraw while something moves: the roll's flash, the thinking clock, the ghosts' pulse, and once a second while a
+    // seat counts down to its bot
+    const second = Math.floor(performance.now() / 1000);
+    const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
+    if (counting) presenceSecond = second;
+    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
   requestAnimationFrame(loop);
   window.addEventListener("resize", render);
@@ -394,6 +402,12 @@ export function createGame(canvas, sendMove) {
       showMessage(`${reason} Reload the page to connect again.`, { sticky: true });
       render();
     },
+    // The room's view: who is gone from the game, for the seat panels
+    room(view) {
+      room = view;
+      roomAt = performance.now();
+      render();
+    },
     // Shown with the game, or hidden under a room's lobby
     setActive(on) {
       active = on;
@@ -456,7 +470,12 @@ async function main() {
   const viewUrl = params.get("view");
   // ?view=URL&live: an exported view through the game's own code, with the mouse, the wheel and the keys, for trying the
   // HUD without a server (moves only go to the console)
-  if (viewUrl && params.has("live")) createGame(canvas, (move) => console.log("move", move)).view(await (await fetch(viewUrl)).json());
+  if (viewUrl && params.has("live")) {
+    // The game too, so the console can hand it a room's view (who left) and more
+    const game = createGame(canvas, (move) => console.log("move", move));
+    window.lanzenbrecher.game = game;
+    game.view(await (await fetch(viewUrl)).json());
+  }
   else if (viewUrl) await drawOnce(canvas, viewUrl);
   // A token in the fragment (or kept from one) still opens the server's own match
   else if ((config.rooms || discord) && !login.token) startRooms(canvas, config, discord);

@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort } from "../src/roomlogic.js";
 
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
@@ -131,4 +131,25 @@ test("the invite shared in Discord says whether there are seats free, the table 
   const full = room({ seats: [{ member: "a" }, { member: "b" }, { member: "c" }, { member: "d" }] });
   assert.equal(inviteText(full), "Come watch my Lanzenbrecher game (K7QX4), the table is full.");
   assert.equal(inviteText(room({ phase: "playing" })), "Watch my Lanzenbrecher game live (K7QX4).");
+});
+
+test("a player who left shows the time until a bot takes their seat, shorter while the game waits on them", () => {
+  const view = {
+    graces: { turn: 20, game: 60 },
+    seats: [{ name: "Ada", connected: true, goneFor: null }, { name: "Bo", connected: false, goneFor: 5 }, null,
+      { name: "Cy", connected: false, goneFor: 70 }],
+  };
+  // The view came 3 seconds ago, the game waits on the first seat
+  const now = 10000, received = 7000;
+  assert.deepEqual(seatPresence(view, received, 0, now), [null, { name: "Bo", botIn: 52 }, null, { name: "Cy", botIn: 0 }]);
+  // Waiting on Bo: the turn's grace
+  assert.deepEqual(seatPresence(view, received, 1, now)[1], { name: "Bo", botIn: 12 });
+  // Past it: the bot plays
+  assert.deepEqual(seatPresence(view, 0, 1, 20000)[1], { name: "Bo", botIn: 0 });
+  assert.equal(presenceText({ name: "Bo", botIn: 52 }), "Left, bot takes over in 0:52");
+  assert.equal(presenceText({ name: "Bo", botIn: 75 }), "Left, bot takes over in 1:15");
+  assert.equal(presenceText({ name: "Bo", botIn: 0 }), "Bot plays until they return");
+  // The phone's narrow seat cards
+  assert.equal(presenceShort({ name: "Bo", botIn: 52 }), "Left 0:52");
+  assert.equal(presenceShort({ name: "Bo", botIn: 0 }), "Bot plays");
 });

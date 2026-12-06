@@ -5,6 +5,7 @@
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
+import { presenceText } from "./roomlogic.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
@@ -73,7 +74,10 @@ function drawSeatPanels(ctx, view) {
     textCentered(ctx, Fonts.Bold20, min.x + 48, min.y + 40, textOnPlayer(index), String(index + 1));
 
     drawText(ctx, Fonts.Bold22, min.x + 80, min.y + 10, Theme.Text, seat.name);
-    drawText(ctx, Fonts.Regular15, min.x + 80, min.y + 41, Theme.TextMuted, seat.who);
+    // A player who left the game: how long until a bot takes the seat, or that one plays (the room's view, roomlogic.js)
+    const presence = view.presence?.[index];
+    if (presence) drawText(ctx, Fonts.SemiBold15, min.x + 80, min.y + 41, rgba(255, 196, 120), presenceText(presence));
+    else drawText(ctx, Fonts.Regular15, min.x + 80, min.y + 41, Theme.TextMuted, seat.who);
     if (seat.tag) {
       const x = 80 + textSize(ctx, Fonts.Bold22, seat.name).x + 10;
       const w = textSize(ctx, Fonts.Bold13, seat.tag).x + 20;

@@ -323,13 +323,17 @@ function openRoom(ctx, hello, back) {
         // Taken: the server sends the next view only now
         socket.send(JSON.stringify({ type: "seen" }));
         ctx.room = data.room;
+        ctx.game?.room(data.room);
         // Back in the lobby: the last game's views are done, the next game shows once its own first view is here
         if (data.room.phase === "lobby") ctx.nextGame = true;
         showRoom(ctx);
         break;
       case "view":
         socket.send(JSON.stringify({ type: "seen" }));
-        if (!ctx.game) ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }));
+        if (!ctx.game) {
+          ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }));
+          if (ctx.room) ctx.game.room(ctx.room);
+        }
         ctx.nextGame = false;
         ctx.game.view(data.view);
         showRoom(ctx);

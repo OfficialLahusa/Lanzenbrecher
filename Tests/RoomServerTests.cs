@@ -339,6 +339,40 @@ namespace Tests
         }
 
         [Fact]
+        public async Task TheGameWaitsOnAPlayerWhoLeftOnlyBrieflyAndTheOthersSeeHowLong()
+        {
+            // Ada's seat acts first: gone, a bot takes it after the turn's grace, while Bo, gone too, keeps the game's
+            using Match match = NewMatch();
+            RoomRules rules = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30)) { TurnGrace = TimeSpan.FromMilliseconds(300) };
+            await using SimulationServer server = await Start(match, Config(), rules: rules);
+            ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
+            await Expect(cy, "joined");
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(cy, "view");
+            Match game = server.Rooms!.MatchOf(code)!;
+            Assert.Equal(0, game.ActingPlayer);
+
+            ada.Abort();
+            ada.Dispose();
+            bo.Abort();
+            bo.Dispose();
+            await WaitFor(() => game.Seats[0] == SeatKind.PIMCEasy);
+            Assert.Equal(SeatKind.Human, game.Seats[1]);
+
+            // The watcher's room view says who is gone, since when, and the graces, so the page counts down
+            JsonNode room = await Expect(cy, "room", r => r["seats"]![1]?["connected"] is JsonNode c && !(bool)c);
+            Assert.Equal(0.3, (double)room["graces"]!["turn"]!, 3);
+            Assert.Equal(30, (double)room["graces"]!["game"]!, 3);
+            double goneFor = (double)room["seats"]![1]!["goneFor"]!;
+            Assert.InRange(goneFor, 0, 10);
+            Assert.Null(room["seats"]![2]!["goneFor"]);
+        }
+
+        [Fact]
         public async Task ARoomNobodyIsInClosesAfterItsIdleTime()
         {
             using Match match = NewMatch();

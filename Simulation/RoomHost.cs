@@ -644,12 +644,14 @@ namespace Simulation
             return null;
         }
 
-        private static JsonObject Person(RoomMember m) => new()
+        private static JsonObject Person(RoomMember m, DateTime now) => new()
         {
             ["member"] = m.Id,
             ["name"] = m.Name,
             ["discord"] = m.Discord,
             ["connected"] = m.Connections > 0,
+            // How long the member has been gone (seconds, as of this view): the page counts down to the bot from it
+            ["goneFor"] = m.GoneSince is DateTime gone ? Math.Round((now - gone).TotalSeconds, 1) : null,
         };
 
         /// <summary>
@@ -659,9 +661,10 @@ namespace Simulation
         private JsonObject RoomView(Entry entry, RoomMember member, string link)
         {
             Room room = entry.Room;
+            DateTime now = DateTime.UtcNow;
             List<RoomMember> members = [.. room.Members];
             JsonArray seats = [];
-            for (int seat = 0; seat < Room.SeatCount; seat++) seats.Add(members.Find(m => m.Seat == seat) is RoomMember m ? Person(m) : null);
+            for (int seat = 0; seat < Room.SeatCount; seat++) seats.Add(members.Find(m => m.Seat == seat) is RoomMember m ? Person(m, now) : null);
             return new JsonObject
             {
                 ["code"] = room.Code,
@@ -675,7 +678,9 @@ namespace Simulation
                 ["locked"] = room.Locked,
                 ["discord"] = room.InstanceId != null,
                 ["seats"] = seats,
-                ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m))]),
+                ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
+                // How long a seat waits for its player before a bot takes it: on the game's turn, otherwise (seconds)
+                ["graces"] = new JsonObject { ["turn"] = Math.Min(_rules.TurnGrace, _rules.GameGrace).TotalSeconds, ["game"] = _rules.GameGrace.TotalSeconds },
             };
         }
         #endregion
@@ -702,7 +707,9 @@ namespace Simulation
                         lock (_lock) match = entry.Match;
                         if (match != null && entry.Room.Phase == RoomPhase.Playing)
                         {
-                            SeatKind[] desired = entry.Room.DesiredSeats(now), seats = match.Seats;
+                            // The seat the game waits on gets a bot sooner (the turn's grace)
+                            int acting = match.ActingPlayer;
+                            SeatKind[] desired = entry.Room.DesiredSeats(now, acting >= 0 ? acting : null), seats = match.Seats;
                             for (int seat = 0; seat < seats.Length; seat++)
                                 if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
                         }

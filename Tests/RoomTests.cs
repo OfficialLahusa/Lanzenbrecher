@@ -282,6 +282,30 @@ namespace Tests
         }
 
         [Fact]
+        public void ABotStandsInSoonerForAPlayerTheGameWaitsOn()
+        {
+            // The game waits on the first seat: its player gets the turn's grace (20 s), the others the game's (60 s)
+            SeatKind M = SeatKind.PIMCMedium, H = SeatKind.Human;
+            Room room = NewRoom();
+            RoomMember ada = Arrive(room, "guest:a", "A");
+            RoomMember bo = Arrive(room, "guest:b", "B");
+            Assert.Null(room.Start(ada.Id).refusal);
+            room.Disconnected(ada, T0);
+            room.Disconnected(bo, T0);
+            Assert.Equal(TimeSpan.FromSeconds(20), RoomRules.Default.TurnGrace);
+            Assert.Equal([H, H, M, M], room.DesiredSeats(T0.AddSeconds(19), waitingOn: 0));
+            Assert.Equal([M, H, M, M], room.DesiredSeats(T0.AddSeconds(21), waitingOn: 0));
+            Assert.Equal([H, H, M, M], room.DesiredSeats(T0.AddSeconds(21)));
+            Assert.Equal([M, M, M, M], room.DesiredSeats(T0.AddSeconds(61), waitingOn: 0));
+            // A turn's grace longer than the game's never makes a player wait longer
+            Room quick = new("K7QX4", null, SeatKind.PIMCMedium, Rules with { GameGrace = TimeSpan.FromSeconds(5) }, T0);
+            RoomMember cy = Arrive(quick, "guest:c", "C");
+            Assert.Null(quick.Start(cy.Id).refusal);
+            quick.Disconnected(cy, T0);
+            Assert.Equal([M, M, M, M], quick.DesiredSeats(T0.AddSeconds(6), waitingOn: 0));
+        }
+
+        [Fact]
         public void ABotStandsInForAPlayerWhoIsGoneAndHandsTheSeatBack()
         {
             Room room = NewRoom();
