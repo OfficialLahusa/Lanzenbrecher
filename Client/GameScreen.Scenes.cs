@@ -46,7 +46,7 @@ namespace Client
                 Array.Copy(pixels, row * stride, flipped, (height - 1 - row) * stride, stride);
             using Image image = new Image(width, height, flipped);
             image.SaveToFile(_screenshotPath);
-            Console.WriteLine($"Screenshot saved to {Path.GetFullPath(_screenshotPath)}");
+            Console.WriteLine($"Screenshot saved to {Path.GetFullPath(_screenshotPath)} (antialiasing {_window.Settings.AntialiasingLevel}x)");
             // The web client's view of the same frame, for comparing the two
             if (ExportViewPath != null)
             {
