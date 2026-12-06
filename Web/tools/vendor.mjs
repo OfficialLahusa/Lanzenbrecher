@@ -28,8 +28,8 @@ for (const input of Object.keys(result.metafile.inputs)) {
   else if (plain) packages.add(plain[1]);
 }
 
-// Each one's name, version, licence and the licence's text from its own files. tslib comes only inside the SDK's build,
-// with its licence as the file's first comment
+// Each one's name, licence and the licence's text from its own files (the SDK with its version). tslib comes only inside
+// the SDK's build, with its licence as the file's first comment
 const rule = "=".repeat(78);
 let text = "Third-party code in discord-sdk.js, bundled from npm by Web/tools/vendor.mjs.\n";
 const named = [];

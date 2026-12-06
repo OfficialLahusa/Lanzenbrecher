@@ -247,6 +247,29 @@ namespace Tests
         private static string Move(JsonObject move) => new JsonObject { ["type"] = "move", ["move"] = move.DeepClone() }.ToJsonString();
 
         [Fact]
+        public async Task APageWhoseTokenIsRevokedMovesNoMore()
+        {
+            // The server reads a closed page's last messages until the page answers its close, but plays none of them: a move
+            // sent after the revocation's close never reaches the match
+            Utils.Random.SeedCurrentThread(1);
+            using Match match = new(new GameState(MapGenerator.GenerateRandomClassic(), 4), [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human]);
+            await using SimulationServer server = await SimulationServer.StartAsync(match, new ServerConfig { Port = 0, AllowAnonymousSpectators = true });
+            (TokenInfo info, string token) = server.CreateToken(Role.Player, 0, "Ann");
+            using ClientWebSocket player = await Open(server, new Hello("Ann", token, Role.Player, 0, null));
+            JsonNode view = (await Receive(player))["view"]!;
+            int spot = (int)view["legal"]!["placements"]![0]!["index"]!;
+            Assert.True(server.RevokeToken(info.Id));
+            JsonNode closed = await Receive(player);
+            while ((string?)closed["type"] != nameof(ClosedEvent)) closed = await Receive(player);
+            Assert.Equal(WebSocketMessageType.Close, (await player.ReceiveAsync(new byte[1024], CancellationToken.None)).MessageType);
+            // The move after the server's close, then the close answered
+            await Send(player, Move(new JsonObject { ["kind"] = "settlement", ["index"] = spot }));
+            await Task.Delay(500);
+            await player.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+            Assert.Empty(match.Record.History);
+        }
+
+        [Fact]
         public async Task APlayersPagePlaysItsOwnMovesAndNoOtherPageCan()
         {
             Utils.Random.SeedCurrentThread(1);

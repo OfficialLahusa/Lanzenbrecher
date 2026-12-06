@@ -831,10 +831,10 @@ namespace Simulation
 
         /// <summary>
         /// Sends the queued messages until the queue completes, then the close (or the answer to the peer's), and cancels
-        /// closing. With waitForPeer the receiving side
-        /// reads on after this side's close until the peer answers it, a few seconds at most: what the peer sent meanwhile
-        /// (a page's word for a view, a click), left unread, would make this side reset the connection, and the peer would
-        /// lose the last messages with it. Browsers answer a close at once, the C# client doesn't, so only pages wait.
+        /// closing. With waitForPeer the receiving side reads on after this side's close until the peer answers it, a few
+        /// seconds at most: what the peer sent meanwhile (a page's word for a view, a click), left unread, would make this
+        /// side reset the connection, and the peer would lose the last messages with it. Browsers answer a close at once, the
+        /// C# client doesn't, so only pages wait.
         /// </summary>
         internal static async Task SendLoopAsync(WebSocket socket, Channel<string> outgoing, CancellationTokenSource closing, bool waitForPeer = false)
         {

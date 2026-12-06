@@ -471,6 +471,67 @@ namespace Tests
         }
 
         [Fact]
+        public async Task ALinksCodeBringsANewActivityInstanceIntoItsGame()
+        {
+            // A Discord link to a game (discord.com/activities/APP?custom_id=CODE) launches the activity wherever it is clicked,
+            // in an instance of its own: its users come to that game while it is open, otherwise to a game of their own
+            DiscordAuthTests.FakeDiscord fake = new();
+            foreach ((string instance, string users) in new[] { ("i-88", "\"111\", \"222\""), ("i-99", "\"333\""), ("i-66", "\"444\", \"555\"") })
+                fake.Answers[$"GET /api/applications/1234567890/activity-instances/{instance}"] = (HttpStatusCode.OK,
+                    $$"""{"application_id": "1234567890", "instance_id": "{{instance}}", "users": [{{users}}]}""");
+            void User(string id, string name) => fake.Answers["GET /api/users/@me"] = (HttpStatusCode.OK, $$"""{"id": "{{id}}", "username": "{{name}}"}""");
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(discord: true), fake);
+            string discordOrigin = $"https://{ClientId}.discordsays.com";
+            static JsonObject Hello(string instance, string? room = null)
+            {
+                JsonObject discord = new() { ["accessToken"] = "token", ["instanceId"] = instance };
+                if (room != null) discord["room"] = room;
+                return new JsonObject { ["type"] = "hello", ["discord"] = discord };
+            }
+
+            // A game opened in a browser, shared as a Discord link
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+
+            // The link's code (in either case) brings the instance's first user into that game, and the instance's next users
+            // follow without it
+            User("111", "nelly");
+            using ClientWebSocket nelly = await Connect(server, Hello("i-88", code.ToLowerInvariant()), discordOrigin);
+            Assert.Equal(code, (string?)(await Expect(nelly, "joined"))["code"]);
+            User("222", "otto");
+            using ClientWebSocket otto = await Connect(server, Hello("i-88"), discordOrigin);
+            Assert.Equal(code, (string?)(await Expect(otto, "joined"))["code"]);
+            Assert.Equal(["Ada", "nelly", "otto", null], SeatNames(await Expect(otto, "room")));
+
+            // The code of no open game, or no code at all: the instance gets a game of its own
+            User("333", "cy");
+            string gone = code == "22222" ? "33333" : "22222";
+            using ClientWebSocket cy = await Connect(server, Hello("i-99", gone), discordOrigin);
+            string own = (string)(await Expect(cy, "joined"))["code"]!;
+            Assert.NotEqual(code, own);
+            Assert.NotEqual(gone, own);
+
+            // A locked game takes nobody by its link, and the instance stays free for a game of its own
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "lock" });
+            await Expect(ada, "room", r => (bool)r["locked"]!);
+            User("444", "dora");
+            Assert.Equal("This game is locked.", await Refusal(await Connect(server, Hello("i-66", code), discordOrigin)));
+            User("555", "eli");
+            using ClientWebSocket eli = await Connect(server, Hello("i-66"), discordOrigin);
+            string eliRoom = (string)(await Expect(eli, "joined"))["code"]!;
+            Assert.NotEqual(code, eliRoom);
+            Assert.NotEqual(own, eliRoom);
+
+            // Once the game closes, the instances it took in are free again: a newcomer of i-88 opens a game of its own
+            Assert.True(server.Rooms!.CloseRoom(code));
+            User("111", "nelly");
+            using ClientWebSocket again = await Connect(server, Hello("i-88"), discordOrigin);
+            string fresh = (string)(await Expect(again, "joined"))["code"]!;
+            Assert.NotEqual(code, fresh);
+        }
+
+        [Fact]
         public async Task TheActivitysOriginIsLetInOnlyWithDiscordConfigured()
         {
             string discordOrigin = $"https://{ClientId}.discordsays.com";
@@ -660,6 +721,19 @@ namespace Tests
                 Assert.Equal("The host removed you from this game.", (string?)(await Expect(bo, "ClosedEvent"))["reason"]);
                 Assert.Null(await Receive(bo));
             }
+        }
+
+        [Fact]
+        public async Task APageThatLeavesGetsTheServersAnswerToItsClose()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "room");
+            await ada.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+            // Whatever was on its way, then the server's own close: a finished handshake, not a dropped connection
+            while (await Receive(ada, ack: false) != null) { }
+            Assert.Equal(WebSocketState.Closed, ada.State);
         }
 
         [Fact]
