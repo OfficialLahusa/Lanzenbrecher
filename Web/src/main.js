@@ -20,6 +20,8 @@ import { startRooms } from "./rooms.js";
 import { seatPresence } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
+import { createCamera, moveDirection } from "./camera.js";
+import { hudAnimating } from "./hud.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -190,12 +192,21 @@ export function createGame(canvas, sendMove) {
   const effects = createEffects(), sounds = createSounds(Assets.sounds);
   let seenHistory = null, effectsAt = performance.now();
   const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
+  // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
+  const camera = createCamera(), held = new Set();
+  let fit = null, movedAt = performance.now();
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
-    const view = layoutFor(latest, width, height);
+    const laid = layoutFor(latest, width, height);
+    fit = laid.mapView;
+    // W, A, S and D move the board while held, unless a dialog takes the keys (the client: while ImGui has them)
+    const nowMoved = performance.now(), direction = moveDirection(held);
+    if ((direction.x || direction.y) && !UIState.dialog) camera.move(direction, Math.min(0.1, (nowMoved - movedAt) / 1000), fit, width, dpr);
+    movedAt = nowMoved;
+    const view = { ...laid, mapView: camera.mapView(fit, width, height) };
     const uiScale = view.uiScale;
     current = view;
     UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
@@ -240,10 +251,15 @@ export function createGame(canvas, sendMove) {
     const second = Math.floor(performance.now() / 1000);
     const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
     if (counting) presenceSecond = second;
-    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
+    const moving = held.size > 0 || hudAnimating();
+    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || moving || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
   requestAnimationFrame(loop);
-  window.addEventListener("resize", render);
+  // A window that changes its size fits the board again (the client's FitBoard on a resize)
+  window.addEventListener("resize", () => {
+    camera.reset();
+    render();
+  });
 
   // The mouse in device pixels, as the client's window sees it
   const mouseAt = (event) => {
@@ -268,23 +284,86 @@ export function createGame(canvas, sendMove) {
     if (Scrolls.wheel(UIState.mouse, dy)) {
       event.preventDefault();
       render();
+      return;
     }
+    // Elsewhere off the panels the wheel zooms the board, a notch a step (100 pixels, or 3 lines, in browsers)
+    if (!current || overHUD()) return;
+    event.preventDefault();
+    const notches = event.deltaMode === 1 ? -event.deltaY / 3 : event.deltaMode === 2 ? -event.deltaY : -event.deltaY / 100;
+    camera.zoom(notches, fit, current.display[0], window.devicePixelRatio || 1);
+    render();
   }, { passive: false });
+  // The right mouse button drags the board, so the browser's menu stays shut over it
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  // A drag of the board: the right mouse button's, or a finger's once it moved past the tap's slop; two fingers pinch
+  let pan = null, pinch = null;
+  const touches = new Map();
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y), middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
   canvas.addEventListener("pointerdown", (event) => {
     // A drag that no click followed (browsers often send none after one) doesn't swallow this press's click
     swallowClick = false;
-    if (Scrolls.press(mouseAt(event), event.pointerType === "touch")) {
-      // A pointer the browser no longer tracks (or a synthetic one) can't be captured, the drag works without it
+    const at = mouseAt(event), touch = event.pointerType === "touch";
+    if (touch) touches.set(event.pointerId, at);
+    // A second finger: the two pinch the board
+    if (touch && touches.size === 2) {
+      pan = null;
+      pinch = spread();
+      return;
+    }
+    UIState.mouse = at;
+    // A pointer the browser no longer tracks (or a synthetic one) can't be captured, the drag works without it
+    const capture = () => {
       try {
         canvas.setPointerCapture?.(event.pointerId);
       } catch {}
+    };
+    if (Scrolls.press(at, touch)) {
+      capture();
       render();
+      return;
+    }
+    // Off the panels the right mouse button or a finger drags the board
+    if (current && !overHUD() && (event.button === 2 || touch)) {
+      pan = { x: at.x, y: at.y, moved: event.button === 2, touch };
+      capture();
     }
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (Scrolls.move(mouseAt(event))) render();
+    const at = mouseAt(event), dpr = window.devicePixelRatio || 1;
+    if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
+    if (pinch && touches.size === 2 && current) {
+      const now = spread();
+      camera.pinch(now.distance / Math.max(1, pinch.distance), pinch.middle, now.middle, current.display, fit, dpr);
+      pinch = now;
+      swallowClick = true;
+      render();
+      return;
+    }
+    if (pan && current) {
+      // A finger moves the board once it went past the slop a tap may wobble
+      if (!pan.moved && Math.hypot(at.x - pan.x, at.y - pan.y) >= 6 * dpr) pan.moved = true;
+      if (pan.moved) {
+        camera.drag(at.x - pan.x, at.y - pan.y, fit, current.display[0], dpr);
+        pan.x = at.x;
+        pan.y = at.y;
+        render();
+      }
+      return;
+    }
+    if (Scrolls.move(at)) render();
   });
-  const release = () => {
+  const release = (event) => {
+    touches.delete(event.pointerId);
+    if (touches.size < 2) pinch = null;
+    if (pan) {
+      // A finger that dragged the board swallows its tap, one that didn't taps where it lifted
+      if (pan.moved && pan.touch) swallowClick = true;
+      pan = null;
+      return;
+    }
     if (Scrolls.release().moved) swallowClick = true;
   };
   canvas.addEventListener("pointerup", release);
@@ -301,9 +380,17 @@ export function createGame(canvas, sendMove) {
   });
   window.addEventListener("keydown", (event) => {
     if (!active) return;
+    // W, A, S and D move the board while held (camera.js), without modifiers so shortcuts stay the browser's
+    const lower = event.key.length === 1 ? event.key.toLowerCase() : "";
+    if ("wasd".includes(lower) && lower && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (!held.has(lower)) movedAt = performance.now();
+      held.add(lower);
+    }
     key(current, event);
     render();
   });
+  window.addEventListener("keyup", (event) => held.delete(event.key.length === 1 ? event.key.toLowerCase() : ""));
+  window.addEventListener("blur", () => held.clear());
 
   // For tests and debugging in the browser's console: the view drawn last and the input's state; screenOf maps a point
   // of the board to the page's CSS pixels

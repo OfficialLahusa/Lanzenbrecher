@@ -3,10 +3,10 @@
 // Everything is in HUD units: the canvas is scaled by the UI scale, as the client scales ImGui's vertices.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
-import { drawDialogs, drawEndScreen } from "./dialogs.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable } from "./input.js";
+import { drawDialogs, drawEndScreen, developmentPlayable, playDevelopment } from "./dialogs.js";
 import { presenceText } from "./roomlogic.js";
-import { Anchors } from "./effects.js";
+import { Anchors, boardToHUD } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
@@ -17,7 +17,98 @@ const Margin = 20, ColumnWidth = 380, SeatHeight = 112, SeatGap = 12, SeatTop = 
 const DiceSize = 120;
 const v2 = (x, y) => ({ x, y });
 
+// The names the client gives cards in its texts (CardTypeExtensions.GetName)
+const DevelopmentNames = { Knight: "Knight", RoadBuilding: "Road Building", YearOfPlenty: "Year Of Plenty", Monopoly: "Monopoly", VictoryPoint: "Victory Point" };
+const PlayerNames = ["Blue", "Red", "Green", "Orange"];
+
+// A count of cards in words, e.g. "1 resource card" or "9 resource cards" (GameScreen.CardsText)
+export const cardsText = (count, card) => (count === 1 ? `1 ${card}` : `${count} ${card}s`);
+
+// A hand's known resource cards by type, e.g. "7 lumber, 6 brick" (ResourceCardsText)
+export const resourceCardsText = (cards) => ResourceTypes.filter((t) => cards[t] > 0).map((t) => `${cards[t]} ${t.toLowerCase()}`).join(", ");
+
+// A seat's development cards by type, the ones bought this turn after them (DevelopmentCardsText)
+export function developmentCardsText(entries) {
+  const text = (count) => entries.filter((e) => count(e) > 0)
+    .map((e) => `${count(e)} ${DevelopmentNames[e.type].toLowerCase()} card${count(e) === 1 ? "" : "s"}`).join(", ");
+  const all = text((e) => e.count);
+  return entries.some((e) => e.new > 0) ? `${all} (bought this turn: ${text((e) => e.new)})` : all;
+}
+
+// What a click on a spot does and costs (DrawGhostTooltip): its placements as the legal moves list them
+export function ghostTip(moves, legal) {
+  const move = moves[0];
+  let title, cost = [];
+  if (move.kind === "road" && move.setup) title = "Place your road here";
+  else if (move.kind === "road" && legal.freeRoads > 0) title = "Place a free road";
+  else if (move.kind === "road") [title, cost] = ["Build a road here", ["Lumber", "Brick"]];
+  else if (move.kind === "settlement" && move.setup) title = "Place your settlement here";
+  else if (move.kind === "settlement") [title, cost] = ["Build a settlement here", ["Lumber", "Brick", "Wool", "Grain"]];
+  else if (move.kind === "city") [title, cost] = ["Upgrade to a city", ["Grain", "Grain", "Ore", "Ore", "Ore"]];
+  else title = "Move the robber here";
+  const detail = move.kind === "robber"
+    ? moves.every((m) => m.victim == null) ? "nobody to rob" : "rob " + moves.filter((m) => m.victim != null).map((m) => PlayerNames[m.victim]).join(" or ")
+    : cost.length > 0 ? "click to pay" : "click";
+  return { title, detail, cost };
+}
+
+// The frame's tooltips, drawn over everything at its end (the client's foreground draw list)
+let tips = [];
+const tooltip = (bottomCenter, text) => tips.push({ bottomCenter, text });
+
+// Whether the mouse is over a rect, whatever lies on top (ImGui.IsMouseHoveringRect)
+const mouseOver = (min, max) => {
+  const x = UIState.mouse.x / UI.scale, y = UIState.mouse.y / UI.scale;
+  return x >= min.x && y >= min.y && x < max.x && y < max.y;
+};
+
+// A tooltip above a group of a seat's stats while the mouse is over it (SeatStatTooltip)
+function seatStatTooltip(min, max, text) {
+  if (mouseOver(min, max)) tooltip(v2((min.x + max.x) / 2, min.y + 5), text);
+}
+
+// DrawTooltip: a dark box with the text, its bottom center at a point, kept on the screen
+function drawTooltip(ctx, display, bottomCenter, text) {
+  const textBox = textSize(ctx, Fonts.SemiBold15, text);
+  const size = v2(textBox.x + 18, textBox.y + 8);
+  const min = v2(bottomCenter.x - size.x / 2, bottomCenter.y - size.y);
+  min.x = Math.max(8, Math.min(min.x, Math.max(8, display.x - size.x - 8)));
+  roundRectFilled(ctx, min, v2(min.x + size.x, min.y + size.y), rgba(11, 22, 64, 240), 6);
+  roundRect(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 6);
+  textCentered(ctx, Fonts.SemiBold15, min.x + size.x / 2, min.y + size.y / 2, Theme.Text, text);
+}
+
+// Next to the hovered spot on the board: what a click does there and what it costs
+function drawGhostTooltip(ctx, view, display) {
+  const hovered = UIState.hovered;
+  if (!view.legal || UIState.dialog || view.pendingTrade || !hovered) return;
+  const moves = clickable(view.legal).filter((p) => p.kind === hovered.kind && p.index === hovered.index);
+  if (moves.length === 0) return;
+  const { title, detail, cost } = ghostTip(moves, view.legal);
+  const spot = hovered.kind === "road" ? [(hovered.left[0] + hovered.right[0]) / 2, (hovered.left[1] + hovered.right[1]) / 2] : hovered.center;
+  const anchor = boardToHUD(view, spot);
+  const costWidth = cost.length * 19;
+  const detailWidth = textSize(ctx, Fonts.Regular13, detail).x;
+  const width = Math.max(textSize(ctx, Fonts.Bold15, title).x, detailWidth + (cost.length > 0 ? costWidth + 6 : 0)) + 28;
+  const min = v2(anchor.x + 22, anchor.y - 48);
+  if (min.x + width > display.x - Margin - ColumnWidth - 8) min.x = anchor.x - 22 - width;
+  drawPanel(ctx, min, v2(min.x + width, min.y + 52), Theme.BorderLight, 8, rgba(15, 33, 86, 245));
+  drawText(ctx, Fonts.Bold15, min.x + 14, min.y + 6, Theme.Text, title);
+  drawText(ctx, Fonts.Regular13, min.x + 14, min.y + 28, Theme.TextMuted, detail);
+  if (cost.length > 0) costRow(ctx, cost, min.x + 14 + detailWidth + 6 + costWidth / 2, min.y + 37, 16);
+}
+
+// How far each stack of the hand is lifted (0 to 1, the client's _stackHover), moving at 5 a second toward whether the
+// mouse is over it; resources first, then development cards
+const stackHover = new Array(ResourceTypes.length + DevelopmentTypes.length).fill(0);
+const stackHovered = new Array(stackHover.length).fill(false);
+let hoverAt = null;
+const expOut = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+// Whether a stack is still rising or settling, so the page keeps drawing
+export const hudAnimating = () => stackHover.some((h, i) => (stackHovered[i] ? h < 1 : h > 0));
+
 export function drawHUD(ctx, view, display) {
+  tips = [];
   drawTopBar(ctx, view);
   drawSeatPanels(ctx, view);
   drawBanner(ctx, view, display);
@@ -30,6 +121,8 @@ export function drawHUD(ctx, view, display) {
   drawRollLabel(ctx, view, display);
   drawDialogs(ctx, view, display);
   drawEndScreen(ctx, view, display);
+  drawGhostTooltip(ctx, view, display);
+  for (const tip of tips) drawTooltip(ctx, display, tip.bottomCenter, tip.text);
 }
 
 function drawTopBar(ctx, view) {
@@ -130,10 +223,17 @@ function drawSeatStats(ctx, seat, pos) {
     if (unknown > 0) stack(unknown, (at, top) => (top ? unknownCard(ctx, at, mini) : cardBack(ctx, at, mini)));
     const width = (i - 1) * 11 + mini.x;
     drawText(ctx, Fonts.Regular15, pos.x + width + 5, pos.y + 2, Theme.TextSoft, String(cards));
+    // The exact makeup at any size, the unknown cards of a tracked hand as one more entry ("1 lumber, 2 unknown")
+    const tip = [];
+    if (cards > unknown) tip.push(resourceCardsText(seat.hand.cards));
+    if (unknown > 0) tip.push(`${unknown} unknown`);
+    seatStatTooltip(v2(pos.x, pos.y - 9), v2(pos.x + width + 5 + textSize(ctx, Fonts.Regular15, String(cards)).x, pos.y + 24), tip.join(", "));
   } else {
     cardBack(ctx, v2(pos.x, pos.y + 2), v2(15, 21));
     cardBack(ctx, v2(pos.x + 6, pos.y), v2(15, 21));
     drawText(ctx, Fonts.Regular15, pos.x + 28, pos.y + 2, Theme.TextSoft, String(cards));
+    seatStatTooltip(v2(pos.x, pos.y - 9), v2(pos.x + 28 + textSize(ctx, Fonts.Regular15, String(cards)).x, pos.y + 24),
+      cards === 0 ? "No resource cards" : `${cardsText(cards, "resource card")}, types hidden`);
   }
 
   // Development cards, knights and road length; the holders of the bonuses in yellow
@@ -157,9 +257,12 @@ function drawSeatStats(ctx, seat, pos) {
     }
     const width = (i - 1) * 11 + 15;
     drawText(ctx, Fonts.Regular15, pos.x + x + width + 5, pos.y + 2, Theme.TextSoft, String(dev.count));
+    seatStatTooltip(v2(pos.x + x, pos.y - 9), v2(pos.x + x + width + 5 + textSize(ctx, Fonts.Regular15, String(dev.count)).x, pos.y + 24), developmentCardsText(dev.cards));
   } else {
     card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, v2(pos.x + x, pos.y), v2(17, 24), true, 1);
     drawText(ctx, Fonts.Regular15, pos.x + x + 24, pos.y + 2, Theme.TextSoft, String(dev.count));
+    seatStatTooltip(v2(pos.x + x, pos.y - 9), v2(pos.x + x + 24 + textSize(ctx, Fonts.Regular15, String(dev.count)).x, pos.y + 24),
+      dev.count === 0 ? "No development cards" : `${cardsText(dev.count, "development card")}, types hidden`);
   }
 
   x += 84;
@@ -284,21 +387,23 @@ function drawBank(ctx, view, display, top) {
 
   let x = min.x + 14 + labelWidth;
   const cardSize = v2(cardWidth, (cardWidth * 4) / 3);
-  const slotDraw = (count, draw) => {
+  const slotDraw = (count, draw, name) => {
     const cardMin = v2(x, midY - cardSize.y / 2);
+    const hovered = hitArea(v2(x - 4, min.y), v2(slot - 4, size.y), null, UI.scale, "view");
     draw(cardMin, count === 0 ? 0.35 : 1);
     center = v2(cardMin.x + cardSize.x / 2, cardMin.y + cardSize.y / 2);
     const color = count === 0 ? Theme.TextFaint : count <= 3 ? rgba(255, 110, 110) : Theme.Text;
     drawText(ctx, Fonts.Bold15, x + cardWidth + 7, midY - textSize(ctx, Fonts.Bold15, String(count)).y / 2, color, String(count));
+    if (hovered) tooltip(v2(x + cardWidth / 2, min.y - 6), `${count} ${name} left in the bank`);
     x += slot;
   };
   // Each slot's card is where a card of its kind flies to and from the bank
   let center = null;
   for (const type of ResourceTypes) {
-    slotDraw(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, cardSize, true, alpha));
+    slotDraw(view.bank.resources[type], (at, alpha) => resourceCard(ctx, type, at, cardSize, true, alpha), type.toLowerCase());
     Anchors.bank[type] = center;
   }
-  slotDraw(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, cardSize, true, alpha));
+  slotDraw(view.bank.development, (at, alpha) => card(ctx, Palette.DevelopmentPurple, Palette.DevelopmentDarkPurple, Sprite.Development, at, cardSize, true, alpha), "development cards");
   Anchors.bankDev = center;
 }
 
@@ -398,22 +503,55 @@ function drawHandPanel(ctx, view, display) {
 
   let x = min.x + 16;
   const top = min.y + 56;
+  // A stack under the mouse rises (eased out, up to 12 units) and names its cards
+  const now = performance.now(), dt = hoverAt === null ? 0 : Math.min(0.1, (now - hoverAt) / 1000);
+  hoverAt = now;
+  const lifted = (index, hovered) => {
+    stackHovered[index] = hovered;
+    stackHover[index] = Math.max(0, Math.min(1, stackHover[index] + (hovered ? 5 : -5) * dt));
+    return expOut(stackHover[index]) * 12;
+  };
+  let stackIndex = 0;
   for (const type of ResourceTypes) {
     const count = hand.cards[type];
-    if (count === 0) continue;
+    const index = stackIndex++;
+    if (count === 0) {
+      stackHover[index] = 0;
+      stackHovered[index] = false;
+      continue;
+    }
     const width = cardSize.x + (count - 1) * shift;
-    for (let i = 0; i < count; i++) resourceCard(ctx, type, v2(x + i * shift, top), cardSize, i === count - 1);
+    const hovered = hitArea(v2(x, top - 10), v2(width, cardSize.y + 10), null, UI.scale, "view");
+    const lift = lifted(index, hovered);
+    for (let i = 0; i < count; i++) resourceCard(ctx, type, v2(x + i * shift, top - lift), cardSize, i === count - 1);
+    if (hovered) tooltip(v2(x + width / 2, top - lift - 16), count > 1 ? `${count} ${type}` : type);
     // The stack's front card: where its cards fly to and from in the viewer's own hand
     Anchors.stacks[type] = v2(x + width - cardSize.x / 2, top + cardSize.y / 2);
     x += width + gap;
   }
+  // Development cards: the ones bought this turn are muted, a click on a playable stack plays it as the dialog does
+  const canPlay = view.legal ? developmentPlayable(view.legal) : {};
   for (const type of DevelopmentTypes) {
     const entry = hand.development.find((d) => d.type === type);
-    if (!entry) continue;
+    const index = stackIndex++;
+    if (!entry) {
+      stackHover[index] = 0;
+      stackHovered[index] = false;
+      continue;
+    }
     const playable = entry.count - entry.new;
+    const legalNow = !!canPlay[type];
     const width = cardSize.x + (entry.count - 1) * shift;
-    for (let i = 0; i < entry.count; i++) developmentCard(ctx, type, v2(x + i * shift, top), cardSize, i === entry.count - 1, 1, i >= playable);
-    Anchors.devStacks[type] = v2(x + (entry.count - 1) * shift + cardSize.x / 2, top + cardSize.y / 2);
+    const hovered = hitArea(v2(x, top - 10), v2(width, cardSize.y + 10), legalNow ? () => playDevelopment(type) : null, UI.scale, legalNow ? "move" : "view");
+    const lift = lifted(index, hovered);
+    const front = v2(x + (entry.count - 1) * shift, top - lift);
+    if (hovered && legalNow) glow(ctx, front, v2(front.x + cardSize.x, front.y + cardSize.y), Theme.White, 6, 1);
+    for (let i = 0; i < entry.count; i++) developmentCard(ctx, type, v2(x + i * shift, top - lift), cardSize, i === entry.count - 1, 1, i >= playable);
+    if (hovered) {
+      const notes = [entry.new > 0 ? `${entry.new} new` : null, legalNow ? "click to play" : null].filter(Boolean);
+      tooltip(v2(x + width / 2, top - lift - 16), notes.length > 0 ? `${DevelopmentNames[type]} (${notes.join(", ")})` : DevelopmentNames[type]);
+    }
+    Anchors.devStacks[type] = v2(front.x + cardSize.x / 2, front.y + cardSize.y / 2);
     x += width + gap;
   }
   if (!anyDev && x + 88 < min.x + size.x) {

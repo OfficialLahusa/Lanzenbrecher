@@ -143,9 +143,21 @@ function wrapCentered(ctx, font, cx, top, width, color, text) {
   });
 }
 
+// Which development cards the human may play now (CanPlayDevelopmentCard)
+export function developmentPlayable(legal) {
+  return { Knight: !!legal?.knight, RoadBuilding: !!legal?.roadBuilding, YearOfPlenty: (legal?.plenty.length ?? 0) > 0, Monopoly: (legal?.monopoly.length ?? 0) > 0 };
+}
+
+// Plays a development card, or opens the dialog for its choice (PlayDevelopmentCard): from this dialog and from the hand
+export function playDevelopment(type) {
+  if (type === "Knight") { UIState.dialog = null; sendMove({ kind: "knight" }); }
+  else if (type === "RoadBuilding") { UIState.dialog = null; sendMove({ kind: "roadBuilding" }); }
+  else UIState.dialog = type === "YearOfPlenty" ? "plenty" : "monopoly";
+}
+
 function drawDevelopment(ctx, view, display) {
   const legal = view.legal, hand = view.hand;
-  const canPlay = { Knight: legal?.knight, RoadBuilding: legal?.roadBuilding, YearOfPlenty: (legal?.plenty.length ?? 0) > 0, Monopoly: (legal?.monopoly.length ?? 0) > 0 };
+  const canPlay = developmentPlayable(legal);
   if (!legal || !Object.values(canPlay).some(Boolean)) return (UIState.dialog = null);
   const cards = [
     ["Knight", "Move the robber and steal a card"],
@@ -158,11 +170,7 @@ function drawDevelopment(ctx, view, display) {
   cards.forEach(([type, what], i) => {
     const pos = v2(min.x + 24 + i * 140, min.y + 86);
     const legalNow = !!canPlay[type];
-    const play = () => {
-      if (type === "Knight") { UIState.dialog = null; sendMove({ kind: "knight" }); }
-      else if (type === "RoadBuilding") { UIState.dialog = null; sendMove({ kind: "roadBuilding" }); }
-      else UIState.dialog = type === "YearOfPlenty" ? "plenty" : "monopoly";
-    };
+    const play = () => playDevelopment(type);
     const hovered = hitArea(pos, v2(128, 206), legalNow ? play : null);
     const entry = hand?.development.find((d) => d.type === type);
     const owned = entry?.count ?? 0, fresh = entry?.new ?? 0;
