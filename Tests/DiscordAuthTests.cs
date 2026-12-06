@@ -158,6 +158,21 @@ namespace Tests
         }
 
         [Fact]
+        public async Task AnErrorFromDiscordIsNeverReadAsAnAnswer()
+        {
+            // Error statuses whose bodies would pass as answers: still no token, no user, no instance
+            (DiscordAuth auth, FakeDiscord fake) = NewAuth();
+            fake.Answers["POST /api/oauth2/token"] = (HttpStatusCode.BadRequest, """{"access_token": "user-token"}""");
+            fake.Answers["GET /api/users/@me"] = (HttpStatusCode.Unauthorized, """{"id": "1", "username": "a"}""");
+            fake.Answers["GET /api/applications/1234567890/activity-instances/i-1"] = (HttpStatusCode.Forbidden,
+                """{"application_id": "1234567890", "instance_id": "i-1", "users": ["1"]}""");
+            Assert.Null(await auth.ExchangeCodeAsync("abc", CancellationToken.None));
+            Assert.Null(await auth.GetUserAsync("user-token", CancellationToken.None));
+            Assert.False(await auth.IsInInstanceAsync("i-1", "1", CancellationToken.None));
+            Assert.Equal(3, fake.Requests.Count);
+        }
+
+        [Fact]
         public async Task DiscordIsAskedOnlySoOftenAndNotBeforeItsRetryTime()
         {
             // At most three calls a minute here: the fourth doesn't reach Discord (scripts with made-up tokens would otherwise
