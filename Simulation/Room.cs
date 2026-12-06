@@ -32,7 +32,7 @@ namespace Simulation
 
     /// <summary>
     /// A room of the public server: a lobby where the first four who come take the seats and the rest watch, and whoever
-    /// opened it (the host) picks the bots for the empty seats, starts the game, locks the room or removes someone; then the
+    /// opened it (the host) picks the bots for the empty seats, starts the game, locks the room or removes someone. Then the
     /// game, where a bot stands in for a player who is gone and hands the seat back when they return, and back to the lobby
     /// for the next one. Only the state: the server holds the match, applies the seats it asks for (DesiredSeats) and calls
     /// Tick now and then. The time comes from outside, so the rules can be checked without waiting. Thread-safe.

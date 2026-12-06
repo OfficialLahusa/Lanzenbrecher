@@ -49,7 +49,10 @@ namespace Server
             Console.WriteLine($"Lanzenbrecher server listening on {(server.Secure ? "wss" : "ws")}://{config.BindAddress}:{server.Port}{Protocol.Path}. Type help for the commands.");
             if (server.CertificateFingerprint is string fingerprint)
                 Console.WriteLine($"Certificate fingerprint (clients enter it to trust this server): {fingerprint}");
-            if (config.AllowRemoteAdmins && !server.Secure)
+            if (server.Rooms != null)
+                Console.WriteLine($"Rooms open at http://{config.BindAddress}:{server.Port}/{(config.Rooms!.PublicUrl is string url ? $" (invite links to {url})" : "")}, the admins' page at /admin.");
+            // Behind a local proxy (cloudflared) the visitors' connections are encrypted up to the proxy on this machine
+            if (config.AllowRemoteAdmins && !server.Secure && !config.BehindLocalProxy)
                 Console.WriteLine("Warning: admins may log in from other computers without TLS, so their token travels in plain text. Start with --tls.");
             else if (!config.AllowRemoteAdmins)
                 Console.WriteLine("Admins log in from this computer only (AllowRemoteAdmins in the configuration, best together with --tls).");

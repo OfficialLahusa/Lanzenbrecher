@@ -1,0 +1,10 @@
+{
+  "name": "lanzenbrecher-web",
+  "private": true,
+  "description": "The web client's tooling: tests of its logic and the vendored Discord SDK. The page itself needs no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "vendor": "esbuild node_modules/@discord/embedded-app-sdk/output/index.mjs --bundle --format=esm --minify --legal-comments=eof --outfile=vendor/discord-sdk.js"
+  }
+}

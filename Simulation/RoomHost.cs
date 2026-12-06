@@ -142,7 +142,7 @@ namespace Simulation
 
         #region Connections
         /// <summary>
-        /// A page's connection to /room; the origin and host are checked by the server before
+        /// A page's connection to /room (the server checked its origin and host before)
         /// </summary>
         internal async Task HandleAsync(HttpContext context)
         {
@@ -202,7 +202,7 @@ namespace Simulation
                 {
                     string? message = await SimulationServer.ReceiveAsync(socket, page.Closing.Token, MaxMessageBytes);
                     if (message == null) break;
-                    // Only moves, the room's commands and the word that a view was taken; anything else is refused without
+                    // Only moves, the room's commands and the word that a view was taken. Anything else is refused without
                     // closing
                     JsonObject? json = Parse(message);
                     string? kind = Text(json?["type"]);
@@ -328,7 +328,7 @@ namespace Simulation
         #region Views
         /// <summary>
         /// A page's loop: the room's view whenever the room changed and, during a game, the game's view after its events, each
-        /// only once the page has taken the last one (as for /web); the page's moves and commands in between, on this thread,
+        /// only once the page has taken the last one (as for /web). The page's moves and commands come in between, on this thread,
         /// where the page's copy of the game lives
         /// </summary>
         private async Task ViewAsync(Entry entry, Page page, string link)
@@ -462,7 +462,7 @@ namespace Simulation
         private static string LevelName(SeatKind bots) => LevelNames[Array.IndexOf(Room.BotLevels, bots)];
 
         /// <summary>
-        /// A command of the room from a member's page; the reason it was refused, or null
+        /// A command of the room from a member's page: the reason it was refused, or null
         /// </summary>
         private string? Command(Entry entry, RoomMember member, JsonObject message)
         {
@@ -580,7 +580,7 @@ namespace Simulation
             }
             catch (Exception)
             {
-                // A tick that failed leaves the rooms as they were; the next one tries again
+                // A tick that failed leaves the rooms as they were, and the next one tries again
             }
             finally
             {
@@ -658,7 +658,7 @@ namespace Simulation
         }
 
         /// <summary>
-        /// Closes a room for an admin; false if there is none with the code
+        /// Closes a room for an admin: false if there is none with the code
         /// </summary>
         public bool CloseRoom(string code)
         {

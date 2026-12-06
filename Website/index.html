@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lanzenbrecher: strong bots for CATAN</title>
+<meta name="description" content="Play the rules of CATAN against strong bots in your browser, alone or with friends. A simulator and AI agent sandbox with its own trained value net.">
+<meta property="og:title" content="Lanzenbrecher">
+<meta property="og:description" content="Play the rules of CATAN against strong bots in your browser, alone or with friends.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lanzenbrecher.de/">
+<meta property="og:image" content="https://lanzenbrecher.de/img/client.webp">
+<meta name="theme-color" content="#08194c">
+<style>
+  @font-face { font-family: "Open Sans"; src: url(fonts/OpenSans-Regular.ttf); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Open Sans"; src: url(fonts/OpenSans-SemiBold.ttf); font-weight: 600; font-display: swap; }
+  @font-face { font-family: "Open Sans"; src: url(fonts/OpenSans-Bold.ttf); font-weight: 700; font-display: swap; }
+  @font-face { font-family: "Open Sans"; src: url(fonts/OpenSans-ExtraBold.ttf); font-weight: 800; font-display: swap; }
+  :root { --bg: rgb(8, 25, 76); --panel: rgb(15, 33, 86); --raised: rgb(26, 44, 99); --border: rgb(44, 69, 136);
+    --border-light: rgb(68, 96, 159); --text: #fff; --soft: rgb(201, 214, 245); --muted: rgb(159, 176, 216);
+    --faint: rgb(111, 128, 168); --accent: rgb(42, 91, 215); --accent-border: rgb(127, 162, 255); --gold: rgb(255, 226, 122); }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--soft); font: 400 17px/1.6 "Open Sans", system-ui, sans-serif; }
+  a { color: var(--accent-border); }
+  main { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
+  header { text-align: center; padding: 72px 0 36px; }
+  h1 { color: var(--text); font-weight: 800; font-size: clamp(40px, 8vw, 64px); line-height: 1.1; margin: 0 0 14px; }
+  .tagline { color: var(--muted); font-size: 20px; max-width: 640px; margin: 0 auto 30px; }
+  .buttons { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .button { display: inline-block; text-decoration: none; color: var(--text); font-weight: 700; font-size: 17px; padding: 12px 24px;
+    border-radius: 12px; border: 2px solid var(--border-light); background: var(--raised); }
+  .button.primary { background: var(--accent); border-color: var(--accent-border); }
+  .button:hover { filter: brightness(1.12); }
+  figure { margin: 0; }
+  .shot { width: 100%; height: auto; display: block; border-radius: 16px; border: 2px solid var(--border-light);
+    box-shadow: 0 0 32px rgba(68, 96, 159, 0.45); }
+  figcaption { color: var(--faint); font-size: 15px; text-align: center; margin-top: 10px; }
+  h2 { color: var(--text); font-weight: 700; font-size: 28px; margin: 64px 0 18px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; }
+  .card h3 { color: var(--text); font-weight: 700; font-size: 19px; margin: 0 0 8px; }
+  .card p { margin: 0; }
+  .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .result { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px 22px; }
+  .result .value { color: var(--gold); font-weight: 800; font-size: 40px; line-height: 1.1; }
+  .result .label { color: var(--soft); font-weight: 600; }
+  .result .detail { color: var(--faint); font-size: 15px; }
+  .note { color: var(--muted); font-size: 15px; margin-top: 12px; }
+  footer { border-top: 1px solid var(--border); margin-top: 64px; padding-top: 24px; color: var(--faint); font-size: 15px; }
+  footer p { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lanzenbrecher</h1>
+    <p class="tagline">Play the rules of CATAN against strong bots, alone or with friends, right in your browser.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://play.lanzenbrecher.de">Play now</a>
+      <a class="button" href="https://github.com/OfficialLahusa/Lanzenbrecher">Source on GitHub</a>
+    </div>
+  </header>
+
+  <figure>
+    <img class="shot" src="img/client.webp" width="1600" height="900" alt="A game late in its course: the board in the middle, the four players on the left, the log, the bank and the build menu on the right.">
+    <figcaption>A human player (Orange) against three bots, late in the game.</figcaption>
+  </figure>
+
+  <h2>Play</h2>
+  <div class="cards">
+    <div class="card">
+      <h3>In the browser</h3>
+      <p>Open a game and send its link to your friends. Every game has a five-letter code like K7QX4. Up to four people take the seats, everyone else watches, and bots play the empty seats.</p>
+    </div>
+    <div class="card">
+      <h3>In Discord</h3>
+      <p>Start it as an activity in a voice channel and everyone in the call sits at the same table. Friends without Discord join the same game through its link.</p>
+    </div>
+    <div class="card">
+      <h3>Hidden cards stay hidden</h3>
+      <p>Bots and players alike see only what a player at the table would see: their own hand, and what everyone can work out from the others.</p>
+    </div>
+  </div>
+
+  <h2>How strong are the bots?</h2>
+  <p>The bots search the game with Monte Carlo tree search, guided by a neural net that judges positions. The net learned from a million simulated games and from games against itself. Against the bots of other CATAN engines, one of ours plays three of theirs, seeing only what a player sees:</p>
+  <div class="results">
+    <div class="result"><div class="value">87.0 %</div><div class="label">against JSettlers</div><div class="detail">wins in games against three of its bots</div></div>
+    <div class="result"><div class="value">82.5 %</div><div class="label">against StacSettlers</div><div class="detail">with trading between players</div></div>
+    <div class="result"><div class="value">81.2 %</div><div class="label">against Catanatron</div><div class="detail">wins in games against three of its bots</div></div>
+  </div>
+  <p class="note">At equal strength one of four players would win 25 % of the games. The figures are for 5,000 iterations of search per move. The net and its measurements are on <a href="https://huggingface.co/Lahusa/lanzenbrecher-state-value-net">Hugging Face</a>.</p>
+
+  <h2>For developers</h2>
+  <figure>
+    <img class="shot" src="img/spectate.webp" width="1600" height="900" loading="lazy" alt="Four bots in the midgame in Spectate mode: the win chances, a heat map of the search on the board, and the bot's candidate moves.">
+    <figcaption>Watching four bots: the heat map shows where the thinking bot's search spends its time.</figcaption>
+  </figure>
+  <div class="cards" style="margin-top: 18px">
+    <div class="card">
+      <h3>Simulator and client</h3>
+      <p>The complete rules with undo and redo, a desktop client to play, watch and edit games, and save files for every position.</p>
+    </div>
+    <div class="card">
+      <h3>Open Seat Protocol</h3>
+      <p>Bots of any CATAN engine play under the referee of any other. Lanzenbrecher's bots play in Catanatron, JSettlers and StacSettlers, and theirs in Lanzenbrecher.</p>
+    </div>
+    <div class="card">
+      <h3>Arena and training</h3>
+      <p>Duels with mirrored maps and a sequential test that stops once one side is clearly stronger, and the tools that generate and train on the data.</p>
+    </div>
+  </div>
+
+  <footer>
+    <p>Developed by Lasse Huber-Saffer. Source and documentation on <a href="https://github.com/OfficialLahusa/Lanzenbrecher">GitHub</a>.</p>
+    <p>Based upon "CATAN", a creation and design of Klaus Teuber and property of CATAN GmbH. Lanzenbrecher is an independent project and not affiliated with CATAN GmbH.</p>
+    <p>Set in Open Sans (SIL Open Font License).</p>
+  </footer>
+</main>
+</body>
+</html>

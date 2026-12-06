@@ -277,7 +277,7 @@ namespace Tests
             Assert.NotSame(match, game);
             Assert.Equal([SeatKind.Human, SeatKind.PIMCEasy, SeatKind.Human, SeatKind.PIMCEasy], game.Seats);
 
-            // A watcher's move is refused by the server itself; the first player's is played
+            // A watcher's move is refused by the server itself, the first player's is played
             JsonNode settlement = adaView["legal"]!["placements"]!.AsArray().First(p => (string?)p!["kind"] == "settlement")!;
             await Send(cy, new JsonObject { ["type"] = "move", ["move"] = new JsonObject { ["kind"] = "settlement", ["index"] = settlement["index"]!.DeepClone() } });
             Assert.Equal("That move isn't possible now.", (string?)(await Expect(cy, "error"))["message"]);
@@ -367,7 +367,7 @@ namespace Tests
             // Paths that aren't codes are no room
             Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/K7QX0")).StatusCode);
 
-            // The front page names no room; the scripts come from a path of this build, cached for good, and not from another
+            // The front page names no room. The scripts come from a path of this build, cached for good, and not from another
             string front = await http.GetStringAsync("/");
             Assert.Null(PageConfig(front)["room"]);
             string build = (string)PageConfig(front)["build"]!;

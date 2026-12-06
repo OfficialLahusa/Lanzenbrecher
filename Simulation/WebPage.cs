@@ -43,7 +43,7 @@ namespace Simulation
 
         /// <summary>
         /// Serves the page for "/", "/index.html" and a room's link ("/K7QX4" in either case), and the admins' page for
-        /// "/admin"; anything else goes on
+        /// "/admin". Anything else goes on
         /// </summary>
         public async Task ServeAsync(HttpContext context, Func<Task> next, RoomHost? rooms)
         {

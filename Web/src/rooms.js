@@ -1,6 +1,6 @@
 // The public rooms on the page: the start page (a new game, or a game's code), a room's link (/K7QX4), the Discord activity,
 // then the room's lobby and its game. The screens around the game are HTML in the client's colors and fonts (the client
-// has no lobby to match); the game is the canvas, shown while one runs. Every name comes from a visitor, so names are only
+// has no lobby to match). The game is the canvas, shown while one runs. Every name comes from a visitor, so names are only
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
@@ -330,7 +330,7 @@ function showLobby(ctx) {
   const model = lobbyModel(room);
   const command = (what, extra = {}) => send(ctx, { type: "room", do: what, ...extra });
 
-  // The link to share, copied with a click; in Discord also Discord's own invite
+  // The link to share, copied with a click, in Discord also Discord's own invite
   const link = el("input");
   link.readOnly = true;
   link.value = room.link ?? ctx.link ?? "";
@@ -377,7 +377,7 @@ function showLobby(ctx) {
       w.canKick ? button("Remove", () => command("kick", { member: w.member }), "small danger") : null);
   });
 
-  // The host picks the bots and may lock the room; the others see the choice
+  // The host picks the bots and may lock the room, the others see the choice
   let controls;
   if (model.isHost) {
     const segments = el("span", "segments", null, ...room.botLevels.map((level) =>

@@ -1,0 +1,88 @@
+// The page's room rules (roomlogic.js) against the server's: codes as RoomCodes reads them, the guest's secret as RoomHost
+// accepts it, names as Room cleans them, and what the lobby offers each member. Run with: npm test (in Web/)
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength } from "../src/roomlogic.js";
+
+test("the alphabet leaves out the lookalikes, as the server's", () => {
+  assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
+  for (const c of "0O1IL") assert.ok(!CodeAlphabet.includes(c), c);
+});
+
+test("codes are read in either case and only from the alphabet", () => {
+  const cases = [["K7QX4", "K7QX4"], ["k7qx4", "K7QX4"], [" K7QX4 ", "K7QX4"], ["K7QX", null], ["K7QX44", null], ["K7QX0", null],
+    ["K7QXI", null], ["K7-X4", null], ["", null], [null, null], [undefined, null]];
+  for (const [text, code] of cases) assert.equal(normalizeCode(text), code, String(text));
+});
+
+test("a guest's secret is 32 URL-safe characters from the random bytes", () => {
+  const bytes = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + 251) % 256);
+  const secret = newSecret(bytes);
+  assert.match(secret, /^[A-Za-z0-9_-]{32}$/);
+  // The server's rule for a secret
+  assert.match(secret, /^[A-Za-z0-9_-]{16,128}$/);
+  assert.equal(newSecret(bytes), secret);
+  assert.notEqual(newSecret((n) => new Uint8Array(n)), secret);
+  // Bytes that give + and / in base64 ("+/v7" for fb fb fb) come out as - and _
+  assert.equal(newSecret((n) => new Uint8Array(n).fill(0xfb)), "-_v7".repeat(8));
+});
+
+test("names lose control and formatting characters and keep 24 characters", () => {
+  assert.equal(cleanName("  Lasse‮\u0007  "), "Lasse");
+  assert.equal(cleanName("   "), "");
+  assert.equal(cleanName("x".repeat(100)).length, MaxNameLength);
+  assert.equal(cleanName(null), "");
+  // Characters outside the basic plane count as one, as for the server's 24
+  assert.equal([...cleanName("\u{1F600}".repeat(30))].length, MaxNameLength);
+});
+
+const room = (over = {}) => ({
+  code: "K7QX4", link: "https://play.lanzenbrecher.test/K7QX4", phase: "lobby", you: "a", host: "a", bots: "medium",
+  botLevels: ["easy", "medium", "hard"], locked: false, discord: false,
+  seats: [{ member: "a", name: "Ada", discord: false, connected: true }, null, { member: "b", name: "Bo", discord: true, connected: false }, null],
+  watchers: [{ member: "c", name: "Cy", discord: false, connected: true }],
+  ...over,
+});
+
+test("the host can start, remove the others and take free seats", () => {
+  const m = lobbyModel(room());
+  assert.equal(m.isHost, true);
+  assert.equal(m.mySeat, 0);
+  assert.equal(m.canStart, true);
+  assert.equal(m.canWatch, true);
+  assert.deepEqual(m.seats.map((s) => s.canTake), [false, true, false, true]);
+  assert.deepEqual(m.seats.map((s) => s.canKick), [false, false, true, false]);
+  assert.deepEqual(m.seats.map((s) => s.you), [true, false, false, false]);
+  assert.deepEqual(m.watchers.map((w) => w.canKick), [true]);
+  assert.equal(m.status, "Start when everyone is in. Empty seats get bots.");
+});
+
+test("a member who isn't host waits for the host by name and removes nobody", () => {
+  const m = lobbyModel(room({ you: "c" }));
+  assert.equal(m.isHost, false);
+  assert.equal(m.mySeat, null);
+  assert.equal(m.canStart, false);
+  assert.equal(m.canWatch, false);
+  assert.deepEqual(m.seats.map((s) => s.canKick), [false, false, false, false]);
+  assert.deepEqual(m.watchers.map((w) => [w.you, w.canKick]), [[true, false]]);
+  assert.equal(m.status, "Waiting for Ada to start.");
+  // A host who watches is found among the watchers
+  assert.equal(lobbyModel(room({ you: "a", host: "c" })).status, "Waiting for Cy to start.");
+});
+
+test("nobody seated: no start; during a game: no seats to take and no watching", () => {
+  const empty = lobbyModel(room({ seats: [null, null, null, null], watchers: [{ member: "a", name: "Ada", connected: true }] }));
+  assert.equal(empty.canStart, false);
+  assert.equal(empty.status, "Take a seat to start a game.");
+  const playing = lobbyModel(room({ phase: "playing" }));
+  assert.equal(playing.canStart, false);
+  assert.equal(playing.canWatch, false);
+  assert.deepEqual(playing.seats.map((s) => s.canTake), [false, false, false, false]);
+  assert.equal(playing.status, "The game is running.");
+});
+
+test("bot levels read as words", () => {
+  assert.equal(levelLabel("medium"), "Medium");
+  assert.equal(levelLabel(""), "");
+});

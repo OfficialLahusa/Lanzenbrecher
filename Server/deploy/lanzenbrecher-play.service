@@ -1,0 +1,40 @@
+# The public game server (rooms, web client, Discord activity) behind cloudflared on the same machine. See README.md.
+[Unit]
+Description=Lanzenbrecher game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lanzenbrecher
+Group=lanzenbrecher
+WorkingDirectory=/var/lib/lanzenbrecher
+ExecStart=/opt/lanzenbrecher/Server --config /var/lib/lanzenbrecher/server.json
+# No console: the server says so and runs until systemd stops it (SIGTERM)
+StandardInput=null
+Restart=on-failure
+RestartSec=5
+
+# Below other work on the machine, and capped: the bots' search trees grow with the rooms
+Nice=5
+MemoryMax=12G
+TasksMax=1024
+
+# Where the value net runs: cuda (cuDNN on the library path) or cpu
+Environment=LANZENBRECHER_INFERENCE=cuda
+Environment=LD_LIBRARY_PATH=/opt/lanzenbrecher/cudnn/lib
+
+# Only its own folder to write. The GPU's device files stay reachable (no PrivateDevices)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lanzenbrecher
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

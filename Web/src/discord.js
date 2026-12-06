@@ -25,7 +25,7 @@ export async function signInWithDiscord(clientId) {
   return { sdk, accessToken: data.access_token, instanceId: sdk.instanceId };
 }
 
-// Discord's own invite dialog, in a server's channel (Discord refuses it in direct messages); whether it opened
+// Discord's own invite dialog, in a server's channel (Discord refuses it in direct messages). Returns whether it opened
 export async function openDiscordInvite(sdk) {
   if (!sdk?.guildId) return false;
   try {
