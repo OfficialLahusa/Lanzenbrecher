@@ -110,6 +110,70 @@ namespace Tests
         }
 
         [Fact]
+        public void AnOfferACounterofferAndThePickAreFoundByTheirDescriptions()
+        {
+            (GameState state, sbyte active) = FreeTradeTests.MainPhase(seed: 2);
+            sbyte first = FreeTradeTests.Seat(active, 1), second = FreeTradeTests.Seat(active, 2), third = FreeTradeTests.Seat(active, 3);
+            state.Players[active].ResourceCards = FreeTradeTests.Cards((ResourceCardType.Lumber, 2), (ResourceCardType.Brick, 1));
+            state.Players[first].ResourceCards = FreeTradeTests.Cards((ResourceCardType.Ore, 2));
+            state.Players[second].ResourceCards = FreeTradeTests.Cards((ResourceCardType.Wool, 2));
+            JsonObject Offer(JsonObject give, JsonObject get, params int[] to) =>
+                new() { ["kind"] = "offer", ["give"] = give, ["get"] = get, ["to"] = new JsonArray([.. to.Select(s => (JsonNode)s)]) };
+            JsonObject Some(ResourceCardType type, int count) => new() { [type.ToString()] = count };
+
+            // The player on turn may offer, to the three others, with the offers left this turn
+            JsonObject offering = WebMoves.Legal(state, active)["offer"]!.AsObject();
+            Assert.Equal(state.Settings.TradeOfferLimit, (int)offering["left"]!);
+            Assert.Equal(new[] { first, second, third }.Select(s => (int)s).Order(), offering["to"]!.AsArray().Select(s => (int)s!).Order());
+            Assert.Null(WebMoves.Legal(state, first)["offer"]);
+
+            // An offer to two of them, as the page sends it
+            OfferTradeAction offer = Assert.IsType<OfferTradeAction>(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1), first, second)));
+            Assert.Equal(FreeTradeTests.Cards((ResourceCardType.Lumber, 1)), offer.Give);
+            Assert.Equal(FreeTradeTests.Cards((ResourceCardType.Ore, 1)), offer.Get);
+            Assert.Equal(FreeTradeTests.To(first, second), offer.Recipients);
+            // Not: the same resource on both sides, more than the hand holds, nobody or the offerer addressed, a negative
+            // count, another seat offering
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Lumber, 1), first)));
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 3), Some(ResourceCardType.Ore, 1), first)));
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1))));
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1), active)));
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, -1), Some(ResourceCardType.Ore, 1), first)));
+            Assert.Null(WebMoves.Find(state, first, Offer(Some(ResourceCardType.Ore, 1), Some(ResourceCardType.Lumber, 1), active)));
+            FreeTradeTests.Play(state, offer);
+
+            // The first answers with a counteroffer from its own side: it gives one ore and wants two lumber
+            JsonObject counterMove = new() { ["kind"] = "counter", ["give"] = Some(ResourceCardType.Ore, 1), ["get"] = Some(ResourceCardType.Lumber, 2) };
+            Assert.Null(WebMoves.Find(state, second, counterMove));
+            Assert.Null(WebMoves.Find(state, first, new JsonObject { ["kind"] = "counter", ["give"] = Some(ResourceCardType.Ore, 3), ["get"] = Some(ResourceCardType.Lumber, 1) }));
+            CounterTradeAction counter = Assert.IsType<CounterTradeAction>(WebMoves.Find(state, first, counterMove));
+            // In the offerer's terms: it would give the two lumber and get the ore
+            Assert.Equal(FreeTradeTests.Cards((ResourceCardType.Lumber, 2)), counter.Give);
+            Assert.Equal(FreeTradeTests.Cards((ResourceCardType.Ore, 1)), counter.Get);
+            FreeTradeTests.Play(state, counter);
+            // The second has no ore and rejects
+            FreeTradeTests.Play(state, WebMoves.Find(state, second, new JsonObject { ["kind"] = "respond", ["accept"] = false })!);
+
+            // Everyone answered: the offerer may trade on the counteroffer's terms or withdraw, nobody else
+            Assert.Equal([(int)first], WebMoves.Legal(state, active)["confirm"]!.AsArray().Select(s => (int)s!));
+            Assert.True((bool)WebMoves.Legal(state, active)["withdraw"]!);
+            Assert.False((bool)WebMoves.Legal(state, first)["withdraw"]!);
+            Assert.Null(WebMoves.Find(state, active, new JsonObject { ["kind"] = "confirm", ["partner"] = (int)second }));
+            Assert.Null(WebMoves.Find(state, first, new JsonObject { ["kind"] = "withdraw" }));
+            Assert.IsType<CancelTradeAction>(WebMoves.Find(state, active, new JsonObject { ["kind"] = "withdraw" }));
+            ConfirmTradeAction confirm = Assert.IsType<ConfirmTradeAction>(WebMoves.Find(state, active, new JsonObject { ["kind"] = "confirm", ["partner"] = (int)first }));
+            Assert.Equal(first, confirm.Partner);
+
+            // The open offer's view shows the counteroffer in the offerer's terms (read as the text the page gets)
+            JsonObject view = JsonNode.Parse(WebView.TradeView(state.Turn.PendingTrade!).ToJsonString())!.AsObject();
+            JsonObject shown = Assert.Single(view["counters"]!.AsArray())!.AsObject();
+            Assert.Equal(first, (int)shown["player"]!);
+            Assert.Equal(2, (int)shown["give"]!["Lumber"]!);
+            Assert.Equal(1, (int)shown["get"]!["Ore"]!);
+            Assert.Equal(0, (int)shown["get"]!["Lumber"]!);
+        }
+
+        [Fact]
         public void ADescriptionFindsNothingThePositionDoesNotAllow()
         {
             TestUtil.Seed(4);

@@ -5,7 +5,7 @@
 // wide, so a unit is about a CSS pixel on a phone; the dialogs keep their size and are drawn at a scale that fits them.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls } from "./input.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, openTrade } from "./input.js";
 import { bannerContent, drawButton } from "./hud.js";
 import { presenceShort } from "./roomlogic.js";
 import { Anchors } from "./effects.js";
@@ -241,8 +241,8 @@ function drawBuildRow(ctx, view, display, rows) {
 function drawTurnRows(ctx, view, display, rows) {
   const actions = view.actions;
   const half = (display.x - 2 * M - 8) / 2;
-  const bankTrades = (view.legal?.trades.length ?? 0) > 0;
-  drawButton(ctx, v2(M, rows.tradeTop), v2(half, rows.tradeHeight), "Trade", bankTrades, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "trade"; });
+  const canTrade = (view.legal?.trades.length ?? 0) > 0 || !!view.legal?.offer;
+  drawButton(ctx, v2(M, rows.tradeTop), v2(half, rows.tradeHeight), "Trade", canTrade, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openTrade(view));
   drawButton(ctx, v2(M + half + 8, rows.tradeTop), v2(half, rows.tradeHeight), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "development"; });
 
   // Rolling or ending the turn, the dice beside it

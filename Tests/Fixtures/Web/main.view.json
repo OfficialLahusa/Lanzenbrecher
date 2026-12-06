@@ -8811,6 +8811,16 @@
     "discard": 0,
     "respond": false,
     "accept": false,
+    "offer": {
+      "left": 10,
+      "to": [
+        0,
+        1,
+        2
+      ]
+    },
+    "confirm": [],
+    "withdraw": false,
     "freeRoads": 0,
     "hasPlayedDevelopment": false
   },

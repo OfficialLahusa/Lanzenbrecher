@@ -3,7 +3,7 @@
 // Everything is in HUD units: the canvas is scaled by the UI scale, as the client scales ImGui's vertices.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable } from "./input.js";
+import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable, openTrade } from "./input.js";
 import { drawDialogs, drawEndScreen, developmentPlayable, playDevelopment } from "./dialogs.js";
 import { presenceText } from "./roomlogic.js";
 import { Anchors, boardToHUD } from "./effects.js";
@@ -511,9 +511,9 @@ function drawActionPanel(ctx, view, display) {
   });
 
   const half = (ColumnWidth - 10) / 2;
-  // Offers to players aren't in the web client yet: Trade opens the bank's trades
-  const bankTrades = (view.legal?.trades.length ?? 0) > 0;
-  drawButton(ctx, v2(x, tradeTop), v2(half, 48), "Trade", bankTrades, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17, null, () => { UIState.dialog = "trade"; });
+  // Trade opens the bank's trades if there are any, otherwise the offer to the other players
+  const canTrade = (view.legal?.trades.length ?? 0) > 0 || !!view.legal?.offer;
+  drawButton(ctx, v2(x, tradeTop), v2(half, 48), "Trade", canTrade, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17, null, () => openTrade(view));
   drawButton(ctx, v2(x + half + 10, tradeTop), v2(half, 48), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold17, null, () => { UIState.dialog = "development"; });
   drawButton(ctx, v2(x, endTop), v2(ColumnWidth, 64), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold22, "Space",
     () => { clearInput(); sendMove({ kind: actions.mustRoll ? "roll" : "end" }); });

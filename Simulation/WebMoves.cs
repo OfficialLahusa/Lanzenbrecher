@@ -96,6 +96,17 @@ namespace Simulation
                 ["respond"] = legal.Any(a => a is RespondToTradeAction),
                 // Accepting needs the asked cards: without them only the rejection is legal
                 ["accept"] = legal.Any(a => a is RespondToTradeAction { Accept: true }),
+                // Trading with players (GameScreen.Trade): whether the player may offer now, how many offers are left this turn
+                // and to whom; once everyone answered, whom the offerer may trade with and whether it may withdraw
+                ["offer"] = OfferTradeAction.IsTurnValid(state, player) && state.Players[player].ResourceCards.Count() > 0
+                    ? new JsonObject
+                    {
+                        ["left"] = state.Settings.TradeOfferLimit - state.Turn.TradeOffersThisTurn,
+                        ["to"] = new JsonArray([.. Enumerable.Range(0, state.Players.Length).Where(p => p != player).Select(p => (JsonNode)p)]),
+                    }
+                    : null,
+                ["confirm"] = new JsonArray([.. legal.OfType<ConfirmTradeAction>().Select(c => (JsonNode)(int)c.Partner)]),
+                ["withdraw"] = legal.Any(a => a is CancelTradeAction),
                 ["freeRoads"] = state.Players[player].BuildingStock.FreeRoads,
                 ["hasPlayedDevelopment"] = state.Turn.HasPlayedDevelopmentCard,
             };
@@ -108,6 +119,20 @@ namespace Simulation
             TwoToOneTradeAction t => (t.InputType, t.OutputType, 2),
             _ => null
         };
+
+        // Cards by type as the page sends them ({"Lumber": 2, ...}, missing types none); null for anything else
+        private static CardSet<ResourceCardType>? Cards(JsonNode? node)
+        {
+            if (node is not JsonObject json) return null;
+            CardSet<ResourceCardType> cards = new();
+            foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes)
+            {
+                int count = (int?)json[type.ToString()] ?? 0;
+                if (count < 0 || count > 19) return null;
+                cards.Add(type, (uint)count);
+            }
+            return cards;
+        }
 
         private static ResourceCardType Resource(JsonNode? node) =>
             Enum.TryParse((string?)node, out ResourceCardType type) && type != ResourceCardType.Unknown && Enum.IsDefined(type)
@@ -175,6 +200,32 @@ namespace Simulation
                         bool accept = (bool?)move["accept"] ?? false;
                         return legal.FirstOrDefault(a => a is RespondToTradeAction r && r.Accept == accept);
                     }
+                case "offer":
+                    {
+                        if (Cards(move["give"]) is not { } give || Cards(move["get"]) is not { } get || move["to"] is not JsonArray to) return null;
+                        byte recipients = 0;
+                        foreach (JsonNode? seat in to)
+                        {
+                            if ((int?)seat is not int s || s < 0 || s >= state.Players.Length) return null;
+                            recipients |= (byte)(1 << s);
+                        }
+                        OfferTradeAction offer = new((sbyte)player, give, get, recipients);
+                        return offer.IsValidFor(state) ? offer : null;
+                    }
+                case "counter":
+                    {
+                        // From the answering player's side, what it gives and gets; the action takes the offerer's terms
+                        if (Cards(move["give"]) is not { } give || Cards(move["get"]) is not { } get) return null;
+                        CounterTradeAction counter = new((sbyte)player, get, give);
+                        return counter.IsValidFor(state) ? counter : null;
+                    }
+                case "confirm":
+                    {
+                        int? partner = (int?)move["partner"];
+                        return legal.FirstOrDefault(a => a is ConfirmTradeAction c && c.Partner == partner);
+                    }
+                case "withdraw":
+                    return legal.FirstOrDefault(a => a is CancelTradeAction);
                 case "discard":
                     {
                         if (!legal.Any(a => a is DiscardAction)) return null;

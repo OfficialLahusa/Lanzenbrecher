@@ -1,16 +1,16 @@
 // The dialogs over the board, ported from the client's GameScreen.HUD.cs and GameScreen.Trade.cs: discarding after a seven,
-// the robber's victim, trading with the bank, playing a development card (year of plenty, monopoly), and an open trade offer
-// with its answers. The human's offers to players and counteroffers aren't in the web client yet.
+// the robber's victim, trading with the bank, playing a development card (year of plenty, monopoly), an offer to the other
+// players, and an open offer with its answers, counteroffers and the offerer's pick.
 
-import { UIState, hitArea, block, sendMove, clearInput } from "./input.js";
+import { UIState, hitArea, block, sendMove, clearInput, openOffer } from "./input.js";
+import { GiveColor, GetColor, offerValid, counterValid, offerMove, counterMove, counterFrom, termsWith, hasPartner, counterParts } from "./trade.js";
 import { drawButton } from "./hud.js";
 import {
   Theme, Fonts, rgba, withAlpha, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
-  roundRectFilled, circleFilled, drawText, textSize, textCentered, resourceCard, developmentCard, pill,
+  roundRectFilled, circleFilled, drawText, textSize, textCentered, textRight, resourceCard, developmentCard, pill,
 } from "./theme.js";
 
 const v2 = (x, y) => ({ x, y });
-const GiveColor = rgba(255, 150, 140), GetColor = rgba(120, 220, 140);
 const Names = { Lumber: "Lumber", Brick: "Brick", Wool: "Wool", Grain: "Grain", Ore: "Ore", Knight: "Knight", RoadBuilding: "Road Building", YearOfPlenty: "Year of Plenty", Monopoly: "Monopoly" };
 
 export function drawDialogs(ctx, view, display) {
@@ -28,6 +28,7 @@ export function drawDialogs(ctx, view, display) {
     case "discard": return drawDiscard(ctx, view, display);
     case "victim": return drawVictim(ctx, view, display);
     case "trade": return drawTrade(ctx, view, display);
+    case "offer": return drawOffer(ctx, view, display);
     case "development": return drawDevelopment(ctx, view, display);
     case "plenty": return drawPlenty(ctx, view, display);
     case "monopoly": return drawMonopoly(ctx, view, display);
@@ -123,6 +124,85 @@ function drawTrade(ctx, view, display) {
   drawButton(ctx, v2(min.x + 600 - 24 - 180, min.y + 430 - 20 - 44), v2(180, 44), trade ? `Trade ${trade.ratio} for 1` : "Trade", trade != null, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
     () => { sendMove({ kind: "trade", give: trade.give, get: trade.get }); UIState.tradeGive = UIState.tradeGet = null; });
   drawButton(ctx, v2(min.x + 24, min.y + 430 - 20 - 44), v2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, clearInput);
+  if (view.legal?.offer)
+    drawButton(ctx, v2(min.x + 600 / 2 - 90, min.y + 430 - 20 - 44), v2(180, 44), "Offer to players", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openOffer(view));
+}
+
+// One row of cards to pick amounts from (DrawCardRow): a click adds a card, the minus under it takes one back. Types the
+// other row uses are off, since like resources can't be traded
+function drawCardRow(ctx, pos, counts, other, max, accent, accentText) {
+  ResourceTypes.forEach((type, i) => {
+    const card = v2(pos.x + i * 108, pos.y);
+    const enabled = other[type] === 0 && counts[type] < max(type);
+    cardButton(ctx, type, card, v2(64, 96), enabled, counts[type] > 0, () => counts[type]++);
+    if (counts[type] > 0) {
+      const at = v2(card.x + 6, card.y + 104);
+      pill(ctx, at, v2(at.x + 52, at.y + 24), accent, Fonts.Bold15, accentText, `${counts[type]}  -`);
+      hitArea(at, v2(52, 24), () => counts[type]--);
+    }
+  });
+}
+
+// The offer of the player on turn to some of the others (DrawOfferDialog)
+function drawOffer(ctx, view, display) {
+  const offer = view.legal?.offer, hand = view.hand;
+  if (!offer || !hand || !UIState.offerGive) return (UIState.dialog = null);
+  const player = hand.seat;
+  const size = v2(600, 520);
+  const min = beginDialog(ctx, display, size, "Offer a trade", "Both sides give at least one card, and no resource on both. The others answer in turn.", player);
+  const give = UIState.offerGive, get = UIState.offerGet;
+  drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + 84, Theme.TextSoft, "You give");
+  drawCardRow(ctx, v2(min.x + 28, min.y + 110), give, get, (type) => hand.cards[type], playerColor(player), textOnPlayer(player));
+  drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + 248, Theme.TextSoft, "You get");
+  drawCardRow(ctx, v2(min.x + 28, min.y + 274), get, give, () => 9, Theme.PanelActive, Theme.Text);
+
+  // Who it goes to
+  drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + 412, Theme.TextSoft, "To");
+  let x = 70;
+  for (const seat of offer.to) {
+    const on = UIState.offerTo.includes(seat);
+    const chip = v2(min.x + x, min.y + 404);
+    const chipSize = v2(textSize(ctx, Fonts.Bold15, playerName(seat)).x + 34, 32);
+    pill(ctx, chip, v2(chip.x + chipSize.x, chip.y + chipSize.y), on ? playerColor(seat) : Theme.Panel, Fonts.Bold15, on ? textOnPlayer(seat) : Theme.TextMuted,
+      playerName(seat), on ? null : Theme.Border);
+    hitArea(chip, chipSize, () => {
+      UIState.offerTo = on ? UIState.offerTo.filter((s) => s !== seat) : [...UIState.offerTo, seat];
+    });
+    x += chipSize.x + 10;
+  }
+  const left = offer.left;
+  textRight(ctx, Fonts.Regular13, min.x + size.x - 24, min.y + 420, Theme.TextMuted, `${left} offer${left === 1 ? "" : "s"} left this turn`);
+
+  const valid = offerValid(give, get, UIState.offerTo, hand.cards, offer);
+  drawButton(ctx, v2(min.x + size.x - 24 - 180, min.y + size.y - 20 - 44), v2(180, 44), "Offer", valid, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+    () => sendMove(offerMove(give, get, UIState.offerTo)));
+  if ((view.legal.trades?.length ?? 0) > 0)
+    drawButton(ctx, v2(min.x + size.x / 2 - 80, min.y + size.y - 20 - 44), v2(160, 44), "Bank trade", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "trade"; });
+  drawButton(ctx, v2(min.x + 24, min.y + size.y - 20 - 44), v2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, clearInput);
+}
+
+// A counteroffer in one row (DrawCounterTerms): the cards that change hands each way, each side behind its colored label,
+// up to 20 wide and narrower when many have to fit
+function drawCounterTerms(ctx, pos, width, offererLooks, counter) {
+  const parts = counterParts(offererLooks, counter);
+  const labelGap = 6, partGap = 20, cardGap = 2;
+  const labels = parts.reduce((s, [label]) => s + textSize(ctx, Fonts.Bold15, label).x + labelGap, 0) + partGap;
+  const cards = parts.reduce((s, [, set]) => s + ResourceTypes.reduce((n, t) => n + set[t], 0), 0);
+  const cardWidth = Math.max(12, Math.min(20, (width - labels - cardGap * cards) / Math.max(cards, 1)));
+  const cardSize = v2(cardWidth, (cardWidth * 4) / 3);
+  const cardTop = pos.y + textSize(ctx, Fonts.Bold15, parts[0][0]).y / 2 - cardSize.y / 2;
+  let x = pos.x;
+  for (const [label, set, color] of parts) {
+    drawText(ctx, Fonts.Bold15, x, pos.y, color, label);
+    x += textSize(ctx, Fonts.Bold15, label).x + labelGap;
+    for (const type of ResourceTypes) {
+      for (let i = 0; i < set[type]; i++) {
+        resourceCard(ctx, type, v2(x, cardTop), cardSize);
+        x += cardWidth + cardGap;
+      }
+    }
+    x += partGap - cardGap;
+  }
 }
 
 // Words centered under a point, wrapped to a width
@@ -236,29 +316,67 @@ function drawTerms(ctx, pos, label, labelColor, cards) {
   }
 }
 
+// The open offer for everyone to see; the addressed human answers here (accepts, rejects or counters), and the offerer
+// picks a partner once all answered, or withdraws (DrawPendingTrade)
 function drawPendingTrade(ctx, view, display, offer) {
   const offerer = offer.offerer, next = offer.next;
   const answering = view.legal?.respond === true;
+  const picking = next == null && view.legal?.withdraw === true;
+  if (!answering) UIState.counter = null;
+  const countering = answering && UIState.counter != null;
   const addressed = offer.responses.map((r, seat) => [r, seat]).filter(([r]) => r !== "NotAsked").map(([, seat]) => seat);
-  const size = v2(600, 190 + addressed.length * 40 + (answering ? 70 : 20));
+  const size = v2(600, (countering ? 470 : 190) + addressed.length * 40 + (answering || picking ? 70 : 20));
   const title = answering ? `${playerName(offerer)} offers you a trade` : `${playerName(offerer)} offers a trade`;
   const min = beginDialog(ctx, display, size, title, null, offerer);
-  drawTerms(ctx, v2(min.x + 24, min.y + 60), answering ? "You get" : `${playerName(offerer)} gives`, answering ? GetColor : GiveColor, offer.give);
-  drawTerms(ctx, v2(min.x + 310, min.y + 60), answering ? "You give" : `${playerName(offerer)} wants`, answering ? GiveColor : GetColor, offer.get);
+  // The terms from the side of whoever looks: the one answering gets what the offerer gives, the offerer sees its own side
+  const own = view.hand?.seat === offerer;
+  drawTerms(ctx, v2(min.x + 24, min.y + 60), answering ? "You get" : own ? "You give" : `${playerName(offerer)} gives`, answering ? GetColor : GiveColor, offer.give);
+  drawTerms(ctx, v2(min.x + 310, min.y + 60), answering ? "You give" : own ? "You get" : `${playerName(offerer)} wants`, answering ? GiveColor : GetColor, offer.get);
 
+  // The answers so far, a counteroffer as its cards, and for the offerer a Trade button by each it may trade with
   let y = 160;
   for (const seat of addressed) {
-    drawText(ctx, Fonts.Bold15, min.x + 24, min.y + y, playerTextColor(seat), playerName(seat));
+    const row = v2(min.x + 24, min.y + y);
+    drawText(ctx, Fonts.Bold15, row.x, row.y, playerTextColor(seat), playerName(seat));
     const response = offer.responses[seat];
-    const [text, color] = response === "Accepted" ? ["accepted", GetColor] : response === "Rejected" ? ["rejected", Theme.TextFaint]
-      : response === "Countered" ? ["countered", Theme.TextSoft] : seat === next ? ["deciding...", Theme.TextSoft] : ["waiting", Theme.TextFaint];
-    drawText(ctx, Fonts.Regular15, min.x + 134, min.y + y, color, text);
+    const counter = response === "Countered" ? offer.counters?.find((c) => c.player === seat) : null;
+    if (counter) {
+      const right = picking ? size.x - 48 - 120 - 12 : size.x - 48;
+      drawCounterTerms(ctx, v2(row.x + 110, row.y), right - 110, own, counter);
+    } else {
+      const human = view.seats[seat]?.who?.endsWith("human") || view.seats[seat]?.who === "Human";
+      const [text, color] = response === "Accepted" ? ["accepted", GetColor] : response === "Rejected" ? ["rejected", Theme.TextFaint]
+        : seat === next ? [human ? "deciding..." : "thinking...", Theme.TextSoft] : ["waiting", Theme.TextFaint];
+      drawText(ctx, Fonts.Regular15, row.x + 110, row.y, color, text);
+    }
+    if (picking && termsWith(offer, seat))
+      drawButton(ctx, v2(row.x + size.x - 48 - 120, row.y - 6), v2(120, 32), "Trade", view.legal.confirm?.includes(seat) === true, Theme.Accent, Theme.AccentBorder, Fonts.Bold15, null,
+        () => sendMove({ kind: "confirm", partner: seat }));
     y += 40;
   }
-  if (answering) {
-    const bottom = min.y + size.y - 20 - 44;
+
+  const bottom = min.y + size.y - 20 - 44;
+  const hand = view.hand;
+  if (countering && hand) {
+    // The counteroffer from the answering side; the server takes it in the offerer's terms
+    const c = UIState.counter;
+    drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + y + 6, Theme.TextSoft, "You give");
+    drawCardRow(ctx, v2(min.x + 28, min.y + y + 30), c.give, c.get, (type) => hand.cards[type], playerColor(hand.seat), textOnPlayer(hand.seat));
+    drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + y + 166, Theme.TextSoft, "You get");
+    drawCardRow(ctx, v2(min.x + 28, min.y + y + 190), c.get, c.give, () => 9, Theme.PanelActive, Theme.Text);
+    drawButton(ctx, v2(min.x + size.x - 24 - 200, bottom), v2(200, 44), "Send counteroffer", counterValid(c.give, c.get, hand.cards), Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+      () => {
+        UIState.counter = null;
+        sendMove(counterMove(c.give, c.get));
+      });
+    drawButton(ctx, v2(min.x + 24, bottom), v2(120, 44), "Back", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.counter = null; });
+  } else if (answering) {
     drawButton(ctx, v2(min.x + size.x - 24 - 160, bottom), v2(160, 44), "Accept", view.legal.accept === true, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null, () => sendMove({ kind: "respond", accept: true }));
+    drawButton(ctx, v2(min.x + size.x / 2 - 80, bottom), v2(160, 44), "Counteroffer", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.counter = counterFrom(offer); });
     drawButton(ctx, v2(min.x + 24, bottom), v2(120, 44), "Reject", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => sendMove({ kind: "respond", accept: false }));
+  } else if (picking) {
+    drawButton(ctx, v2(min.x + 24, bottom), v2(160, 44), "Withdraw offer", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => sendMove({ kind: "withdraw" }));
+    textRight(ctx, Fonts.Regular13, min.x + size.x - 24, bottom + 14, Theme.TextMuted, hasPartner(offer) ? "Pick whom to trade with" : "");
   }
 }
 

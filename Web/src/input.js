@@ -5,6 +5,7 @@
 
 import { UI } from "./theme.js";
 import { createScrolls } from "./scroll.js";
+import { emptyCards } from "./trade.js";
 
 // The scrollable areas the HUD draws (the log, the phone's log sheet), see scroll.js
 export const Scrolls = createScrolls();
@@ -25,6 +26,11 @@ export const UIState = {
   hud: { x: -1, y: -1 },
   hovered: null,
   send: null,
+  // An offer to players being put together (cards by type, the seats addressed), and a counteroffer from the answering side
+  offerGive: null,
+  offerGet: null,
+  offerTo: [],
+  counter: null,
   // The menu's open page ("main", "settings", "keys"), and the roll chart pinned by a click on the dice
   menu: null,
   rollChartPinned: false,
@@ -90,6 +96,7 @@ export function clearInput() {
   UIState.victimTile = -1;
   UIState.tradeGive = UIState.tradeGet = null;
   UIState.plentyFirst = UIState.plentySecond = null;
+  UIState.counter = null;
 }
 
 export function sendMove(move) {
@@ -195,12 +202,22 @@ export function key(view, event) {
     else if (legal.end) sendMove({ kind: "end" });
   } else if (build) toggleBuildMode(view, build);
   else if (event.key === "4" && legal.buy) sendMove({ kind: "buy" });
-  else if ((event.key === "t" || event.key === "T") && legal.trades.length > 0) openTrade();
+  else if ((event.key === "t" || event.key === "T") && (legal.trades.length > 0 || legal.offer)) openTrade(view);
 }
 
-// The bank trade's dialog (OpenTradeDialog)
-export function openTrade() {
-  UIState.dialog = "trade";
+// The trade dialog for the player on turn: with the bank if possible, otherwise the offer to the other players
+// (OpenTradeDialog)
+export function openTrade(view) {
+  if ((view?.legal?.trades.length ?? 0) > 0) UIState.dialog = "trade";
+  else if (view?.legal?.offer) openOffer(view);
+}
+
+// The offer dialog with everyone else addressed and nothing chosen yet (OpenOfferDialog)
+export function openOffer(view) {
+  UIState.offerGive = emptyCards();
+  UIState.offerGet = emptyCards();
+  UIState.offerTo = [...(view.legal.offer?.to ?? [])];
+  UIState.dialog = "offer";
 }
 
 export function toggleBuildMode(view, mode) {

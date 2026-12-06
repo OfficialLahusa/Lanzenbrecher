@@ -110,6 +110,8 @@ namespace Simulation
             ["get"] = Cards(offer.Get),
             ["responses"] = new JsonArray([.. offer.Responses.Select(r => (JsonNode)r.ToString())]),
             ["next"] = offer.NextResponder,
+            // The counteroffers, in the offerer's terms: what it would give and get
+            ["counters"] = new JsonArray([.. offer.Counters.Select(c => (JsonNode)new JsonObject { ["player"] = (int)c.Player, ["give"] = Cards(c.Give), ["get"] = Cards(c.Get) })]),
         };
 
         /// <summary>
