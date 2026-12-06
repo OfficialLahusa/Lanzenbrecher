@@ -29,6 +29,7 @@
 		- Stand 2026-12-06: Web/ als Canvas-Port des HUD (Play-Modus, Dialoge, Endbildschirm statt SVG und HTML, so gleicht er dem Client), der Server baut die Sicht pro Seite (WebView, /web) und nimmt Züge als Beschreibungen (WebMoves) => gegen die Screenshots des Clients ~1 % der Pixel abweichend (17 Szenen bei 1920x1080 und 2560x1369), ganze Partien gegen Bots im Browser, Handy-Layout als erste Fassung. Offen: Spectate und Edit, Angebote an Spieler und Gegenangebote, Dialoge fürs Handy
 	- Der C#-Client bleibt die Obermenge (Analyse, Eval-Bar, Playouts), der Web-Client deckt Spielen, Zuschauen und Edit ab; Spielsitz ggf. als Open Seat Agent (dann auch unter fremden Schiedsrichtern), Lobby/Zuschauen/Edit im eigenen Protokoll
 	- Web-Client auch als Discord Activity (Embedded App SDK im iframe, z.B. im Voice-Channel): ein Spielraum pro Activity-Instanz, Spieler per Discord-OAuth, leere Sitze übernehmen Agents; Server per HTTPS erreichbar (URL-Mapping über Discords Proxy, für privates Spielen reicht ein Tunnel zum lokalen Server); dafür relative URLs, alles mitgeliefert (CSP), Layout fürs Handy
+		- Discords Proxy liefert die Seite unter eigenem Origin: /web muss ihn per Name zulassen (wie die Hosts in WebHosts)
 - Early Return in weitere Action Validation Checks einbauen, um so früh wie möglich zu failen
 - Kommentarsprache vereinheitlichen: nur TODO.md ist deutsch, alles andere (v. a. Code-Kommentare) englisch
 - Hidden Information (bisher sahen Agents alle Hände, VP-Karten und die Dev Bank, die Nets sind darauf trainiert)

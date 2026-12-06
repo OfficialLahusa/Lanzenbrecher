@@ -173,6 +173,24 @@ namespace Tests
         }
 
         [Fact]
+        public void WithOneCardLeftInTheBankYearOfPlentyListsThatCardAlone()
+        {
+            // Random games never empty the bank this far, so the single card's listing has a position of its own
+            TestUtil.Seed(120);
+            GameState state = TestUtil.EmptyNormalTurn(0);
+            state.DevelopmentBank.Remove(DevelopmentCardType.YearOfPlenty, 1);
+            state.Players[0].DevelopmentCards.Add(DevelopmentCardType.YearOfPlenty, 1);
+            foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes) state.ResourceBank.Remove(type, state.ResourceBank.Get(type));
+            state.ResourceBank.Add(ResourceCardType.Grain, 1);
+
+            JsonArray pairs = WebMoves.Legal(state, 0)["plenty"]!.AsArray();
+            Assert.Equal("[[\"Grain\",null]]", pairs.ToJsonString());
+            // The page sends the pair as listed, and it finds the move
+            Action? found = WebMoves.Find(state, 0, new JsonObject { ["kind"] = "plenty", ["first"] = "Grain", ["second"] = null });
+            Assert.True(found is YearOfPlentyAction { FirstChoice: ResourceCardType.Grain, SecondChoice: null });
+        }
+
+        [Fact]
         public void TheListedPlacementsAreTheLegalOnesWhereTheyLie()
         {
             TestUtil.Seed(6);
@@ -239,8 +257,12 @@ namespace Tests
             // Seat 1 places its first settlement on a spot its view lists
             int spot = (int)view["legal"]!["placements"]![0]!["index"]!;
             JsonObject settle = new() { ["kind"] = "settlement", ["index"] = spot };
+            // A watcher's move is refused by the web endpoint itself, never handed to the match (whose own refusal would read
+            // differently)
             await Send(watcher, Move(settle));
-            Assert.Equal("error", (string?)(await Receive(watcher))["type"]);
+            JsonNode refusal = await Receive(watcher);
+            Assert.Equal("error", (string?)refusal["type"]);
+            Assert.Equal("That move isn't possible now.", (string?)refusal["message"]);
             Assert.Empty(match.Record.History);
 
             await Send(player, Move(settle));

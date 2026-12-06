@@ -254,7 +254,11 @@ namespace Tests
             using Match match = NewMatch();
             await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
             using ClientWebSocket socket = await Open(server, OwnOrigin(server), new Hello("Page", null, Role.Spectator, null, null));
-            // The page reads nothing while the game goes on: the views it can't take wait as events, never more than one
+            // The snapshot's view first, so every later move counts one up from its number (moves played before the server
+            // took the hello would be in the snapshot)
+            int first = (int)(await NextView(socket))["stateVersion"]!;
+            int playedBefore = match.Record.History.Count;
+            // Then the page reads nothing while the game goes on: the views it can't take wait as events, never more than one
             // queued to send (every view carries the whole log, a queue of them grew without end)
             Random random = new(11);
             int longest = 0;
@@ -265,10 +269,11 @@ namespace Tests
                 longest = Math.Max(longest, server.LongestSendQueue);
             }
             Assert.True(longest <= 1, $"{longest} messages queued");
-            // Once it reads again, the latest position comes (the snapshot was the first, each move one more)
+            // Once it reads again, the latest position comes
+            int latest = first + match.Record.History.Count - playedBefore;
             JsonNode view = await NextView(socket);
-            for (int i = 0; i < 50 && (int)view["stateVersion"]! != match.Record.History.Count + 1; i++) view = await NextView(socket);
-            Assert.Equal(match.Record.History.Count + 1, (int)view["stateVersion"]!);
+            for (int i = 0; i < 50 && (int)view["stateVersion"]! != latest; i++) view = await NextView(socket);
+            Assert.Equal(latest, (int)view["stateVersion"]!);
         }
 
         [Fact]
