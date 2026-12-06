@@ -220,3 +220,15 @@ test("a sound plays at its share of the volume and doesn't start again while it 
   assert.ok(!sounds.play(null));
   assert.ok(!sounds.play("unknown"));
 });
+
+test("a point of the board lands in HUD units where the map view puts it", async () => {
+  const { boardToHUD } = await import("../src/effects.js");
+  // A map view of 1000 x 500 board units around (500, 250) on 2000 x 1000 device pixels at UI scale 2: one board unit is
+  // two pixels, one HUD unit
+  const view = { display: [2000, 1000], mapView: { center: [500, 250], size: [1000, 500] }, uiScale: 2 };
+  near(boardToHUD(view, [500, 250]), { x: 500, y: 250 });
+  near(boardToHUD(view, [0, 0]), { x: 0, y: 0 });
+  // Zoomed in twice around another center, a different scale per axis
+  const zoomed = { display: [1600, 900], mapView: { center: [100, 200], size: [400, 300] }, uiScale: 1.25 };
+  near(boardToHUD(zoomed, [150, 175]), { x: ((50 + 200) / 400) * 1600 / 1.25, y: ((175 - 50) / 300) * 900 / 1.25 });
+});

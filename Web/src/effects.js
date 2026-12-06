@@ -43,6 +43,13 @@ export function newEffects(seenHistory, view) {
   return { play: (view.effects ?? []).filter((e) => e.index >= seenHistory), clear: false };
 }
 
+// A point of the board in HUD units: through the view's map view to device pixels, then by its UI scale
+// (GameScreen.ScreenPosition)
+export function boardToHUD(view, [x, y]) {
+  const [w, h] = view.display, [cx, cy] = view.mapView.center, [sx, sy] = view.mapView.size;
+  return { x: (((x - (cx - sx / 2)) / sx) * w) / view.uiScale, y: (((y - (cy - sy / 2)) / sy) * h) / view.uiScale };
+}
+
 // Where the HUD drew what cards fly to and from, in HUD units, filled while it draws a frame: each seat's card icon, the
 // viewer's hand (its anchor and each stack's front card), the bank's slots
 export const Anchors = { viewer: null, seats: [], hand: null, stacks: {}, devStacks: {}, bank: {}, bankDev: null };

@@ -18,7 +18,7 @@ import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence } from "./roomlogic.js";
-import { createEffects, newEffects, endpoint, beginAnchors, drawFlights } from "./effects.js";
+import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 
 const Background = rgba(8, 25, 75);
@@ -26,12 +26,6 @@ const Margin = 20, ColumnWidth = 380;
 const ProtocolVersion = 4;
 // Where the page's sounds lie: next to it, or under Discord's proxy (main)
 const Assets = { sounds: "sounds" };
-
-// A point of the board in HUD units: through the map view to device pixels, then by the UI scale (GameScreen.ScreenPosition)
-export function boardToHUD(view, [x, y]) {
-  const [w, h] = view.display, [cx, cy] = view.mapView.center, [sx, sy] = view.mapView.size;
-  return { x: (((x - (cx - sx / 2)) / sx) * w) / view.uiScale, y: (((y - (cy - sy / 2)) / sy) * h) / view.uiScale };
-}
 
 // The frame: the board, the HUD, and over everything the cards in flight (the overlay's effects, placed by its place)
 export function drawFrame(canvas, view, overlay = null) {
