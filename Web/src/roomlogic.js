@@ -20,6 +20,17 @@ export function discordLink(clientId, code) {
   return /^\d{1,30}$/.test(String(clientId ?? "")) && game ? `https://discord.com/activities/${clientId}?custom_id=${game}` : null;
 }
 
+// A step of Discord's sign-in that has to end in time: Discord's frame may never answer (it answers the SDK's handshake
+// once per frame, so a reloaded page waits for good). Its value or its own error, or after ms an error naming the step
+export function within(promise, ms, step) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Discord didn't answer (${step}). Close the activity and start it again.`)), ms);
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
 // The game an activity was launched for (the custom_id of its link), or null: links made in Discord's developer portal
 // carry other ids, and most launches none
 export const linkedCode = (customId) => normalizeCode(customId);

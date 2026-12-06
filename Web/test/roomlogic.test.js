@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within } from "../src/roomlogic.js";
 
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
@@ -108,4 +108,17 @@ test("while new games are paused nobody can start, and everyone in the lobby rea
   }
   // A running game goes on
   assert.equal(lobbyModel(room({ phase: "playing", paused: true })).status, "The game is running.");
+});
+
+test("a step of Discord's sign-in ends in time: its value, its own error, or after the time an error naming the step", async () => {
+  assert.equal(await within(Promise.resolve(5), 200, "the handshake"), 5);
+  await assert.rejects(within(Promise.reject(new Error("refused")), 200, "the handshake"), /^Error: refused$/);
+  const never = new Promise(() => {});
+  await assert.rejects(within(never, 20, "the handshake"), (error) => error.message.includes("(the handshake)") && error.message.includes("start it again"));
+  // A late answer after the time changes nothing
+  let late;
+  const slow = new Promise((resolve) => { late = resolve; });
+  const result = within(slow, 20, "the token");
+  await assert.rejects(result, /the token/);
+  late(7);
 });

@@ -5,7 +5,7 @@
 
 import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode } from "./roomlogic.js";
-import { signInWithDiscord, shareGame } from "./discord.js";
+import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
@@ -240,26 +240,37 @@ function showJoin(ctx, room, message = "") {
   name.focus();
 }
 
-async function startDiscord(ctx) {
+// Into the activity's room. The page is never reloaded inside Discord: its frame answers the SDK's handshake only once,
+// so the connection stays for the page's life and a sign-in is used again (Connect again, Try again). A room that refuses
+// a sign-in used again gets one fresh sign-in before the page gives up.
+async function startDiscord(ctx, fresh = false) {
   screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "Signing in through Discord..."));
   try {
     if (!ctx.config.discordClientId) throw new Error("This server has no Discord activity.");
-    const signedIn = await signInWithDiscord(ctx.config.discordClientId);
-    ctx.sdk = signedIn.sdk;
+    ctx.sdk ??= await connectDiscord(ctx.config.discordClientId);
+    const reused = !fresh && ctx.discordSignIn != null;
+    if (!reused) ctx.discordSignIn = await signInWithDiscord(ctx.config.discordClientId, ctx.sdk);
+    const signedIn = ctx.discordSignIn;
     // Launched by a game's link: the server brings this activity's users into that game, if it is still open
     const discord = { accessToken: signedIn.accessToken, instanceId: signedIn.instanceId };
     const linked = linkedCode(signedIn.customId);
     if (linked) discord.room = linked;
-    openRoom(ctx, { type: "hello", discord }, (m) => showFailure(ctx, m));
+    openRoom(ctx, { type: "hello", discord }, (m) => (reused ? startDiscord(ctx, true) : showFailure(ctx, m)));
   } catch (error) {
     showFailure(ctx, error.message ?? String(error));
   }
 }
 
+// Once more after a failure or a closed room: inside Discord without reloading the page (see startDiscord)
+function again(ctx) {
+  if (ctx.discord) startDiscord(ctx);
+  else location.reload();
+}
+
 function showFailure(ctx, message) {
   screen(ctx, el("div", "brand center", "Lanzenbrecher"),
     el("h2", "center", ctx.config.maintenance === true ? "Maintenance mode" : "Can't open the game"), el("p", "lead center", message),
-    button("Try again", () => location.reload(), "primary wide"));
+    button("Try again", () => again(ctx), "primary wide"));
 }
 
 // The notice while the admins paused new games: the server's machine is needed for other work for a while
@@ -334,7 +345,7 @@ function showGone(ctx, reason) {
   const fresh = el("a", null, "Open a new game");
   fresh.href = "/";
   screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", ctx.room ? `Game ${ctx.room.code}` : "The game"),
-    el("p", "lead center", reason), button("Connect again", () => location.reload(), "primary wide"),
+    el("p", "lead center", reason), button("Connect again", () => again(ctx), "primary wide"),
     ctx.discord ? null : el("div", "foot", null, fresh));
 }
 
