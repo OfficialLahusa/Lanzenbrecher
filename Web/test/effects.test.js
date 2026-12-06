@@ -27,6 +27,9 @@ test("the arc starts and ends at the ends and rises by 0.35 of the distance at i
 test("a card grows to 1.25 at 45 % of its flight, shrinks to 0.6 and fades over the last 12 %", () => {
   assert.deepEqual(flight(0), { eased: 0, opacity: 1, scale: 0.5 });
   close(flight(0.45).scale, 1.25);
+  // On the way up a sine that peaks at 45 %: a third of the way there, and just before the peak
+  close(flight(0.3).scale, 0.5 + 0.75 * Math.sin(Math.PI / 3));
+  close(flight(0.45 - 1e-12).scale, 1.25, 1e-9);
   close(flight(1).scale, 0.6);
   close(flight(0.5).eased, 0.5);
   close(flight(0.87).opacity, 1);
@@ -125,7 +128,12 @@ test("cards start after their delays, fly for 1.1 s and leave a flash at their t
   close(frame.cards[0].streak[0].width, 8);
 
   fx.update(0.5, place);
-  assert.deepEqual(fx.frame(place).cards.map((c) => c.card), ["Wool", "Ore"]);
+  frame = fx.frame(place);
+  assert.deepEqual(frame.cards.map((c) => c.card), ["Wool", "Ore"]);
+  // Mid-flight the streak covers the last 0.12 of the arc behind the card, its end at the card
+  const g = flight(0.6 / FlightSeconds);
+  near(frame.cards[0].streak[11].from, bezier({ x: 0, y: 0 }, { x: 200, y: 0 }, g.eased - 0.12), 1e-9);
+  near(frame.cards[0].streak[0].to, bezier({ x: 0, y: 0 }, { x: 200, y: 0 }, g.eased), 1e-9);
   // 1.1 s in, the first arrived: a flash at seat 2 in its color
   fx.update(0.5, place);
   frame = fx.frame(place);
@@ -153,7 +161,10 @@ test("a ring lasts 1.2 s in the board's units, white (no seat) for the robber's 
   assert.deepEqual(fx.rings(100).map((r) => [r.at, r.seat, r.radius]), [[[10, 20], 3, 20], [[30, 40], null, 50]]);
   fx.update(PlacementSeconds / 2, place);
   close(fx.rings(100)[0].radius, placementRing(0.5, 100, false).radius);
-  fx.update(PlacementSeconds / 2, place);
+  // Longer than a card's flight
+  fx.update(PlacementSeconds / 2 - 0.05, place);
+  assert.equal(fx.rings(100).length, 2);
+  fx.update(0.05, place);
   assert.deepEqual(fx.rings(100), []);
   assert.ok(!fx.busy);
 });
