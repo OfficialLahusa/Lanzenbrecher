@@ -93,5 +93,34 @@ namespace Tests
             Assert.Equal(1, (int)view["hand"]!["seat"]!);
             Assert.Equal("Red, human", (string)seats[1]!["who"]!);
         }
+
+        [Fact]
+        public void TheRollsRingsAreTheTilesThatPaidAndOnlyUntilTheTurnEnds()
+        {
+            // A game up to a roll that isn't a seven, with at least two tiles of the rolled number
+            TestUtil.Seed(9);
+            GameState state = TestUtil.NewGame();
+            List<Common.Actions.Action> played = [];
+            int Tiles(GameState s, int number) => s.Board.Map.Values.Count(t => t.HasYield() && t.Number == number);
+            Assert.True(TestUtil.PlayUntil(state, s => played.Count > 0 && played[^1] is Common.Actions.RollAction { History.RollResult.Total: var total } && total != 7
+                && Tiles(s, total) >= 2, played));
+            int rolled = ((Common.Actions.RollAction)played[^1]).History!.RollResult.Total;
+            GameRecord record = new(new GameState(state));
+            record.Reset(new GameState(state), played.Select(HistoryEntry.Of));
+
+            // The robber on one of them: that one paid nothing and has no ring, the other ones do
+            Tile blocked = state.Board.Map.Values.First(t => t.HasYield() && t.Number == rolled);
+            record.State.Board.Robber = blocked;
+            List<int> rings = WebView.RolledTiles(record);
+            List<int> paying = Enumerable.Range(0, state.Board.Map.Length)
+                .Where(i => state.Board.Map.Values[i].Number == rolled && state.Board.Map.Values[i].HasYield() && !state.Board.Map.Values[i].Equals(blocked)).ToList();
+            Assert.Equal(paying, rings);
+            Assert.NotEmpty(rings);
+
+            // Once the turn ends the rings are gone
+            Assert.True(TestUtil.PlayUntil(state, s => played[^1] is Common.Actions.EndTurnAction, played));
+            record.Reset(new GameState(state), played.Select(HistoryEntry.Of));
+            Assert.Empty(WebView.RolledTiles(record));
+        }
     }
 }
