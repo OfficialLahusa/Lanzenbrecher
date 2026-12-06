@@ -37,6 +37,8 @@ export function within(promise, ms, step) {
 export function seatPresence(room, receivedAt, acting, now) {
   return room.seats.map((s, seat) => {
     if (!s || s.connected || s.goneFor == null) return null;
+    // A bot that took the seat keeps it until they return, whoever the game waits on now
+    if (s.botPlays) return { name: s.name, botIn: 0 };
     const gone = s.goneFor + (now - receivedAt) / 1000;
     const grace = seat === acting ? room.graces.turn : room.graces.game;
     return { name: s.name, botIn: Math.max(0, Math.ceil(grace - gone)) };

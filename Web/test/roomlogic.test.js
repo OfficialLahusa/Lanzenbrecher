@@ -146,6 +146,9 @@ test("a player who left shows the time until a bot takes their seat, shorter whi
   assert.deepEqual(seatPresence(view, received, 1, now)[1], { name: "Bo", botIn: 12 });
   // Past it: the bot plays
   assert.deepEqual(seatPresence(view, 0, 1, 20000)[1], { name: "Bo", botIn: 0 });
+  // A bot that took the seat keeps it once the game moved on to another seat, whatever the game's grace says
+  const taken = { ...view, seats: [view.seats[0], { ...view.seats[1], goneFor: 22, botPlays: true }, null, view.seats[3]] };
+  assert.deepEqual(seatPresence(taken, received, 0, now)[1], { name: "Bo", botIn: 0 });
   assert.equal(presenceText({ name: "Bo", botIn: 52 }), "Left, bot takes over in 0:52");
   assert.equal(presenceText({ name: "Bo", botIn: 75 }), "Left, bot takes over in 1:15");
   assert.equal(presenceText({ name: "Bo", botIn: 65 }), "Left, bot takes over in 1:05");

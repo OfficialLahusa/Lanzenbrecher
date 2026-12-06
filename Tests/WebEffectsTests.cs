@@ -292,6 +292,53 @@ namespace Tests
         }
 
         [Fact]
+        public void EveryPlayersPageBuildsItsEffectsFromItsOwnViewOfTheGame()
+        {
+            // Four players' pages follow a match as the server feeds them: each its seat's view and a history with the
+            // others' hidden cards redacted, which can't be taken back from the view (a steal whose card the seat's tracker
+            // had worked out, then the moves before it). Every view after every move builds, with the effects of all its
+            // latest moves, and a steal the seat took no part in flies face down
+            SessionInfo admin = new("admin", "Admin", Role.Admin, null);
+            int steals = 0;
+            foreach (int seed in Enumerable.Range(1, 16))
+            {
+                Utils.Random.SeedCurrentThread(seed);
+                using Match match = new(new GameState(MapGenerator.GenerateRandomClassic(), 4), [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human], valueNetAvailable: false);
+                SessionInfo[] players = [.. Enumerable.Range(0, 4).Select(s => new SessionInfo($"player{s}", $"Player {s}", Role.Player, s))];
+                ClientGame[] pages = [.. players.Select(_ => new ClientGame())];
+                match.Published += (e, to) =>
+                {
+                    for (int s = 0; s < 4; s++) if (Match.IsFor(to, players[s])) pages[s].Apply(e);
+                };
+                for (int s = 0; s < 4; s++) pages[s].Apply(match.SnapshotFor(players[s]));
+
+                Random random = new(seed);
+                for (int move = 0; move < 500 && !match.Record.State.HasEnded; move++)
+                {
+                    GameState state = match.Record.State;
+                    int acting = Enumerable.Range(0, 4).First(p => state.CanPlayerAct(p));
+                    List<Action> legal = LegalActionProvider.GetActionsForState(state, (sbyte)acting);
+                    Action next = legal[random.Next(legal.Count)];
+                    match.Handle(admin, new PlayMove(next));
+                    for (int s = 0; s < 4; s++)
+                    {
+                        JsonObject view = WebView.Build(pages[s], new WebViewer(Viewer: s, HumanSeat: s, Network: "Online"));
+                        int history = pages[s].Record.History.Count;
+                        JsonArray effects = view["effects"]!.AsArray();
+                        Assert.Equal(Math.Min(WebEffects.Recent, history), effects.Count);
+                        if (match.Record.History[^1].Action is RobberAction { TargetPlayerIndex: sbyte victim } robber && robber.History?.StolenCard is ResourceCardType
+                            && s != victim && s != robber.PlayerIndex)
+                        {
+                            Assert.Equal("hidden", (string?)effects[^1]!["flights"]![0]!["card"]);
+                            steals++;
+                        }
+                    }
+                }
+            }
+            Assert.True(steals > 0);
+        }
+
+        [Fact]
         public void TheViewShowsAnotherPlayersDrawnCardFaceDown()
         {
             // A random game up to a development card another seat buys, followed by a client as the match would send it

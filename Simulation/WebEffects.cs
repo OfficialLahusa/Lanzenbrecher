@@ -31,31 +31,58 @@ namespace Simulation
 
         /// <summary>
         /// The effects of the latest moves of a record, as a viewer sees them (null: everything, after the game): their
-        /// positions are those of the board as it was when each move was made
+        /// positions are those of the board as it was when each move was made. A history that doesn't replay gives none,
+        /// as the log gives its start, instead of failing the whole view
         /// </summary>
         public static JsonArray Latest(GameRecord record, int? viewer)
         {
-            JsonArray effects = [];
             IReadOnlyList<HistoryEntry> history = record.History;
             int first = Math.Max(0, history.Count - Recent);
-            // The position before the first of them: the moves after it taken back, stopping at an edit (its effects end there)
-            GameState replay = new(record.State);
-            for (int i = history.Count - 1; i >= first; i--)
+            JsonArray effects = [];
+            try
             {
-                if (history[i].Action is not Action action)
+                GameState replay;
+                int from;
+                if (record.Start is GameState start)
                 {
-                    first = i + 1;
-                    replay = new GameState(record.State);
-                    for (int j = history.Count - 1; j >= first; j--) history[j].Action!.Clone().Revert(replay);
-                    break;
+                    // A record that follows a seat's view: its moves can't be taken back from the view (a redacted steal
+                    // whose card the seat had worked out), so the positions come forward from its start, as the log's do
+                    replay = new GameState(start);
+                    from = 0;
                 }
-                action.Clone().Revert(replay);
+                else
+                {
+                    // A full record: the moves of the window taken back, as far as an edit (the window's effects start after it)
+                    replay = new GameState(record.State);
+                    from = first;
+                    for (int i = history.Count - 1; i >= first; i--)
+                    {
+                        if (history[i].Action is not Action action)
+                        {
+                            replay = history[i].Edit!.After;
+                            from = i + 1;
+                            break;
+                        }
+                        action.Clone().Revert(replay);
+                    }
+                }
+                for (int i = from; i < history.Count; i++)
+                {
+                    if (history[i].Action is not Action action)
+                    {
+                        // An edit: what came before it doesn't play
+                        replay = history[i].Edit!.After;
+                        effects.Clear();
+                        continue;
+                    }
+                    Action copy = action.Clone();
+                    copy.Apply(replay);
+                    if (i >= first) effects.Add(Of(i, copy, replay, viewer));
+                }
             }
-            for (int i = first; i < history.Count; i++)
+            catch (Exception)
             {
-                Action copy = history[i].Action!.Clone();
-                copy.Apply(replay);
-                effects.Add(Of(i, copy, replay, viewer));
+                return [];
             }
             return effects;
         }

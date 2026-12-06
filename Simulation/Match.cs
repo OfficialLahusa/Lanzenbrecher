@@ -135,6 +135,21 @@ namespace Simulation
             get { lock (_lock) return ActingPlayerOf(Record.State); }
         }
 
+        /// <summary>
+        /// Every player who may act now (several while sevens are discarded), none once the game has ended
+        /// </summary>
+        public int[] WaitingOn
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    GameState state = Record.State;
+                    return state.HasEnded ? [] : [.. Enumerable.Range(0, state.Players.Length).Where(state.CanPlayerAct)];
+                }
+            }
+        }
+
         internal static int ActingPlayerOf(GameState state)
         {
             if (state.HasEnded) return -1;

@@ -293,16 +293,36 @@ namespace Tests
             room.Disconnected(ada, T0);
             room.Disconnected(bo, T0);
             Assert.Equal(TimeSpan.FromSeconds(20), RoomRules.Default.TurnGrace);
-            Assert.Equal([H, H, M, M], room.DesiredSeats(T0.AddSeconds(19), waitingOn: 0));
-            Assert.Equal([M, H, M, M], room.DesiredSeats(T0.AddSeconds(21), waitingOn: 0));
-            Assert.Equal([H, H, M, M], room.DesiredSeats(T0.AddSeconds(21)));
-            Assert.Equal([M, M, M, M], room.DesiredSeats(T0.AddSeconds(61), waitingOn: 0));
+            Assert.Equal([H, H, M, M], room.DesiredSeats(T0.AddSeconds(19), waitingOn: [0]));
+            Assert.False(ada.BotStandsIn);
+            Assert.Equal([M, H, M, M], room.DesiredSeats(T0.AddSeconds(21), waitingOn: [0]));
+            Assert.True(ada.BotStandsIn);
+            // Once the bot has the seat it keeps it, also when the game no longer waits on it (the bot ended the turn)
+            Assert.Equal([M, H, M, M], room.DesiredSeats(T0.AddSeconds(22)));
+            Assert.Equal([M, H, M, M], room.DesiredSeats(T0.AddSeconds(40), waitingOn: [2]));
+            Assert.Equal([M, M, M, M], room.DesiredSeats(T0.AddSeconds(61)));
+            // Back, the player has the seat again, and a new absence starts the grace again
+            room.Connected(ada);
+            Assert.False(ada.BotStandsIn);
+            Assert.Equal([H, M, M, M], room.DesiredSeats(T0.AddSeconds(62), waitingOn: [0]));
+            room.Disconnected(ada, T0.AddSeconds(70));
+            Assert.Equal([H, M, M, M], room.DesiredSeats(T0.AddSeconds(89), waitingOn: [0]));
+            Assert.Equal([M, M, M, M], room.DesiredSeats(T0.AddSeconds(91), waitingOn: [0]));
+
+            // Several seats the game waits on (the discards after a seven): each gets the turn's grace, not only the first
+            Room sevens = NewRoom();
+            RoomMember cy = Arrive(sevens, "guest:c", "C"), dee = Arrive(sevens, "guest:d", "D");
+            Assert.Null(sevens.TakeSeat(dee.Id, 3));
+            Assert.Null(sevens.Start(cy.Id).refusal);
+            sevens.Disconnected(dee, T0);
+            Assert.Equal([H, M, M, M], sevens.DesiredSeats(T0.AddSeconds(21), waitingOn: [0, 3]));
+
             // A turn's grace longer than the game's never makes a player wait longer
             Room quick = new("K7QX4", null, SeatKind.PIMCMedium, Rules with { GameGrace = TimeSpan.FromSeconds(5) }, T0);
-            RoomMember cy = Arrive(quick, "guest:c", "C");
-            Assert.Null(quick.Start(cy.Id).refusal);
-            quick.Disconnected(cy, T0);
-            Assert.Equal([M, M, M, M], quick.DesiredSeats(T0.AddSeconds(6), waitingOn: 0));
+            RoomMember eve = Arrive(quick, "guest:e", "E");
+            Assert.Null(quick.Start(eve.Id).refusal);
+            quick.Disconnected(eve, T0);
+            Assert.Equal([M, M, M, M], quick.DesiredSeats(T0.AddSeconds(6), waitingOn: [0]));
         }
 
         [Fact]

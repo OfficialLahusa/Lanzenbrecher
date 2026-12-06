@@ -29,6 +29,8 @@ namespace Simulation
         public int Connections { get; internal set; }
         // When the last of the member's pages closed, while none is open
         public DateTime? GoneSince { get; internal set; }
+        // A bot took the member's seat in the game while they were gone: it keeps it until they return
+        public bool BotStandsIn { get; internal set; }
 
         public bool Discord => Identity.StartsWith("discord:", StringComparison.Ordinal);
     }
@@ -131,6 +133,7 @@ namespace Simulation
             {
                 member.Connections++;
                 member.GoneSince = null;
+                member.BotStandsIn = false;
                 Version++;
             }
         }
@@ -249,6 +252,7 @@ namespace Simulation
                 if (Phase != RoomPhase.Lobby) return (null, "The game is already running.");
                 if (!_members.Any(m => m.Seat != null)) return (null, "Somebody needs to take a seat first.");
                 Phase = RoomPhase.Playing;
+                foreach (RoomMember m in _members) m.BotStandsIn = false;
                 Version++;
                 return (SeatsLocked(_ => true), null);
             }
@@ -284,12 +288,25 @@ namespace Simulation
 
         /// <summary>
         /// Who plays each seat now: its member, or the room's bots for an empty seat and, during a game, for a member gone
-        /// longer than the grace: the game's, or the turn's for the seat the game waits on (never longer than the game's)
+        /// longer than the grace: the game's, or the turn's for a seat the game waits on (never longer than the game's). A bot
+        /// that took a seat keeps it until its member returns, also once the game no longer waits on it
         /// </summary>
-        public SeatKind[] DesiredSeats(DateTime now, int? waitingOn = null)
+        public SeatKind[] DesiredSeats(DateTime now, IReadOnlyCollection<int>? waitingOn = null)
         {
-            TimeSpan Grace(RoomMember m) => m.Seat == waitingOn && _rules.TurnGrace < _rules.GameGrace ? _rules.TurnGrace : _rules.GameGrace;
-            lock (_lock) return SeatsLocked(m => m.GoneSince is not DateTime gone || now - gone <= Grace(m));
+            TimeSpan Grace(RoomMember m) => m.Seat is int seat && waitingOn?.Contains(seat) == true && _rules.TurnGrace < _rules.GameGrace ? _rules.TurnGrace : _rules.GameGrace;
+            lock (_lock)
+            {
+                return SeatsLocked(m =>
+                {
+                    if (m.GoneSince is not DateTime gone) return true;
+                    if (Phase == RoomPhase.Playing && !m.BotStandsIn && now - gone > Grace(m))
+                    {
+                        m.BotStandsIn = true;
+                        Version++;
+                    }
+                    return !m.BotStandsIn && now - gone <= Grace(m);
+                });
+            }
         }
 
         private SeatKind[] SeatsLocked(Func<RoomMember, bool> plays)

@@ -652,6 +652,8 @@ namespace Simulation
             ["connected"] = m.Connections > 0,
             // How long the member has been gone (seconds, as of this view): the page counts down to the bot from it
             ["goneFor"] = m.GoneSince is DateTime gone ? Math.Round((now - gone).TotalSeconds, 1) : null,
+            // A bot plays the member's seat until they return
+            ["botPlays"] = m.BotStandsIn,
         };
 
         /// <summary>
@@ -707,9 +709,9 @@ namespace Simulation
                         lock (_lock) match = entry.Match;
                         if (match != null && entry.Room.Phase == RoomPhase.Playing)
                         {
-                            // The seat the game waits on gets a bot sooner (the turn's grace)
-                            int acting = match.ActingPlayer;
-                            SeatKind[] desired = entry.Room.DesiredSeats(now, acting >= 0 ? acting : null), seats = match.Seats;
+                            // The seats the game waits on get a bot sooner (the turn's grace): every seat that may act, also
+                            // several at once (the discards after a seven)
+                            SeatKind[] desired = entry.Room.DesiredSeats(now, match.WaitingOn), seats = match.Seats;
                             for (int seat = 0; seat < seats.Length; seat++)
                                 if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
                         }
