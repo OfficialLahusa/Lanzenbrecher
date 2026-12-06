@@ -1,10 +1,11 @@
-// The landing page of lanzenbrecher.de: the Website folder served as the static assets of a Cloudflare Worker, deployed
-// from main by Cloudflare's Git integration (npx wrangler deploy). No code runs: the Worker is assets only, and Website/_headers
-// sets the pages' headers. The name has to match the Worker's name in the dashboard.
+// The landing page of lanzenbrecher.de, served as the static assets of a Cloudflare Worker and deployed from main by
+// Cloudflare's Git integration: its build command (node tools/build-website.mjs) copies Website to build/website and fills in
+// the imprint's details from build variables, then npx wrangler deploy uploads that folder. No code runs: the Worker is
+// assets only, and Website/_headers sets the pages' headers. The name has to match the Worker's name in the dashboard.
 {
   "name": "lanzenbrecher",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./Website"
+    "directory": "./build/website"
   }
 }

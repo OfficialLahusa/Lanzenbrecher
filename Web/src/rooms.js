@@ -51,6 +51,7 @@ canvas[hidden] { display: none !important; }
 .rooms .notice-title { font: 16px "OS Bold", system-ui, sans-serif; color: rgb(255, 226, 122); margin-bottom: 4px; }
 .rooms .notice p { margin: 0; color: rgb(214, 222, 245); line-height: 1.45; }
 .rooms .foot { margin-top: 22px; text-align: center; color: rgb(111, 128, 168); }
+.rooms .legal { margin-top: 14px; text-align: center; color: rgb(111, 128, 168); font-size: 13px; }
 .rooms a { color: rgb(127, 162, 255); }
 .rooms .section { font: 13px "OS Bold", system-ui, sans-serif; color: rgb(111, 128, 168); text-transform: uppercase; letter-spacing: 0.8px;
   margin: 22px 0 8px; }
@@ -92,6 +93,25 @@ function el(tag, className, text, ...children) {
   if (text !== undefined && text !== null) node.textContent = String(text);
   for (const child of children) if (child) node.append(child);
   return node;
+}
+
+// A link to another site: a new tab in a browser, inside the activity Discord's own prompt (its frame opens no pages)
+function outLink(ctx, text, url) {
+  const link = el("a", null, text);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  if (ctx.discord) link.addEventListener("click", (event) => {
+    event.preventDefault();
+    ctx.sdk?.commands.openExternalLink({ url }).catch(() => {});
+  });
+  return link;
+}
+
+// The imprint and the privacy notice, under every screen of the rooms
+function legalLinks(ctx) {
+  return el("div", "legal", null, outLink(ctx, "Impressum", "https://lanzenbrecher.de/impressum"), ", ",
+    outLink(ctx, "Datenschutz", "https://lanzenbrecher.de/datenschutz"));
 }
 
 // A button that copies a text. Without the clipboard (some frames don't allow it) the text goes into the field, selected to
@@ -206,10 +226,7 @@ function showStart(ctx, message = "") {
     openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m));
   };
   code.addEventListener("keydown", (event) => event.key === "Enter" && join());
-  const about = el("a", null, "What is Lanzenbrecher?");
-  about.href = "https://lanzenbrecher.de";
-  about.target = "_blank";
-  about.rel = "noopener";
+  const about = outLink(ctx, "What is Lanzenbrecher?", "https://lanzenbrecher.de");
   screen(ctx,
     el("h1", null, "Lanzenbrecher"),
     el("p", "lead center", "Play against strong bots, alone or with friends."),
@@ -219,7 +236,7 @@ function showStart(ctx, message = "") {
     el("div", "or", "or join a game"),
     el("div", "row", null, code, button("Join", join)),
     error,
-    el("div", "foot", null, about));
+    el("div", "foot", null, about), legalLinks(ctx));
 }
 
 // A room's link: a name, then in
@@ -236,7 +253,7 @@ function showJoin(ctx, room, message = "") {
     el("label", null, "Your name"), name,
     button("Join", join, "primary wide"),
     el("div", "error", message),
-    el("div", "foot", null, elsewhere));
+    el("div", "foot", null, elsewhere), legalLinks(ctx));
   name.focus();
 }
 
@@ -445,5 +462,6 @@ function showLobby(ctx) {
     el("div", "section", "Seats"), ...seats,
     watchers.length ? el("div", "section", "Watching") : null, ...watchers,
     el("div", "section", "Game"), controls,
-    model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null);
+    model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null,
+    legalLinks(ctx));
 }
