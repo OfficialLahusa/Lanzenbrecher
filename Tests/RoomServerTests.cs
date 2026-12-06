@@ -476,7 +476,7 @@ namespace Tests
             // A Discord link to a game (discord.com/activities/APP?custom_id=CODE) launches the activity wherever it is clicked,
             // in an instance of its own: its users come to that game while it is open, otherwise to a game of their own
             DiscordAuthTests.FakeDiscord fake = new();
-            foreach ((string instance, string users) in new[] { ("i-88", "\"111\", \"222\""), ("i-99", "\"333\""), ("i-66", "\"444\", \"555\"") })
+            foreach ((string instance, string users) in new[] { ("i-88", "\"111\", \"222\""), ("i-99", "\"333\""), ("i-66", "\"444\", \"555\""), ("i-55", "\"666\""), ("i-44", "\"777\"") })
                 fake.Answers[$"GET /api/applications/1234567890/activity-instances/{instance}"] = (HttpStatusCode.OK,
                     $$"""{"application_id": "1234567890", "instance_id": "{{instance}}", "users": [{{users}}]}""");
             void User(string id, string name) => fake.Answers["GET /api/users/@me"] = (HttpStatusCode.OK, $$"""{"id": "{{id}}", "username": "{{name}}"}""");
@@ -529,6 +529,14 @@ namespace Tests
             using ClientWebSocket again = await Connect(server, Hello("i-88"), discordOrigin);
             string fresh = (string)(await Expect(again, "joined"))["code"]!;
             Assert.NotEqual(code, fresh);
+
+            // New games paused by an admin: a new instance opens no game, but a link still brings it into an open one
+            Assert.Null(server.Rooms.ChangeSettings(new JsonObject { ["paused"] = true }));
+            User("666", "fay");
+            Assert.Equal("New games are paused right now. Try again later.", await Refusal(await Connect(server, Hello("i-55"), discordOrigin)));
+            User("777", "gil");
+            using ClientWebSocket gil = await Connect(server, Hello("i-44", own), discordOrigin);
+            Assert.Equal(own, (string?)(await Expect(gil, "joined"))["code"]);
         }
 
         [Fact]
@@ -684,6 +692,9 @@ namespace Tests
                 Assert.Equal(["easy", "medium"], Levels(room["botLevels"]));
                 await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "bots", ["level"] = "hard" });
                 Assert.Equal("That bot level is switched off right now.", (string?)(await Expect(ada, "error"))["message"]);
+                // A new room gets the nearest level that is on instead of the default
+                using (ClientWebSocket dora = await Connect(server, Guest("Dora", create: true)))
+                    Assert.Equal("medium", (string?)(await Expect(dora, "room"))["bots"]);
                 // One level always stays on, and only known ones
                 foreach (JsonNode levels in new JsonNode[] { new JsonArray(), new JsonArray("easy", "impossible"), JsonValue.Create("easy") })
                     Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["botLevels"] = levels })).status);
