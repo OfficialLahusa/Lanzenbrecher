@@ -89,7 +89,7 @@ async function refresh() {
     const { rooms, settings } = await call("GET", "/api/admin/rooms");
     status.className = "sub";
     status.textContent = (rooms.length === 0 ? "No rooms are open." : `${rooms.length} room${rooms.length === 1 ? "" : "s"} open, updated ${new Date().toLocaleTimeString()}.`)
-      + (settings.paused ? " New games are paused." : "");
+      + (settings.paused ? " Maintenance mode is on." : "");
     showSettings(settings);
     list.replaceChildren(...rooms.map(room));
   } catch (error) {

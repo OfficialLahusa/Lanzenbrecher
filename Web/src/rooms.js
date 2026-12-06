@@ -46,6 +46,10 @@ canvas[hidden] { display: none !important; }
 .rooms .or { display: flex; align-items: center; gap: 12px; color: rgb(111, 128, 168); margin: 24px 0 4px; }
 .rooms .or::before, .rooms .or::after { content: ""; flex: 1; border-top: 1px solid rgb(44, 69, 136); }
 .rooms .error { color: rgb(255, 150, 150); min-height: 20px; margin-top: 10px; }
+.rooms .notice { background: rgba(255, 226, 122, 0.08); border: 1px solid rgb(176, 150, 70); border-radius: 12px; padding: 12px 16px;
+  margin: 0 0 8px; }
+.rooms .notice-title { font: 16px "OS Bold", system-ui, sans-serif; color: rgb(255, 226, 122); margin-bottom: 4px; }
+.rooms .notice p { margin: 0; color: rgb(214, 222, 245); line-height: 1.45; }
 .rooms .foot { margin-top: 22px; text-align: center; color: rgb(111, 128, 168); }
 .rooms a { color: rgb(127, 162, 255); }
 .rooms .section { font: 13px "OS Bold", system-ui, sans-serif; color: rgb(111, 128, 168); text-transform: uppercase; letter-spacing: 0.8px;
@@ -190,7 +194,9 @@ function showStart(ctx, message = "") {
   code.autocapitalize = "characters";
   code.spellcheck = false;
   const error = el("div", "error", message);
-  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m)), "primary wide");
+  // In maintenance mode (the admins paused new games) the page says so first: no new games, joining one still works
+  const maintenance = ctx.config.maintenance === true;
+  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m)), "primary wide", maintenance);
   const join = () => {
     const room = normalizeCode(code.value);
     if (!room) {
@@ -207,6 +213,7 @@ function showStart(ctx, message = "") {
   screen(ctx,
     el("h1", null, "Lanzenbrecher"),
     el("p", "lead center", "Play against strong bots, alone or with friends."),
+    maintenance ? maintenanceNotice() : null,
     el("label", null, "Your name"), name,
     create,
     el("div", "or", "or join a game"),
@@ -250,8 +257,16 @@ async function startDiscord(ctx) {
 }
 
 function showFailure(ctx, message) {
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", "Can't open the game"), el("p", "lead center", message),
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"),
+    el("h2", "center", ctx.config.maintenance === true ? "Maintenance mode" : "Can't open the game"), el("p", "lead center", message),
     button("Try again", () => location.reload(), "primary wide"));
+}
+
+// The notice while the admins paused new games: the server's machine is needed for other work for a while
+function maintenanceNotice() {
+  return el("div", "notice", null,
+    el("div", "notice-title", "Maintenance mode"),
+    el("p", null, "The server is busy with other work, so new games are paused for now. Running games go on, and you can still join one by its code. Please check back later."));
 }
 
 function send(ctx, message) {

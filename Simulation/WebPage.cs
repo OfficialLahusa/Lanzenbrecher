@@ -75,6 +75,7 @@ namespace Simulation
                 ["rooms"] = rooms != null,
                 ["room"] = room,
                 ["discordClientId"] = rooms?.DiscordClientId,
+                ["maintenance"] = rooms?.Paused == true,
             };
             // The default encoder writes <, > and & as escapes, so the JSON can't end the script element
             StringBuilder head = new($"<script type=\"application/json\" id=\"lanzenbrecher-config\">{config.ToJsonString()}</script>\n");

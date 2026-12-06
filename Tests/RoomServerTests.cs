@@ -533,7 +533,7 @@ namespace Tests
             // New games paused by an admin: a new instance opens no game, but a link still brings it into an open one
             Assert.Null(server.Rooms.ChangeSettings(new JsonObject { ["paused"] = true }));
             User("666", "fay");
-            Assert.Equal("New games are paused right now. Try again later.", await Refusal(await Connect(server, Hello("i-55"), discordOrigin)));
+            Assert.Equal("Maintenance mode: new games are paused for now. Please try again later.", await Refusal(await Connect(server, Hello("i-55"), discordOrigin)));
             User("777", "gil");
             using ClientWebSocket gil = await Connect(server, Hello("i-44", own), discordOrigin);
             Assert.Equal(own, (string?)(await Expect(gil, "joined"))["code"]);
@@ -700,10 +700,14 @@ namespace Tests
                     Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["botLevels"] = levels })).status);
                 Assert.Equal(["easy", "medium"], Levels((await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["settings"]!["botLevels"]));
 
-                // Paused: no new rooms and no new games, while an open room still takes newcomers
+                // Paused (maintenance mode): no new rooms and no new games, while an open room still takes newcomers. The
+                // page says so before anyone tries
+                Assert.False((bool)PageConfig(await http.GetStringAsync("/"))["maintenance"]!);
                 Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/settings", new JsonObject { ["paused"] = true })).status);
                 await Expect(ada, "room", r => (bool)r["paused"]!);
-                const string Paused = "New games are paused right now. Try again later.";
+                Assert.True((bool)PageConfig(await http.GetStringAsync("/"))["maintenance"]!);
+                Assert.True((bool)PageConfig(await http.GetStringAsync($"/{code}"))["maintenance"]!);
+                const string Paused = "Maintenance mode: new games are paused for now. Please try again later.";
                 Assert.Equal(Paused, await Refusal(await Connect(server, Guest("Bo", create: true))));
                 using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
                 Assert.Equal(code, (string?)(await Expect(cy, "joined"))["code"]);

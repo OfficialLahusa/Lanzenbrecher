@@ -65,7 +65,7 @@ export function lobbyModel(room) {
   const paused = room.paused === true;
   let status;
   if (!lobby) status = "The game is running.";
-  else if (paused) status = "New games are paused right now.";
+  else if (paused) status = "Maintenance mode: no new games for now. Please wait or check back later.";
   else if (isHost) status = seated > 0 ? "Start when everyone is in. Empty seats get bots." : "Take a seat to start a game.";
   else status = `Waiting for ${hostName ?? "the host"} to start.`;
   return {

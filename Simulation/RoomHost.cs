@@ -131,6 +131,11 @@ namespace Simulation
         public string? DiscordClientId => _config.Discord?.ClientId;
 
         /// <summary>
+        /// Whether the admins paused new games (maintenance mode), for the page to say so before anyone tries
+        /// </summary>
+        public bool Paused => _config.Paused;
+
+        /// <summary>
         /// Trades the code a page got from Discord for the user's token, which the page then signs in with
         /// </summary>
         internal Task<string?> ExchangeCodeAsync(string code, CancellationToken cancellation) =>
@@ -357,7 +362,8 @@ namespace Simulation
         }
 
         private const string FullRefusal = "All tables are taken right now. Try again in a while.";
-        private const string PausedRefusal = "New games are paused right now. Try again later.";
+        // The admins paused new games (maintenance mode), usually because the machine is needed for other work
+        private const string PausedRefusal = "Maintenance mode: new games are paused for now. Please try again later.";
 
         private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now)
         {

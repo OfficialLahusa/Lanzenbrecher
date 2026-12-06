@@ -104,7 +104,7 @@ test("while new games are paused nobody can start, and everyone in the lobby rea
   for (const you of ["a", "c"]) {
     const m = lobbyModel(room({ you, paused: true }));
     assert.equal(m.canStart, false);
-    assert.equal(m.status, "New games are paused right now.");
+    assert.equal(m.status, "Maintenance mode: no new games for now. Please wait or check back later.");
   }
   // A running game goes on
   assert.equal(lobbyModel(room({ phase: "playing", paused: true })).status, "The game is running.");
