@@ -77,7 +77,7 @@ namespace Tests
         private static async Task Send(ClientWebSocket socket, JsonObject message) =>
             await socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None);
 
-        private static async Task<JsonNode?> Receive(ClientWebSocket socket, TimeSpan? wait = null)
+        private static async Task<JsonNode?> Receive(ClientWebSocket socket, TimeSpan? wait = null, bool ack = true)
         {
             using CancellationTokenSource timeout = new(wait ?? TimeSpan.FromSeconds(20));
             using MemoryStream message = new();
@@ -91,7 +91,7 @@ namespace Tests
             } while (!result.EndOfMessage);
             JsonNode? received = JsonNode.Parse(Encoding.UTF8.GetString(message.ToArray()));
             // As the page does: every view of the room or the game is acknowledged, or the server sends no next one
-            if ((string?)received?["type"] is "view" or "room")
+            if (ack && (string?)received?["type"] is "view" or "room")
                 await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type": "seen"}"""), WebSocketMessageType.Text, true, CancellationToken.None);
             return received;
         }
@@ -593,6 +593,78 @@ namespace Tests
             string html = await http.GetStringAsync("/admin");
             string build = (string)PageConfig(html)["build"]!;
             Assert.Contains($"src=\"/v/{build}/src/admin.js\"", html);
+        }
+
+        [Fact]
+        public async Task ARemovedMemberIsToldAndCantComeBack()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            string boId = (string)(await Expect(bo, "joined"))["member"]!;
+            await Expect(ada, "room", r => r["seats"]![1] != null);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "kick", ["member"] = boId });
+            Assert.Equal("The host removed you from this game.", (string?)(await Expect(bo, "ClosedEvent"))["reason"]);
+            Assert.Null(await Receive(bo));
+            Assert.Equal([null, null, null], SeatNames(await Expect(ada, "room", r => r["seats"]![1] == null))[1..]);
+            Assert.Equal("The host removed you from this game.", await Refusal(await Connect(server, Guest("Bo", room: code))));
+        }
+
+        [Fact]
+        public async Task APageThatTakesNoViewGetsNoMoreUntilItDoes()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            // The first view of the room, not acknowledged
+            JsonNode first = (await Receive(ada, ack: false))!;
+            Assert.Equal("room", (string?)first["type"]);
+            Assert.Equal(["Ada", null, null, null], SeatNames(first["room"]!));
+
+            // Three others come: nothing more for the page meanwhile
+            List<ClientWebSocket> others = [];
+            foreach (string name in new[] { "Bo", "Cy", "Di" })
+            {
+                others.Add(await Connect(server, Guest(name, room: code)));
+                await Expect(others[^1], "joined");
+            }
+            Task<JsonNode?> next = Receive(ada, ack: false);
+            Assert.NotSame(next, await Task.WhenAny(next, Task.Delay(1000)));
+
+            // Once it says it took the view, the latest one comes, with everyone in it
+            await Send(ada, new JsonObject { ["type"] = "seen" });
+            JsonNode latest = (await next)!;
+            Assert.Equal("room", (string?)latest["type"]);
+            Assert.Equal(["Ada", "Bo", "Cy", "Di"], SeatNames(latest["room"]!));
+            foreach (ClientWebSocket other in others) other.Dispose();
+        }
+
+        [Fact]
+        public void TheBuildIsNamedByTheFilesContent()
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"lanzenbrecher-webpage-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(Path.Combine(root, "src"));
+            try
+            {
+                File.WriteAllText(Path.Combine(root, "index.html"), "<html><head></head><body><script type=\"module\" src=\"src/main.js\"></script></body></html>");
+                File.WriteAllText(Path.Combine(root, "src", "main.js"), "console.log(1);");
+                string first = WebPage.Load(root).Build;
+                Assert.Equal(first, WebPage.Load(root).Build);
+                // The same size and name, other bytes
+                File.WriteAllText(Path.Combine(root, "src", "main.js"), "console.log(2);");
+                string second = WebPage.Load(root).Build;
+                Assert.NotEqual(first, second);
+                // Another name, same bytes
+                File.Move(Path.Combine(root, "src", "main.js"), Path.Combine(root, "src", "main2.js"));
+                Assert.NotEqual(second, WebPage.Load(root).Build);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Fact]
