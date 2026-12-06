@@ -11,10 +11,11 @@ machine that only has the arena folder). The command line is chronicle.cmd or ch
 
 Two ways in:
 - the wrapper for any command, Python or C#:  python runlog.py run --kind duel --name NAME -- COMMAND ...
-  It also reads the commit a .NET binary was built from (the SDK puts it into the informational version).
-- begin() in the Python tools (train.py, export_onnx.py, evaluate_precision.py, selfplay_loop.py). Started directly by
-  the wrapper, a tool adds its results to the wrapper's run instead of starting a second one; anything it starts itself
-  becomes a child run (LANZENBRECHER_RUN_PARENT).
+  It records the commit of the repository or worktree it runs in (this file's own outside git), and also reads the commit
+  a .NET binary was built from (the SDK puts it into the informational version).
+- begin() in the Python tools (train.py, export_onnx.py, evaluate_precision.py, selfplay_loop.py), with the commit of the
+  checkout they lie in. Started directly by the wrapper, a tool adds its results to the wrapper's run instead of starting
+  a second one; anything it starts itself becomes a child run (LANZENBRECHER_RUN_PARENT).
 
 A run stopped by a signal still gets its end event, with "signal" naming it: a tool's run on Ctrl-C (exit 130), SIGTERM
 or SIGHUP (128 + its number; the tool then exits with that code), and the wrapper's run when its command has ended after
@@ -162,6 +163,16 @@ def repo_state(path=REPO):
             "dirty": bool(status.strip()), "path": os.path.abspath(path)}
 
 
+def working_repository(directory=None):
+    """The top folder of the repository or worktree that directory (the working directory by default) lies in, where a
+    wrapped command works: scripts in other worktrees may call one checkout's chronicle.sh. REPO, the checkout this file
+    lies in, when directory lies in none."""
+    # Asked from the folder itself: git finds the worktree around it, also from a subfolder
+    top = (git(["rev-parse", "--show-toplevel"], directory or os.getcwd()) or "").strip()
+    # A path git gives in a form this Python can't open (a Cygwin git's /cygdrive/...) counts as none
+    return os.path.abspath(top) if top and os.path.isdir(top) else REPO
+
+
 def save_diff(path, target):
     """The uncommitted changes of the repository at path (status and diff against HEAD) into target"""
     with open(target, "w", encoding="utf-8") as file:
@@ -277,14 +288,16 @@ def new_id(kind):
     return f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{socket.gethostname().lower()}-{kind}-{secrets.token_hex(2)}"
 
 
-def start(kind, name=None, argv=None, inputs=None, outputs=None, note=None, parent=None, root=None, binary=None, **fields):
-    """Writes the start event of a new run and returns it; saves the diff if the code has uncommitted changes"""
+def start(kind, name=None, argv=None, inputs=None, outputs=None, note=None, parent=None, root=None, binary=None, repository=REPO,
+          **fields):
+    """Writes the start event of a new run and returns it, with the git state of repository (by default the checkout this
+    file lies in, whose code the tools and the self-play loop's steps run); saves the diff if it has uncommitted changes"""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}, one of {', '.join(KINDS)}")
     root = root or registry_root()
     run = Run(new_id(kind), root)
     argv = list(argv if argv is not None else [sys.executable, *sys.argv])
-    repo = repo_state()
+    repo = repo_state(repository)
     event = {"event": "start", "id": run.id, "time": now(), "kind": kind, "name": name, "machine": socket.gethostname(),
              "argv": argv, "command": shlex.join(argv), "cwd": os.getcwd(), "repo": repo,
              "parent": parent if parent is not None else os.environ.get(ENV_PARENT) or None,
@@ -320,7 +333,9 @@ def wrap(kind, command, name=None, note=None, inputs=None, outputs=None, root=No
         command = [os.path.abspath(command[0]), *command[1:]]
     executable = command[0]
     binary = executable if os.path.isfile(executable) and not os.path.basename(executable).lower().startswith("python") else None
-    run = start(kind, name=name, argv=command, inputs=inputs, outputs=outputs, note=note, root=root, binary=binary)
+    # The command's code is that of the checkout it runs in, not necessarily the one this file lies in
+    run = start(kind, name=name, argv=command, inputs=inputs, outputs=outputs, note=note, root=root, binary=binary,
+                repository=working_repository())
     env = dict(os.environ, **{ENV_ID: run.id, ENV_DIRECT: "1", "LANZENBRECHER_RUNS": run.root})
     env.pop(ENV_PARENT, None)
     tail = b""
