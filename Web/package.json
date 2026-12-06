@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/",
-    "vendor": "esbuild node_modules/@discord/embedded-app-sdk/output/index.mjs --bundle --format=esm --minify --legal-comments=eof --outfile=vendor/discord-sdk.js"
+    "vendor": "node tools/vendor.mjs"
+  },
+  "devDependencies": {
+    "@discord/embedded-app-sdk": "2.5.0",
+    "esbuild": "0.28.2"
   }
 }

@@ -75,6 +75,8 @@ test("nobody seated: no start; during a game: no seats to take and no watching",
   const empty = lobbyModel(room({ seats: [null, null, null, null], watchers: [{ member: "a", name: "Ada", connected: true }] }));
   assert.equal(empty.canStart, false);
   assert.equal(empty.status, "Take a seat to start a game.");
+  // A host who watches can't remove themself
+  assert.deepEqual(empty.watchers.map((w) => [w.you, w.canKick]), [[true, false]]);
   const playing = lobbyModel(room({ phase: "playing" }));
   assert.equal(playing.canStart, false);
   assert.equal(playing.canWatch, false);
