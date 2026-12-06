@@ -43,6 +43,9 @@ export function block(min, size) {
   blockers.push({ min, size });
 }
 
+// The areas of the last frame that do something when clicked, with their centers in HUD units (for the self-test)
+export const enabledAreas = () => areas.filter((a) => a.action).map((a) => ({ x: a.min.x + a.size.x / 2, y: a.min.y + a.size.y / 2 }));
+
 export const overHUD = () => areas.some((a) => inside(UIState.hud, a.min, a.size)) || blockers.some((b) => inside(UIState.hud, b.min, b.size));
 
 export function clearInput() {

@@ -10,7 +10,7 @@ import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba } from "./theme.js";
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice } from "./hud.js";
-import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput } from "./input.js";
+import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas } from "./input.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -168,13 +168,67 @@ function connect(canvas) {
     },
   };
 
+  // ?selftest: the page plays its seat itself through its own clicks (like the client's --selftest), choosing at random
+  // among the enabled HUD areas and the board's ghosts, and counts what goes wrong: moves the server refuses, script
+  // errors, turns where nothing can be clicked
+  const selfTest = new URLSearchParams(location.search).has("selftest")
+    ? { clicks: 0, moves: 0, refused: 0, refusedMoves: [], unanswered: 0, errors: 0, stuck: 0, maxStuck: 0, waiting: false, sentAt: 0, lastMove: null, done: false } : null;
+  window.lanzenbrecher.selfTest = selfTest;
+  if (selfTest) {
+    window.addEventListener("error", () => selfTest.errors++);
+    const clickAt = (x, y) => {
+      UIState.mouse = { x, y };
+      render();
+      click(current);
+      selfTest.clicks++;
+      render();
+    };
+    setInterval(() => {
+      // After a move, the next click waits for the view it brings (a move that brings none within 5 s is counted)
+      if (selfTest.waiting && performance.now() - selfTest.sentAt > 5000) {
+        selfTest.unanswered++;
+        selfTest.waiting = false;
+      }
+      if (!current || selfTest.done || selfTest.waiting) return;
+      if (current.end) return (selfTest.done = true);
+      const ours = current.legal || UIState.dialog;
+      if (!ours) return (selfTest.stuck = 0);
+      const u = current.uiScale;
+      const candidates = enabledAreas().map((a) => [a.x * u, a.y * u]);
+      if (current.legal && !UIState.dialog && !current.pendingTrade)
+        for (const p of clickable(current.legal)) {
+          const point = p.kind === "road" ? [(p.left[0] + p.right[0]) / 2, (p.left[1] + p.right[1]) / 2] : p.center;
+          const [cx, cy] = window.lanzenbrecher.screenOf(point);
+          const dpr = window.devicePixelRatio || 1;
+          candidates.push([cx * dpr, cy * dpr]);
+        }
+      if (candidates.length === 0) {
+        selfTest.stuck++;
+        selfTest.maxStuck = Math.max(selfTest.maxStuck, selfTest.stuck);
+        return;
+      }
+      selfTest.stuck = 0;
+      const [x, y] = candidates[Math.floor(Math.random() * candidates.length)];
+      clickAt(x, y);
+    }, 150);
+  }
+
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/web`);
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
-  UIState.send = (move) => socket.send(JSON.stringify({ type: "move", move }));
+  UIState.send = (move) => {
+    if (selfTest) {
+      selfTest.moves++;
+      selfTest.waiting = true;
+      selfTest.sentAt = performance.now();
+      selfTest.lastMove = move;
+    }
+    socket.send(JSON.stringify({ type: "move", move }));
+  };
   socket.addEventListener("message", (message) => {
     const data = JSON.parse(message.data);
     if (data.type === "view") {
       latest = data.view;
+      if (selfTest) selfTest.waiting = false;
       // The human's input belongs to the turn it was made in
       if (!latest.legal) clearInput();
       showMessage("");
@@ -182,7 +236,14 @@ function connect(canvas) {
     } else if (data.type === "ErrorEvent" || data.type === "error") {
       showMessage(data.message);
       // A refused move is a passing note, a refused connection stays
-      if (data.type === "error") setTimeout(() => showMessage(""), 2500);
+      if (data.type === "error") {
+        if (selfTest) {
+          selfTest.refused++;
+          selfTest.refusedMoves.push(JSON.stringify(selfTest.lastMove));
+          selfTest.waiting = false;
+        }
+        setTimeout(() => showMessage(""), 2500);
+      }
     }
   });
   socket.addEventListener("close", () => showMessage("The connection to the match closed. Reload the page to connect again."));
