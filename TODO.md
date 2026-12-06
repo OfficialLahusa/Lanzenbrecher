@@ -1,7 +1,7 @@
 ## Simulator
 - Projekt in Lanzenbrecher umbenannt (2026-11-09; vorher Hexfarer, davor CatanSim; CATAN ist Marke der CATAN GmbH), überall umgestellt, alte Namen werden nicht mehr gelesen (nur Auswertungen erkennen alte Ergebnisse als Hexfarer)
 	- Offen: Cloudflare einrichten (bis dahin antwortet keine der Domains per HTTPS): Zone lanzenbrecher.de, Nameserver und DNSSEC (DS-Eintrag) bei INWX, 2FA; hexfarer.dev und hexfarer.com per Redirect Rule (301, Pfad und Query bleiben) auf lanzenbrecher.de; lanzenbrecher.de bis zur Website auf das GitHub-Repo (Link im README erst mit Website); Email Routing (contact@lanzenbrecher.de)
-	- Später: Cloudflare Tunnel vom Server für Web-Client und Match-Server (wss mit Cloudflare-Zertifikat, kein Fingerprint, keine offenen Ports)
+	- Website/ als statische Seite für Cloudflare Pages (lanzenbrecher.de), das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel. Dienst, Konfiguration und Schritte in Server/deploy. Offen: Pages-Projekt, Tunnel, sudo-Schritte, Datenschutz und Impressum prüfen (Namen, Adressen, Discord-IDs)
 - README deutlich kürzen, Zusatzinfos ggf. anderswohin auslagern
 - Save Files auch mit Handel vollständig, alte Dateien laden richtig => keine neue Version nötig
 	- Offen: Edits und Sitze im Save für Share Links
@@ -28,8 +28,8 @@
 	- Danach, erst wenn die UI im C#-Client fertig ist: Web-Client fürs Spielen, Zuschauen und Editieren (gleiche Farben, Icons und Proportionen; Brett als SVG, UI in HTML/CSS); Spiellogik und Agents bleiben in C# auf dem Simulation Server (SignalR/WebSocket), keine KI im Browser
 		- Stand 2026-12-06: Web/ als Canvas-Port des HUD (Play-Modus, Dialoge, Endbildschirm statt SVG und HTML, so gleicht er dem Client), der Server baut die Sicht pro Seite (WebView, /web) und nimmt Züge als Beschreibungen (WebMoves) => gegen die Screenshots des Clients ~1 % der Pixel abweichend (17 Szenen bei 1920x1080 und 2560x1369), ganze Partien gegen Bots im Browser, Handy-Layout als erste Fassung. Offen: Spectate und Edit, Angebote an Spieler und Gegenangebote, Dialoge fürs Handy
 	- Der C#-Client bleibt die Obermenge (Analyse, Eval-Bar, Playouts), der Web-Client deckt Spielen, Zuschauen und Edit ab; Spielsitz ggf. als Open Seat Agent (dann auch unter fremden Schiedsrichtern), Lobby/Zuschauen/Edit im eigenen Protokoll
-	- Web-Client auch als Discord Activity (Embedded App SDK im iframe, z.B. im Voice-Channel): ein Spielraum pro Activity-Instanz, Spieler per Discord-OAuth, leere Sitze übernehmen Agents; Server per HTTPS erreichbar (URL-Mapping über Discords Proxy, für privates Spielen reicht ein Tunnel zum lokalen Server); dafür relative URLs, alles mitgeliefert (CSP), Layout fürs Handy
-		- Discords Proxy liefert die Seite unter eigenem Origin: /web muss ihn per Name zulassen (wie die Hosts in WebHosts)
+	- Öffentliche Räume und Discord Activity umgesetzt (Branch discord-2026-12-06): Räume mit Code im Link (play.lanzenbrecher.de/K7QX4), Lobby (die ersten vier sitzen, Host wählt Bots, startet, sperrt, entfernt), Bots für leere Sitze und für Abwesende nach 60 s, Discord-Anmeldung und Instanz serverseitig geprüft, Gäste per Link auch in Discord-Räumen, Admin-Seite (/admin) mit allen Räumen
+		- Offen: Discord-App im Developer Portal, SDK per npm vendoren, Live-Test in Discord (Origin, /.proxy, Pfade der Skripte), nicht verteilte Activities starten laut Doku nur Team-Mitglieder
 - Early Return in weitere Action Validation Checks einbauen, um so früh wie möglich zu failen
 - Kommentarsprache vereinheitlichen: nur TODO.md ist deutsch, alles andere (v. a. Code-Kommentare) englisch
 - Hidden Information (bisher sahen Agents alle Hände, VP-Karten und die Dev Bank, die Nets sind darauf trainiert)

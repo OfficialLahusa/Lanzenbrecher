@@ -260,11 +260,14 @@ function openRoom(ctx, hello, back) {
         // Taken: the server sends the next view only now
         socket.send(JSON.stringify({ type: "seen" }));
         ctx.room = data.room;
+        // Back in the lobby: the last game's views are done, the next game shows once its own first view is here
+        if (data.room.phase === "lobby") ctx.nextGame = true;
         showRoom(ctx);
         break;
       case "view":
         socket.send(JSON.stringify({ type: "seen" }));
         if (!ctx.game) ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }));
+        ctx.nextGame = false;
         ctx.game.view(data.view);
         showRoom(ctx);
         break;
@@ -310,7 +313,8 @@ function showRoom(ctx) {
     showLobby(ctx);
     return;
   }
-  if (!ctx.game?.latest) {
+  if (!ctx.game?.latest || ctx.nextGame) {
+    ctx.game?.setActive(false);
     screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "The game is starting..."));
     return;
   }
@@ -340,8 +344,9 @@ function showLobby(ctx) {
       await navigator.clipboard.writeText(link.value);
       copy.textContent = "Copied";
     } catch {
+      // Without the clipboard (some frames don't allow it) the link is selected to copy by hand
       link.focus();
-      copy.textContent = "Press Ctrl+C";
+      copy.textContent = "Selected";
     }
   });
   const invite = el("div", "row", null, link, copy,
