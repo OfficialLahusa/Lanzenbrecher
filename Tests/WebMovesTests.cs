@@ -126,6 +126,10 @@ namespace Tests
             Assert.Equal(state.Settings.TradeOfferLimit, (int)offering["left"]!);
             Assert.Equal(new[] { first, second, third }.Select(s => (int)s).Order(), offering["to"]!.AsArray().Select(s => (int)s!).Order());
             Assert.Null(WebMoves.Legal(state, first)["offer"]);
+            // Nothing in hand, nothing to offer
+            (GameState empty, sbyte broke) = FreeTradeTests.MainPhase(seed: 2);
+            empty.Players[broke].ResourceCards = new CardSet<ResourceCardType>();
+            Assert.Null(WebMoves.Legal(empty, broke)["offer"]);
 
             // An offer to two of them, as the page sends it
             OfferTradeAction offer = Assert.IsType<OfferTradeAction>(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1), first, second)));
@@ -139,6 +143,7 @@ namespace Tests
             Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1))));
             Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, 1), active)));
             Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, -1), Some(ResourceCardType.Ore, 1), first)));
+            Assert.Null(WebMoves.Find(state, active, Offer(Some(ResourceCardType.Lumber, 1), Some(ResourceCardType.Ore, -1), first)));
             Assert.Null(WebMoves.Find(state, first, Offer(Some(ResourceCardType.Ore, 1), Some(ResourceCardType.Lumber, 1), active)));
             FreeTradeTests.Play(state, offer);
 
@@ -163,6 +168,10 @@ namespace Tests
             Assert.IsType<CancelTradeAction>(WebMoves.Find(state, active, new JsonObject { ["kind"] = "withdraw" }));
             ConfirmTradeAction confirm = Assert.IsType<ConfirmTradeAction>(WebMoves.Find(state, active, new JsonObject { ["kind"] = "confirm", ["partner"] = (int)first }));
             Assert.Equal(first, confirm.Partner);
+            // Withdrawn, the next offer of the turn counts the one made
+            GameState withdrawn = new(state);
+            FreeTradeTests.Play(withdrawn, new CancelTradeAction(active));
+            Assert.Equal(state.Settings.TradeOfferLimit - 1, (int)WebMoves.Legal(withdrawn, active)["offer"]!["left"]!);
 
             // The open offer's view shows the counteroffer in the offerer's terms (read as the text the page gets)
             JsonObject view = JsonNode.Parse(WebView.TradeView(state.Turn.PendingTrade!).ToJsonString())!.AsObject();
