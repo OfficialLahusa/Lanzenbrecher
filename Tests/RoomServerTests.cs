@@ -787,7 +787,8 @@ namespace Tests
             string code = (string)(await Expect(ada, "joined"))["code"]!;
             await Expect(ada, "room");
             await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
-            Assert.Equal("The game couldn't start: No value net.", (string?)(await Expect(ada, "error"))["message"]);
+            // Without the reason, which may name the server's files: that goes to its log
+            Assert.Equal("The game couldn't start. Try again in a moment.", (string?)(await Expect(ada, "error"))["message"]);
             Assert.Equal("lobby", (string?)(await Expect(ada, "room"))["phase"]);
             Assert.Null(server.Rooms!.MatchOf(code));
         }

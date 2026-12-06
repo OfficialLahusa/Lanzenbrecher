@@ -475,7 +475,8 @@ namespace Simulation
             }
             catch (Exception e)
             {
-                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent($"The view failed: {e.Message}")));
+                Console.WriteLine($"Room {room.Code}: a page's view failed: {e}");
+                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent("Something went wrong with this page. Reload it to come back.")));
                 page.Closing.Cancel();
             }
             finally
@@ -564,11 +565,13 @@ namespace Simulation
             }
             catch (Exception e)
             {
-                // The room goes back to its lobby, where the host may try again
+                // The room goes back to its lobby, where the host may try again. What went wrong goes to the server's log,
+                // not to a public page
                 match?.Dispose();
                 entry.Room.CancelStart();
                 Signal(entry);
-                return $"The game couldn't start: {e.Message}";
+                Console.WriteLine($"Room {entry.Room.Code}: the game couldn't start: {e.Message}");
+                return "The game couldn't start. Try again in a moment.";
             }
             // The room may have closed meanwhile (an admin, the server stopping, nobody left): then the new game goes too
             Match? old = null;
