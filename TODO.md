@@ -31,7 +31,8 @@
 	- Öffentliche Räume und Discord Activity umgesetzt (Branch discord-2026-12-06): Räume mit Code im Link (play.lanzenbrecher.de/K7QX4), Lobby (die ersten vier sitzen, Host wählt Bots, startet, sperrt, entfernt), Bots für leere Sitze und für Abwesende nach 60 s, Discord-Anmeldung und Instanz serverseitig geprüft, Gäste per Link auch in Discord-Räumen, Admin-Seite (/admin) mit allen Räumen
 		- Discord-SDK 2.5.0 per npm und esbuild in Web/vendor (Lizenzen daneben), Seitenlogik per node --test
 		- Offen: Discord-App im Developer Portal, Live-Test in Discord (Origin, /.proxy, Pfade der Skripte), nicht verteilte Activities starten laut Doku nur Team-Mitglieder
-		- Offen: Raum-Links, die in Discord die Activity öffnen (discord.com/activities/APP?custom_id=CODE, shareLink im SDK)
+		- Discord-Links zu einer Partie (discord.com/activities/APP?custom_id=CODE): in Discord per Teilen-Dialog, im Browser zum Kopieren, neue Instanzen kommen in die offene Partie
+		- Admin-Seite spart Ressourcen: Bot-Stufen für Spieler abschaltbar (laufende Partien wechseln mit), neue Partien pausierbar, alle Lobbys oder alle Räume schließen, in server.json gespeichert
 - Early Return in weitere Action Validation Checks einbauen, um so früh wie möglich zu failen
 - Kommentarsprache vereinheitlichen: nur TODO.md ist deutsch, alles andere (v. a. Code-Kommentare) englisch
 - Hidden Information (bisher sahen Agents alle Hände, VP-Karten und die Dev Bank, die Nets sind darauf trainiert)

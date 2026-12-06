@@ -46,7 +46,10 @@ namespace Server
             await using SimulationServer server = await SimulationServer.StartAsync(match, config, path);
             console.Server = server;
 
-            Console.WriteLine($"Lanzenbrecher server listening on {(server.Secure ? "wss" : "ws")}://{config.BindAddress}:{server.Port}{Protocol.Path}. Type help for the commands.");
+            // Without the server's own match (ServeMatch off) only the rooms answer, so no match address is named
+            Console.WriteLine(config.ServeMatch
+                ? $"Lanzenbrecher server listening on {(server.Secure ? "wss" : "ws")}://{config.BindAddress}:{server.Port}{Protocol.Path}. Type help for the commands."
+                : $"Lanzenbrecher server listening on {config.BindAddress}:{server.Port}, without its own match. Type help for the commands.");
             if (server.CertificateFingerprint is string fingerprint)
                 Console.WriteLine($"Certificate fingerprint (clients enter it to trust this server): {fingerprint}");
             if (server.Rooms != null)
