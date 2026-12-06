@@ -1,7 +1,8 @@
 ## Simulator
 - Projekt in Lanzenbrecher umbenannt (2026-11-09; vorher Hexfarer, davor CatanSim; CATAN ist Marke der CATAN GmbH), überall umgestellt, alte Namen werden nicht mehr gelesen (nur Auswertungen erkennen alte Ergebnisse als Hexfarer)
-	- Offen: Cloudflare einrichten (bis dahin antwortet keine der Domains per HTTPS): Zone lanzenbrecher.de, Nameserver und DNSSEC (DS-Eintrag) bei INWX, 2FA; hexfarer.dev und hexfarer.com per Redirect Rule (301, Pfad und Query bleiben) auf lanzenbrecher.de; lanzenbrecher.de bis zur Website auf das GitHub-Repo (Link im README erst mit Website); Email Routing (contact@lanzenbrecher.de)
-	- Website/ als statische Seite für Cloudflare Pages (lanzenbrecher.de), das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel. Dienst, Konfiguration und Schritte in Server/deploy. Offen: Pages-Projekt, Tunnel, sudo-Schritte, Datenschutz und Impressum prüfen (Namen, Adressen, Discord-IDs)
+	- Cloudflare eingerichtet (2026-12-06): lanzenbrecher.de mit DNSSEC, hexfarer.dev und hexfarer.com per 301 auf lanzenbrecher.de, Email Routing für contact@lanzenbrecher.de (Senden offen)
+	- Website/ als Worker-Assets (wrangler.jsonc) auf lanzenbrecher.de, das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel, Access vor /admin. Dienst, Konfiguration und Schritte in Server/deploy. Offen: Datenschutz und Impressum prüfen (Namen, Adressen, Discord-IDs)
+	- Dringend: Discord-Artwork (Cover 16:9 und 13:11, Embedded Background 16:9, je mindestens 1024 px), App-Icon (mindestens 512 px) und ein Projekt-Icon (Favicon für lanzenbrecher.de und play.lanzenbrecher.de, README, Hugging Face)
 - README deutlich kürzen, Zusatzinfos ggf. anderswohin auslagern
 - Save Files auch mit Handel vollständig, alte Dateien laden richtig => keine neue Version nötig
 	- Offen: Edits und Sitze im Save für Share Links
