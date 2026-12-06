@@ -1,0 +1,404 @@
+// The public rooms on the page: the start page (a new game, or a game's code), a room's link (/K7QX4), the Discord activity,
+// then the room's lobby and its game. The screens around the game are HTML in the client's colors and fonts (the client
+// has no lobby to match); the game is the canvas, shown while one runs. Every name comes from a visitor, so names are only
+// ever set as text, never as HTML.
+
+import { createGame, showMessage } from "./main.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength } from "./roomlogic.js";
+import { signInWithDiscord, openDiscordInvite } from "./discord.js";
+
+const SeatNames = ["Blue", "Red", "Green", "Orange"];
+const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
+const SeatOnFill = ["#fff", "#fff", "rgb(40, 30, 0)", "rgb(40, 30, 0)"];
+const SeatText = ["rgb(111, 140, 255)", "rgb(255, 96, 96)", "rgb(62, 240, 62)", "rgb(254, 168, 1)"];
+const NameKey = "lanzenbrecher.name", SecretKey = "lanzenbrecher.guest";
+
+// The client's menu (GameScreen.Menu.cs): its panel, buttons, toggles and the mode switch's segments
+const Style = `
+canvas[hidden] { display: none !important; }
+.rooms { position: fixed; inset: 0; overflow-y: auto; display: flex; align-items: flex-start; justify-content: center;
+  padding: calc(40px + var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px))) 12px
+           calc(40px + var(--discord-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  color: rgb(201, 214, 245); font: 15px "OS Regular", system-ui, sans-serif; }
+.rooms[hidden] { display: none; }
+.rooms .panel { width: min(560px, 100%); background: rgba(15, 33, 86, 0.98); border: 2px solid rgb(68, 96, 159); border-radius: 16px;
+  box-shadow: 0 0 28px rgba(68, 96, 159, 0.45); padding: 24px 28px 28px; }
+.rooms h1 { font: 36px "OS ExtraBold", system-ui, sans-serif; color: #fff; text-align: center; margin: 6px 0 4px; }
+.rooms h2 { font: 22px "OS Bold", system-ui, sans-serif; color: #fff; margin: 0 0 6px; letter-spacing: 0.5px; }
+.rooms .lead { color: rgb(159, 176, 216); margin: 0 0 22px; }
+.rooms .center { text-align: center; }
+.rooms .brand { font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(111, 128, 168); margin-bottom: 10px; }
+.rooms label { display: block; font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(201, 214, 245); margin: 14px 0 6px; }
+.rooms input { width: 100%; box-sizing: border-box; background: rgb(26, 44, 99); border: 1px solid rgb(68, 96, 159); border-radius: 12px;
+  color: #fff; font: 17px "OS SemiBold", system-ui, sans-serif; padding: 10px 14px; outline: none; }
+.rooms input:focus { border-color: rgb(127, 162, 255); }
+.rooms input.code { text-transform: uppercase; letter-spacing: 4px; font-family: "OS Bold", system-ui, sans-serif; }
+.rooms button { background: rgb(26, 44, 99); border: 2px solid rgb(68, 96, 159); border-radius: 12px; color: #fff;
+  font: 15px "OS Bold", system-ui, sans-serif; padding: 8px 16px; cursor: pointer; }
+.rooms button:hover:not(:disabled) { filter: brightness(1.12); }
+.rooms button:disabled { opacity: 0.42; cursor: default; }
+.rooms button.primary { background: rgb(42, 91, 215); border-color: rgb(127, 162, 255); font-size: 17px; padding: 11px 22px; }
+.rooms button.wide { width: 100%; margin-top: 18px; }
+.rooms button.small { font-size: 13px; padding: 4px 10px; border-radius: 9px; }
+.rooms button.danger { background: transparent; border-color: rgb(150, 70, 80); color: rgb(255, 170, 170); }
+.rooms .row { display: flex; gap: 10px; align-items: center; }
+.rooms .row > input { flex: 1; }
+.rooms .or { display: flex; align-items: center; gap: 12px; color: rgb(111, 128, 168); margin: 24px 0 4px; }
+.rooms .or::before, .rooms .or::after { content: ""; flex: 1; border-top: 1px solid rgb(44, 69, 136); }
+.rooms .error { color: rgb(255, 150, 150); min-height: 20px; margin-top: 10px; }
+.rooms .foot { margin-top: 22px; text-align: center; color: rgb(111, 128, 168); }
+.rooms a { color: rgb(127, 162, 255); }
+.rooms .section { font: 13px "OS Bold", system-ui, sans-serif; color: rgb(111, 128, 168); text-transform: uppercase; letter-spacing: 0.8px;
+  margin: 22px 0 8px; }
+.rooms .seat { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid rgb(44, 69, 136); padding: 4px 0; flex-wrap: wrap; }
+.rooms .seat:first-of-type { border-top: none; }
+.rooms .disc { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font: 15px "OS Bold", system-ui, sans-serif; flex: none; }
+.rooms .color { font: 15px "OS SemiBold", system-ui, sans-serif; width: 58px; flex: none; }
+.rooms .who { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 8px; overflow: hidden; }
+.rooms .who .name { color: #fff; font: 15px "OS SemiBold", system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rooms .muted { color: rgb(159, 176, 216); }
+.rooms .faint { color: rgb(111, 128, 168); }
+.rooms .tag { font: 12px "OS SemiBold", system-ui, sans-serif; border: 1px solid rgb(44, 69, 136); background: rgb(26, 44, 99); border-radius: 999px;
+  padding: 1px 8px; color: rgb(201, 214, 245); flex: none; }
+.rooms .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.rooms .segments { display: inline-flex; background: rgb(15, 33, 86); border: 1px solid rgb(44, 69, 136); border-radius: 19px; padding: 3px; gap: 2px; }
+.rooms .segments button { border: none; border-radius: 15px; background: transparent; color: rgb(159, 176, 216); padding: 6px 18px; }
+.rooms .segments button.active { background: rgb(255, 165, 0); color: rgb(58, 38, 0); }
+.rooms .controls { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
+.rooms .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; color: rgb(201, 214, 245); margin: 0; font-family: "OS Regular", system-ui, sans-serif; }
+.rooms .toggle input { width: 18px; height: 18px; accent-color: rgb(42, 91, 215); }
+@media (max-width: 480px) {
+  .rooms .panel { padding: 18px 16px 22px; }
+  .rooms .color { display: none; }
+  .rooms .seat { gap: 10px; }
+}
+.room-extra { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--discord-safe-area-inset-bottom, 0px)); display: flex; gap: 10px;
+  align-items: center; font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(201, 214, 245); background: rgba(15, 33, 86, 0.96);
+  border: 2px solid rgb(68, 96, 159); border-radius: 14px; padding: 8px 12px; }
+.room-extra[hidden] { display: none; }
+.room-extra button { background: rgb(42, 91, 215); border: 2px solid rgb(127, 162, 255); border-radius: 12px; color: #fff; font: 15px "OS Bold", system-ui, sans-serif;
+  padding: 7px 16px; cursor: pointer; }
+`;
+
+// An element with its class and text, and its children
+function el(tag, className, text, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  for (const child of children) if (child) node.append(child);
+  return node;
+}
+
+function button(label, onClick, className = "", disabled = false) {
+  const b = el("button", className, label);
+  b.type = "button";
+  b.disabled = disabled;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// The browser's storage may be off (or missing in Discord's frame): then nothing is kept
+function stored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function store(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Kept for this visit only
+  }
+}
+
+// The guest's secret, made once per browser: it brings a reload (or a closed tab) back to the same seat
+function guestSecret() {
+  let secret = stored(SecretKey);
+  if (!secret || !/^[A-Za-z0-9_-]{16,128}$/.test(secret)) {
+    secret = newSecret((n) => crypto.getRandomValues(new Uint8Array(n)));
+    store(SecretKey, secret);
+  }
+  return secret;
+}
+
+export function startRooms(canvas, config, discord) {
+  const style = document.createElement("style");
+  style.textContent = Style;
+  document.head.append(style);
+  const root = el("div", "rooms");
+  const extra = el("div", "room-extra");
+  extra.hidden = true;
+  document.body.append(root, extra);
+  canvas.hidden = true;
+  const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null };
+  window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
+  const name = stored(NameKey);
+  if (discord) startDiscord(ctx);
+  // A room's link with a name known from before goes straight in (a reload, or the next game with the same friends)
+  else if (config.room && name) openRoom(ctx, { type: "hello", room: config.room, name, secret: guestSecret() }, (m) => showJoin(ctx, config.room, m));
+  else if (config.room) showJoin(ctx, config.room);
+  else showStart(ctx);
+}
+
+function screen(ctx, ...children) {
+  ctx.root.hidden = false;
+  ctx.root.replaceChildren(el("div", "panel", null, ...children));
+}
+
+function nameField(id) {
+  const input = el("input");
+  input.id = id;
+  input.maxLength = MaxNameLength;
+  input.autocomplete = "nickname";
+  input.placeholder = "Your name";
+  input.value = stored(NameKey) ?? "";
+  return input;
+}
+
+function takeName(input) {
+  const name = cleanName(input.value);
+  if (name) store(NameKey, name);
+  return name;
+}
+
+// A new game, or a game's code
+function showStart(ctx, message = "") {
+  const name = nameField("room-name");
+  const code = el("input", "code");
+  code.maxLength = CodeLength;
+  code.placeholder = "Code";
+  code.autocapitalize = "characters";
+  code.spellcheck = false;
+  const error = el("div", "error", message);
+  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m)), "primary wide");
+  const join = () => {
+    const room = normalizeCode(code.value);
+    if (!room) {
+      error.textContent = "A game's code has five letters and digits, like K7QX4.";
+      return;
+    }
+    openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m));
+  };
+  code.addEventListener("keydown", (event) => event.key === "Enter" && join());
+  const about = el("a", null, "What is Lanzenbrecher?");
+  about.href = "https://lanzenbrecher.de";
+  about.target = "_blank";
+  about.rel = "noopener";
+  screen(ctx,
+    el("h1", null, "Lanzenbrecher"),
+    el("p", "lead center", "Play against strong bots, alone or with friends."),
+    el("label", null, "Your name"), name,
+    create,
+    el("div", "or", "or join a game"),
+    el("div", "row", null, code, button("Join", join)),
+    error,
+    el("div", "foot", null, about));
+}
+
+// A room's link: a name, then in
+function showJoin(ctx, room, message = "") {
+  const name = nameField("room-name");
+  const join = () => openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, (m) => showJoin(ctx, room, m));
+  name.addEventListener("keydown", (event) => event.key === "Enter" && join());
+  const elsewhere = el("a", null, "Open a new game instead");
+  elsewhere.href = "/";
+  screen(ctx,
+    el("div", "brand center", "Lanzenbrecher"),
+    el("h1", null, `Game ${room}`),
+    el("p", "lead center", "Pick the name the others will see."),
+    el("label", null, "Your name"), name,
+    button("Join", join, "primary wide"),
+    el("div", "error", message),
+    el("div", "foot", null, elsewhere));
+  name.focus();
+}
+
+async function startDiscord(ctx) {
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "Signing in through Discord..."));
+  try {
+    if (!ctx.config.discordClientId) throw new Error("This server has no Discord activity.");
+    const signedIn = await signInWithDiscord(ctx.config.discordClientId);
+    ctx.sdk = signedIn.sdk;
+    openRoom(ctx, { type: "hello", discord: { accessToken: signedIn.accessToken, instanceId: signedIn.instanceId } }, (m) => showFailure(ctx, m));
+  } catch (error) {
+    showFailure(ctx, error.message ?? String(error));
+  }
+}
+
+function showFailure(ctx, message) {
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", "Can't open the game"), el("p", "lead center", message),
+    button("Try again", () => location.reload(), "primary wide"));
+}
+
+function send(ctx, message) {
+  if (ctx.socket?.readyState === WebSocket.OPEN) ctx.socket.send(JSON.stringify(message));
+}
+
+// The room's connection: the hello, then the room's views (the lobby) and the game's views until it closes. back shows
+// the screen the hello came from again, with the reason the server refused it.
+function openRoom(ctx, hello, back) {
+  const prefix = ctx.discord ? "/.proxy" : "";
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${prefix}/room`);
+  ctx.socket = socket;
+  let joined = false, reason = null;
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "Connecting..."));
+  socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
+  socket.addEventListener("message", (event) => {
+    const data = JSON.parse(event.data);
+    switch (data.type) {
+      case "joined":
+        joined = true;
+        ctx.link = data.link;
+        // The link of the room in the address bar, to share and to come back to (Discord's frame keeps its own)
+        if (!ctx.discord && location.pathname !== `/${data.code}`) history.replaceState(null, "", `/${data.code}`);
+        break;
+      case "room":
+        // Taken: the server sends the next view only now
+        socket.send(JSON.stringify({ type: "seen" }));
+        ctx.room = data.room;
+        showRoom(ctx);
+        break;
+      case "view":
+        socket.send(JSON.stringify({ type: "seen" }));
+        if (!ctx.game) ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }));
+        ctx.game.view(data.view);
+        showRoom(ctx);
+        break;
+      case "error":
+        if (ctx.game && ctx.room?.phase === "playing") ctx.game.refused(data.message);
+        else showMessage(data.message, { passing: true });
+        break;
+      case "ErrorEvent":
+        reason = data.message;
+        break;
+      case "ClosedEvent":
+        reason = data.reason;
+        break;
+    }
+  });
+  socket.addEventListener("close", () => {
+    ctx.socket = null;
+    if (!joined) {
+      back(reason ?? "The server can't be reached right now.");
+      return;
+    }
+    ctx.game?.setActive(false);
+    ctx.extra.hidden = true;
+    showGone(ctx, reason ?? "The connection to the game closed.");
+  });
+}
+
+function showGone(ctx, reason) {
+  const fresh = el("a", null, "Open a new game");
+  fresh.href = "/";
+  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", ctx.room ? `Game ${ctx.room.code}` : "The game"),
+    el("p", "lead center", reason), button("Connect again", () => location.reload(), "primary wide"),
+    ctx.discord ? null : el("div", "foot", null, fresh));
+}
+
+// The lobby while the room is in it, the game while one runs (with the host's way back once it has ended)
+function showRoom(ctx) {
+  const room = ctx.room;
+  if (!room) return;
+  if (room.phase === "lobby") {
+    ctx.game?.setActive(false);
+    ctx.extra.hidden = true;
+    showLobby(ctx);
+    return;
+  }
+  if (!ctx.game?.latest) {
+    screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "The game is starting..."));
+    return;
+  }
+  ctx.root.hidden = true;
+  ctx.game.setActive(true);
+  const ended = ctx.game.latest.end != null;
+  const isHost = room.host === room.you;
+  ctx.extra.hidden = !ended;
+  if (ended)
+    ctx.extra.replaceChildren(isHost
+      ? button("Back to the lobby", () => send(ctx, { type: "room", do: "lobby" }))
+      : el("span", null, "The host takes everyone back to the lobby for the next game."));
+}
+
+function showLobby(ctx) {
+  const room = ctx.room;
+  const model = lobbyModel(room);
+  const command = (what, extra = {}) => send(ctx, { type: "room", do: what, ...extra });
+
+  // The link to share, copied with a click; in Discord also Discord's own invite
+  const link = el("input");
+  link.readOnly = true;
+  link.value = room.link ?? ctx.link ?? "";
+  link.addEventListener("focus", () => link.select());
+  const copy = button("Copy link", async () => {
+    try {
+      await navigator.clipboard.writeText(link.value);
+      copy.textContent = "Copied";
+    } catch {
+      link.focus();
+      copy.textContent = "Press Ctrl+C";
+    }
+  });
+  const invite = el("div", "row", null, link, copy,
+    ctx.sdk?.guildId ? button("Invite from Discord", () => openDiscordInvite(ctx.sdk)) : null);
+
+  const seats = model.seats.map((s) => {
+    const disc = el("span", "disc", s.seat + 1);
+    disc.style.background = SeatFill[s.seat];
+    disc.style.color = SeatOnFill[s.seat];
+    const color = el("span", "color", SeatNames[s.seat]);
+    color.style.color = SeatText[s.seat];
+    let who;
+    if (s.open) who = el("span", "who", null, el("span", "faint", "Open: a bot plays it"));
+    else {
+      const dot = el("span", "dot");
+      dot.style.background = s.connected ? "rgb(80, 220, 120)" : "rgb(111, 128, 168)";
+      dot.title = s.connected ? "Connected" : "Away";
+      who = el("span", "who", null, dot, el("span", "name", s.name), s.you ? el("span", "tag", "you") : null,
+        s.member === room.host ? el("span", "tag", "host") : null, s.discord ? el("span", "tag", "Discord") : null);
+    }
+    const actions = el("span", "row");
+    if (s.canTake) actions.append(button(model.mySeat === null ? "Sit here" : "Move here", () => command("seat", { seat: s.seat }), "small"));
+    if (s.you && model.canWatch) actions.append(button("Watch instead", () => command("watch"), "small"));
+    if (s.canKick) actions.append(button("Remove", () => command("kick", { member: s.member }), "small danger"));
+    return el("div", "seat", null, disc, color, who, actions);
+  });
+
+  const watchers = model.watchers.map((w) => {
+    const dot = el("span", "dot");
+    dot.style.background = w.connected ? "rgb(80, 220, 120)" : "rgb(111, 128, 168)";
+    return el("div", "seat", null, el("span", "who", null, dot, el("span", "name", w.name), w.you ? el("span", "tag", "you") : null,
+      w.member === room.host ? el("span", "tag", "host") : null, w.discord ? el("span", "tag", "Discord") : null),
+      w.canKick ? button("Remove", () => command("kick", { member: w.member }), "small danger") : null);
+  });
+
+  // The host picks the bots and may lock the room; the others see the choice
+  let controls;
+  if (model.isHost) {
+    const segments = el("span", "segments", null, ...room.botLevels.map((level) =>
+      button(levelLabel(level), () => command("bots", { level }), level === room.bots ? "active" : "")));
+    const lock = el("input");
+    lock.type = "checkbox";
+    lock.checked = room.locked;
+    lock.addEventListener("change", () => command(lock.checked ? "lock" : "unlock"));
+    controls = el("div", "controls", null, el("span", "row", null, el("span", "muted", "Bots"), segments),
+      el("label", "toggle", null, lock, el("span", null, "Nobody new can join")));
+  } else {
+    controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}${room.locked ? ". The room is locked." : ""}`));
+  }
+
+  screen(ctx,
+    el("div", "brand", "Lanzenbrecher"),
+    el("h2", null, `Game ${room.code}`),
+    el("p", "lead", model.status),
+    el("div", "section", "Invite"), invite,
+    el("div", "section", "Seats"), ...seats,
+    watchers.length ? el("div", "section", "Watching") : null, ...watchers,
+    el("div", "section", "Game"), controls,
+    model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null);
+}

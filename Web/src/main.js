@@ -2,6 +2,8 @@
 // board through the map view, the dice, then the HUD scaled by the UI scale.
 //  - ?view=URL draws a view the C# client wrote with --export-view once, at the size it was written for (the comparison
 //    with the client's screenshots)
+//  - on a server with rooms (the configuration the server puts in the page says so), and in the Discord activity, the
+//    rooms take over (rooms.js): the start page, a room's link, the lobby, then the game
 //  - otherwise the page connects to the server that served it (/web) and draws each view it sends, laid out for the
 //    window in device pixels as the client lays out its window. The URL's fragment names the role and the token
 //    (#role=player&token=...; without a token a spectator, if the match lets anyone watch). It is cleared at once and kept
@@ -14,6 +16,7 @@ import { drawHUD, drawDice } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas } from "./input.js";
+import { startRooms } from "./rooms.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -86,7 +89,7 @@ export function fitBoard(board, width, height, scale) {
 // The note over the page: a refused move passes after a while, a refused or closed connection stays. A passing note is
 // cleared only by its own timer, so it can't clear a later one.
 let noteId = 0, noteSticky = false;
-function showMessage(text, { sticky = false, passing = false } = {}) {
+export function showMessage(text, { sticky = false, passing = false } = {}) {
   let box = document.getElementById("message");
   if (!box) {
     box = document.createElement("div");
@@ -158,16 +161,15 @@ function takeLogin() {
   }
 }
 
-function connect(canvas, login) {
-  const role = { player: "Player", admin: "Admin", spectator: "Spectator" }[login.role ?? "spectator"] ?? "Spectator";
-  const seat = login.seat != null ? Number(login.seat) - 1 : null;
-  const hello = { type: "Hello", name: login.name ?? "Browser", token: login.token ?? null, role, seat, sessionId: null, version: ProtocolVersion };
-
-  let latest = null, current = null, closed = false, closingReason = null;
+// The game on the canvas: draws each view it is given, takes the mouse and keys, and sends the human's moves with sendMove.
+// The connection around it is the caller's (/web with a token here, a room in rooms.js). While inactive (a room's lobby
+// over it) it draws nothing and takes no keys.
+export function createGame(canvas, sendMove) {
+  let latest = null, current = null, closed = false, closingReason = null, active = true;
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   const started = performance.now();
   const render = () => {
-    if (!latest) return;
+    if (!latest || !active) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
     const view = layoutFor(latest, width, height);
@@ -231,6 +233,7 @@ function connect(canvas, login) {
     render();
   });
   window.addEventListener("keydown", (event) => {
+    if (!active) return;
     key(current, event);
     render();
   });
@@ -312,10 +315,7 @@ function connect(canvas, login) {
     }, 150);
   }
 
-  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/web`);
-  socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
   UIState.send = (move) => {
-    if (socket.readyState !== WebSocket.OPEN) return;
     if (selfTest) {
       selfTest.moves++;
       selfTest.waiting = true;
@@ -323,15 +323,12 @@ function connect(canvas, login) {
       selfTest.sentVersion = latest?.stateVersion ?? null;
       selfTest.lastMove = move;
     }
-    socket.send(JSON.stringify({ type: "move", move }));
+    sendMove(move);
   };
-  socket.addEventListener("message", (message) => {
-    const data = JSON.parse(message.data);
-    if (data.type === "view") {
-      // The server builds the next view only once this one is taken, so a slow connection gets the latest position next
-      // instead of a backlog of old ones
-      socket.send(JSON.stringify({ type: "seen" }));
-      latest = data.view;
+  return {
+    // A view of the game
+    view(view) {
+      latest = view;
       // The human's input belongs to the position it was made in: a move, an undo or a new game drops it, as in the
       // client (AfterPositionChanged); the end screen closed with "Look at the board" opens again for the next game
       if (latest.stateVersion !== stateVersion) {
@@ -342,43 +339,92 @@ function connect(canvas, login) {
       if (!latest.end) UIState.endDismissed = false;
       showMessage("");
       render();
-    } else if (data.type === "error") {
-      // A refused move or the match's error: a passing note
-      showMessage(data.message, { passing: true });
+    },
+    // A refused move or the match's error: a passing note
+    refused(message) {
+      showMessage(message, { passing: true });
       if (selfTest && selfTest.waiting) {
         selfTest.refused++;
         selfTest.refusedMoves.push(JSON.stringify(selfTest.lastMove));
         selfTest.waiting = false;
       }
-    } else if (data.type === "ErrorEvent") {
-      // A refused login or a view the server couldn't build, which the server closes the connection after
-      closingReason = data.message;
+    },
+    // Why the connection is ending (a refused login, a kick, the server stopping), kept after it closed
+    ending(reason) {
+      closingReason = reason;
       showMessage(closingReason, { sticky: true });
-    } else if (data.type === "ClosedEvent") {
-      // A kick, a revoked token, the server stopping
-      closingReason = `The match closed the connection: ${data.reason}`;
-      showMessage(closingReason, { sticky: true });
-    }
+    },
+    closed() {
+      closed = true;
+      if (selfTest) selfTest.closed = selfTest.done = true;
+      // The reason the server gave stays, with what to do
+      const reason = closingReason ? `${closingReason.replace(/\.$/, "")}.` : "The connection to the match closed.";
+      showMessage(`${reason} Reload the page to connect again.`, { sticky: true });
+      render();
+    },
+    // Shown with the game, or hidden under a room's lobby
+    setActive(on) {
+      active = on;
+      canvas.hidden = !on;
+      if (on) render();
+    },
+    get latest() {
+      return latest;
+    },
+  };
+}
+
+// The page's own connection to the server's one match (/web), with the token of its fragment
+function connect(canvas, login) {
+  const role = { player: "Player", admin: "Admin", spectator: "Spectator" }[login.role ?? "spectator"] ?? "Spectator";
+  const seat = login.seat != null ? Number(login.seat) - 1 : null;
+  const hello = { type: "Hello", name: login.name ?? "Browser", token: login.token ?? null, role, seat, sessionId: null, version: ProtocolVersion };
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/web`);
+  const game = createGame(canvas, (move) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "move", move }));
   });
-  socket.addEventListener("close", () => {
-    closed = true;
-    if (selfTest) selfTest.closed = selfTest.done = true;
-    // The reason the server gave stays, with what to do
-    const reason = closingReason ? `${closingReason.replace(/\.$/, "")}.` : "The connection to the match closed.";
-    showMessage(`${reason} Reload the page to connect again.`, { sticky: true });
-    render();
+  socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
+  socket.addEventListener("message", (message) => {
+    const data = JSON.parse(message.data);
+    if (data.type === "view") {
+      // The server builds the next view only once this one is taken, so a slow connection gets the latest position next
+      // instead of a backlog of old ones
+      socket.send(JSON.stringify({ type: "seen" }));
+      game.view(data.view);
+    } else if (data.type === "error") game.refused(data.message);
+    // A refused login or a view the server couldn't build, which the server closes the connection after
+    else if (data.type === "ErrorEvent") game.ending(data.message);
+    // A kick, a revoked token, the server stopping
+    else if (data.type === "ClosedEvent") game.ending(`The match closed the connection: ${data.reason}`);
   });
+  socket.addEventListener("close", () => game.closed());
+}
+
+// What the server tells the page in the page itself (WebPage): the build, whether there are rooms, the room of a link, the
+// Discord app. Empty for a page opened otherwise (the comparison's harness).
+function pageConfig() {
+  try {
+    return JSON.parse(document.getElementById("lanzenbrecher-config")?.textContent ?? "{}");
+  } catch {
+    return {};
+  }
 }
 
 async function main() {
   const params = new URLSearchParams(location.search);
   // The login first, before anything can fail: the token leaves the address bar even if the fonts don't load
   const login = takeLogin();
-  const res = params.get("res") ?? "res";
+  const config = pageConfig();
+  // Discord opens the activity with its frame's ID in the query
+  const discord = params.has("frame_id");
+  // In Discord the fonts and the atlas come through Discord's proxy, under its prefix
+  const res = params.get("res") ?? (discord ? "/.proxy/res" : "res");
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   const canvas = document.getElementById("screen");
   const viewUrl = params.get("view");
   if (viewUrl) await drawOnce(canvas, viewUrl);
+  // A token in the fragment (or kept from one) still opens the server's own match
+  else if ((config.rooms || discord) && !login.token) startRooms(canvas, config, discord);
   else connect(canvas, login);
 }
 

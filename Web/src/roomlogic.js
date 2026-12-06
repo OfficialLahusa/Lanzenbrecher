@@ -1,0 +1,67 @@
+// The rooms' rules as the page needs them, apart from the page itself: codes as typed or taken from a link, the guest's
+// secret, and what the lobby offers the member whose page it is (which seats they can take, what the host can do). Mirrors
+// RoomCodes and Room on the server. No DOM, so node --test checks it (Web/test).
+
+export const CodeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+export const CodeLength = 5;
+export const SeatCount = 4;
+export const MaxNameLength = 24;
+
+// The code in a text as typed (either case, spaces around it), or null if it isn't one
+export function normalizeCode(text) {
+  const code = String(text ?? "").trim().toUpperCase();
+  return code.length === CodeLength && [...code].every((c) => CodeAlphabet.includes(c)) ? code : null;
+}
+
+// A new secret that brings a guest back to their seat: 24 random bytes as URL-safe base64, 32 characters
+export function newSecret(randomBytes) {
+  let binary = "";
+  for (const byte of randomBytes(24)) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+// A name as the server keeps it: no control or formatting characters, at most 24 characters
+export function cleanName(text) {
+  const clean = [...String(text ?? "")].filter((c) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(c)).join("").trim();
+  return [...clean].slice(0, MaxNameLength).join("").trim();
+}
+
+export const levelLabel = (level) => (level ? level[0].toUpperCase() + level.slice(1) : "");
+
+// What the lobby shows its member: the seats with who sits there and what the member can do about each, the watchers, the
+// host's controls and a line on what happens next
+export function lobbyModel(room) {
+  const you = room.you;
+  const isHost = room.host === you;
+  const lobby = room.phase === "lobby";
+  const everyone = [...room.seats.filter(Boolean), ...room.watchers];
+  const hostName = everyone.find((m) => m.member === room.host)?.name ?? null;
+  const mySeat = room.seats.findIndex((s) => s?.member === you);
+  const seated = room.seats.filter(Boolean).length;
+  const seats = room.seats.map((s, seat) => ({
+    seat,
+    member: s?.member ?? null,
+    name: s?.name ?? null,
+    connected: s?.connected ?? false,
+    discord: s?.discord ?? false,
+    you: s != null && s.member === you,
+    open: s == null,
+    canTake: s == null && lobby,
+    canKick: isHost && s != null && s.member !== you,
+  }));
+  const watchers = room.watchers.map((w) => ({ ...w, you: w.member === you, canKick: isHost && w.member !== you }));
+  let status;
+  if (!lobby) status = "The game is running.";
+  else if (isHost) status = seated > 0 ? "Start when everyone is in. Empty seats get bots." : "Take a seat to start a game.";
+  else status = `Waiting for ${hostName ?? "the host"} to start.`;
+  return {
+    isHost,
+    hostName,
+    mySeat: mySeat >= 0 ? mySeat : null,
+    seats,
+    watchers,
+    canWatch: mySeat >= 0 && lobby,
+    canStart: isHost && lobby && seated > 0,
+    status,
+  };
+}
