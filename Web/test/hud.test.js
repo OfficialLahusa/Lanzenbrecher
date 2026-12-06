@@ -34,4 +34,6 @@ test("a spot's tooltip: what a click does, what it costs, whom the robber could 
   assert.deepEqual(ghostTip([{ kind: "robber", victim: null }], legal), { title: "Move the robber here", detail: "nobody to rob", cost: [] });
   assert.equal(ghostTip([{ kind: "robber", victim: 0 }, { kind: "robber", victim: 2 }], legal).detail, "rob Blue or Green");
   assert.equal(ghostTip([{ kind: "robber", victim: 3 }], legal).detail, "rob Orange");
+  // Only a tile without anyone to rob says so
+  assert.equal(ghostTip([{ kind: "robber", victim: null }, { kind: "robber", victim: 1 }], legal).detail, "rob Red");
 });
