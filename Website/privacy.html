@@ -47,24 +47,31 @@
     <li>the name you give for the game,</li>
     <li>a random identifier your browser creates for your first game (the server keeps only a hash of it), so that you return to your seat after a reload,</li>
     <li>your seat at the table and your moves,</li>
+    <li>the messages you write in the room's chat,</li>
     <li>your IP address, to limit the number of connections per address and to block an address for 5 minutes after repeated wrong game codes.</li>
   </ul>
-  <p>This data is kept only in the server's memory. It is not written to disk, not logged, not analyzed and not passed on. A room closes once nobody is connected any more: a lobby after 30 seconds, a running game after 5 minutes. All of a room's data is deleted with it, the entries about IP addresses at the latest when a block ends.</p>
-  <p>The legal basis is providing the game you open (Art. 6(1)(b) GDPR), and for the IP addresses our legitimate interest in protection against abuse (Art. 6(1)(f) GDPR).</p>
+  <p>This data is kept in the server's memory and not passed on. Chat messages go only to the people in the same room. The server keeps a room's last 50 messages so that people who join later can read them, but never writes chat messages to disk and does not log them. A room closes once nobody is connected any more: a lobby after 30 seconds, a running game after 5 minutes. A room without a running game also closes after 30 minutes in which nothing happens. All of a room's data in memory is deleted with it, the entries about IP addresses at the latest when a block ends. What of it goes into the record of the games is described in section 4.</p>
+  <p>To follow up on reports of rule violations and to keep the service running, we can look into running rooms without being visible to the others in the room.</p>
+  <p>The legal basis is providing the game you open (Art. 6(1)(b) GDPR), and for the IP addresses and looking into rooms our legitimate interest in protection against abuse (Art. 6(1)(f) GDPR).</p>
 
-  <h2>4. Storage in your browser</h2>
-  <p>The game stores the name you last used and the random identifier from section 3 in your browser's local storage (localStorage). Both leave your browser only together with the game you open, and serve only to bring you back to your seat after a reload without typing your name again. You can delete these entries at any time in your browser's settings.</p>
+  <h2>4. Record of the games</h2>
+  <p>Our server records every game in the rooms: the map, all moves, start and end, which seats were played by people and which by bots, and the result. This record contains no names, no identifiers and no IP addresses. Separately, it stores under which name each seat was played, whether someone came through Discord, and the room's code. Chat messages are not part of the record.</p>
+  <p>We delete the names and the room's code 30 days after the game ends. After that only the game itself remains, with no link to any person. We use the record to follow up on reports of rule violations, to find errors in the game, to improve the bots and to compile statistics about the games played.</p>
+  <p>The legal basis is our legitimate interest in a fair game that works correctly (Art. 6(1)(f) GDPR).</p>
 
-  <h2>5. The game in Discord</h2>
-  <p>If you start the game as an activity in Discord, <a href="https://discord.com/privacy">Discord's privacy policy</a> governs the processing by Discord (Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA). The game asks Discord only for the "identify" permission. With it, our server receives your Discord user ID, your username and your display name, and checks with Discord that you take part in the activity. It does not store the access token needed for this. User ID and name stay only in memory, as in section 3, as long as the room exists. The legal basis is Art. 6(1)(b) GDPR.</p>
+  <h2>5. Storage in your browser</h2>
+  <p>The game stores the name you last used, the random identifier from section 3 and your settings for the game (such as sound and volume) in your browser's local storage (localStorage). Name and identifier leave your browser only together with the game you open, the settings not at all. They serve only to bring you back to your seat after a reload, to spare you typing your name again and to keep your settings. You can delete these entries at any time in your browser's settings.</p>
 
-  <h2>6. Contact by email</h2>
+  <h2>6. The game in Discord</h2>
+  <p>If you start the game as an activity in Discord, <a href="https://discord.com/privacy">Discord's privacy policy</a> governs the processing by Discord (Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA). The game asks Discord only for the "identify" permission. With it, our server receives your Discord user ID, your username and your display name, and checks with Discord that you take part in the activity. It does not store the access token needed for this. Your user ID stays only in memory, as in section 3, as long as the room exists. Your name goes into the record from section 4 like any name and is deleted there after 30 days. The legal basis is Art. 6(1)(b) GDPR.</p>
+
+  <h2>7. Contact by email</h2>
   <p>If you write to contact@lanzenbrecher.de, Cloudflare forwards the message to our mailbox. We use your address and your message only to reply to you, and delete them when they are no longer needed for that. The legal basis is our legitimate interest in answering inquiries (Art. 6(1)(f) GDPR).</p>
 
-  <h2>7. Fonts and links</h2>
+  <h2>8. Fonts and links</h2>
   <p>The Open Sans font is served from our own server. Loading it creates no connection to Google or other providers. Links to GitHub, Hugging Face or Discord lead to these providers only when clicked, and their own privacy policies then apply.</p>
 
-  <h2>8. Your rights</h2>
+  <h2>9. Your rights</h2>
   <p>You have the right of access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of processing (Art. 18), data portability (Art. 20) and to object to processing based on legitimate interests (Art. 21). To exercise them, contact the address in section 1. You can also lodge a complaint with a data protection supervisory authority (Art. 77 GDPR), for example the one responsible for where you live.</p>
 
   <p>Last updated: December 2026</p>

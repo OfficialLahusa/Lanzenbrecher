@@ -47,24 +47,31 @@
     <li>den Namen, den Sie für das Spiel angeben,</li>
     <li>eine zufällige Kennung, die Ihr Browser beim ersten Spiel erzeugt (der Server bewahrt davon nur einen Hashwert auf), damit Sie nach einem Neuladen auf Ihren Platz zurückkehren,</li>
     <li>Ihren Platz am Tisch und Ihre Spielzüge,</li>
+    <li>die Nachrichten, die Sie im Chat des Raums schreiben,</li>
     <li>Ihre IP-Adresse, um die Zahl der Verbindungen je Adresse zu begrenzen und Adressen nach wiederholt falschen Spielcodes für 5 Minuten zu sperren.</li>
   </ul>
-  <p>Diese Daten liegen nur im Arbeitsspeicher des Servers. Sie werden weder auf Datenträger geschrieben noch protokolliert und weder ausgewertet noch weitergegeben. Ein Raum schließt, sobald niemand mehr verbunden ist: eine Lobby nach 30 Sekunden, ein laufendes Spiel nach 5 Minuten. Mit dem Raum werden alle seine Daten gelöscht, die Einträge zu IP-Adressen spätestens nach Ablauf einer Sperre.</p>
-  <p>Rechtsgrundlage ist die Bereitstellung des Spiels, das Sie aufrufen (Art. 6 Abs. 1 lit. b DSGVO), und für die IP-Adressen unser berechtigtes Interesse am Schutz vor Missbrauch (Art. 6 Abs. 1 lit. f DSGVO).</p>
+  <p>Diese Daten liegen im Arbeitsspeicher des Servers und werden nicht weitergegeben. Chatnachrichten gehen nur an die Personen im selben Raum. Der Server behält die letzten 50 Nachrichten eines Raums, damit später Hinzukommende sie lesen können, schreibt Chatnachrichten aber nie auf einen Datenträger und protokolliert sie nicht. Ein Raum schließt, sobald niemand mehr verbunden ist: eine Lobby nach 30 Sekunden, ein laufendes Spiel nach 5 Minuten. Ein Raum ohne laufendes Spiel schließt außerdem, wenn 30 Minuten lang nichts geschieht. Mit dem Raum werden alle seine Daten im Arbeitsspeicher gelöscht, die Einträge zu IP-Adressen spätestens nach Ablauf einer Sperre. Was davon in die Aufzeichnung der Spiele eingeht, steht in Abschnitt 4.</p>
+  <p>Um Hinweisen auf Regelverstöße nachzugehen und den Betrieb zu sichern, können wir laufende Räume einsehen, ohne für die anderen im Raum sichtbar zu sein.</p>
+  <p>Rechtsgrundlage ist die Bereitstellung des Spiels, das Sie aufrufen (Art. 6 Abs. 1 lit. b DSGVO), und für die IP-Adressen und das Einsehen der Räume unser berechtigtes Interesse am Schutz vor Missbrauch (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
-  <h2>4. Speicher in Ihrem Browser</h2>
-  <p>Das Spiel legt im lokalen Speicher Ihres Browsers (localStorage) den zuletzt verwendeten Namen und die zufällige Kennung aus Abschnitt 3 ab. Beides verlässt Ihren Browser nur zusammen mit dem Spiel, das Sie öffnen, und dient allein dazu, dass Sie nach einem Neuladen wieder an Ihren Platz kommen und Ihren Namen nicht erneut eingeben müssen. Sie können diese Einträge jederzeit in den Einstellungen Ihres Browsers löschen.</p>
+  <h2>4. Aufzeichnung der Spiele</h2>
+  <p>Unser Server zeichnet jedes Spiel in den Räumen auf: die Karte, alle Spielzüge, Beginn und Ende, welche Plätze Menschen und welche Bots spielten, und das Ergebnis. Diese Aufzeichnung enthält keine Namen, keine Kennungen und keine IP-Adressen. Getrennt davon speichert er, unter welchem Namen an welchem Platz gespielt wurde, ob jemand über Discord kam, und den Code des Raums. Chatnachrichten gehören nicht zur Aufzeichnung.</p>
+  <p>Die Namen und den Code des Raums löschen wir 30 Tage nach dem Ende des Spiels. Danach bleibt nur das Spiel selbst, ohne Bezug zu einer Person. Wir verwenden die Aufzeichnung, um Hinweisen auf Regelverstöße nachzugehen, Fehler im Spiel zu finden, die Bots zu verbessern und Statistiken über die gespielten Partien zu erstellen.</p>
+  <p>Rechtsgrundlage ist unser berechtigtes Interesse an einem fairen und fehlerfreien Spiel (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
-  <h2>5. Das Spiel in Discord</h2>
-  <p>Wenn Sie das Spiel als Aktivität in Discord starten, gilt für die Verarbeitung durch Discord die <a href="https://discord.com/privacy">Datenschutzerklärung von Discord</a> (Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA). Das Spiel bittet Discord nur um die Berechtigung „identify“. Unser Server erhält damit Ihre Discord-Nutzerkennung, Ihren Nutzernamen und Anzeigenamen und prüft bei Discord, dass Sie an der Aktivität teilnehmen. Den dafür nötigen Zugangsschlüssel speichert er nicht. Nutzerkennung und Name bleiben wie in Abschnitt 3 nur im Arbeitsspeicher, solange der Raum besteht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.</p>
+  <h2>5. Speicher in Ihrem Browser</h2>
+  <p>Das Spiel legt im lokalen Speicher Ihres Browsers (localStorage) den zuletzt verwendeten Namen, die zufällige Kennung aus Abschnitt 3 und Ihre Einstellungen für das Spiel (etwa Ton und Lautstärke) ab. Name und Kennung verlassen Ihren Browser nur zusammen mit dem Spiel, das Sie öffnen, die Einstellungen gar nicht. Sie dienen allein dazu, dass Sie nach einem Neuladen wieder an Ihren Platz kommen, Ihren Namen nicht erneut eingeben müssen und Ihre Einstellungen behalten. Sie können diese Einträge jederzeit in den Einstellungen Ihres Browsers löschen.</p>
 
-  <h2>6. Kontakt per E-Mail</h2>
+  <h2>6. Das Spiel in Discord</h2>
+  <p>Wenn Sie das Spiel als Aktivität in Discord starten, gilt für die Verarbeitung durch Discord die <a href="https://discord.com/privacy">Datenschutzerklärung von Discord</a> (Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA). Das Spiel bittet Discord nur um die Berechtigung „identify“. Unser Server erhält damit Ihre Discord-Nutzerkennung, Ihren Nutzernamen und Anzeigenamen und prüft bei Discord, dass Sie an der Aktivität teilnehmen. Den dafür nötigen Zugangsschlüssel speichert er nicht. Ihre Nutzerkennung bleibt wie in Abschnitt 3 nur im Arbeitsspeicher, solange der Raum besteht. Ihr Name geht wie jeder Name in die Aufzeichnung aus Abschnitt 4 ein und wird dort nach 30 Tagen gelöscht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.</p>
+
+  <h2>7. Kontakt per E-Mail</h2>
   <p>Wenn Sie an contact@lanzenbrecher.de schreiben, leitet Cloudflare die Nachricht an unser Postfach weiter. Wir verwenden Ihre Adresse und Ihre Nachricht nur, um Ihnen zu antworten, und löschen sie, wenn sie dafür nicht mehr gebraucht werden. Rechtsgrundlage ist unser berechtigtes Interesse, Anfragen zu beantworten (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
-  <h2>7. Schriftarten und Links</h2>
+  <h2>8. Schriftarten und Links</h2>
   <p>Die Schriftart Open Sans liegt auf unserem eigenen Server. Beim Aufruf entsteht keine Verbindung zu Google oder anderen Anbietern. Links zu GitHub, Hugging Face oder Discord führen erst beim Anklicken zu diesen Anbietern, deren eigene Datenschutzerklärungen dann gelten.</p>
 
-  <h2>8. Ihre Rechte</h2>
+  <h2>9. Ihre Rechte</h2>
   <p>Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Wenden Sie sich dafür an die Adresse in Abschnitt 1. Außerdem können Sie sich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO), etwa bei der für Ihren Wohnort zuständigen.</p>
 
   <p>Stand: Dezember 2026</p>
