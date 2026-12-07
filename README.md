@@ -58,7 +58,7 @@ Icons are provided by [Game-Icons.net](https://game-icons.net/) as [CC BY 3.0](h
 - "backup", "cash", "folded-paper", "galleon", "hourglass", "pine-tree", "stone-crafting", "uncertainty", "wheat" by Lorc
 - "bank", "brick-pile", "cactus", "castle", "check-mark", "confirmed", "dice-six-faces-one", "dice-six-faces-two", "dice-six-faces-three", "dice-six-faces-four", "dice-six-faces-five", "dice-six-faces-six", "house", "next-button", "polar-star", "robber", "rolled-cloth", "scroll-quill", "sheep", "sickle", "stone-path", "stone-pile", "thumb-down", "thumb-up", "village", "wood-pile" by Delapouite
 - "cancel" by sbed
-- "mounted-knight" by Skoll
+- "mounted-knight" by Skoll, also in the project's icon (modified: recolored, scaled and framed on a hex tile)
 
 Sounds: the dice from "Dice Rolling - Dungeon and Dragons" by joanneneedsthesound ([Freesound](https://freesound.org/s/177208/), CC0, trimmed), the web client's placing from Kenney's [Impact Sounds](https://kenney.nl/assets/impact-sounds) (CC0).
 
