@@ -218,6 +218,15 @@ namespace Client
             }
             if (_lobbyError is (string error, DateTime at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(5))
                 Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), new Color(255, 120, 120), error);
+            // A quiet room about to close says so in place of the status, with the way to keep it open
+            else if (info.StaleNotice(DateTime.UtcNow) is string closing)
+            {
+                dl.PushClipRect(min + new Vector2(28, 50), min + new Vector2(LobbyWidth - 28 - 150, 84), true);
+                Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, 58), new Color(255, 226, 122), closing);
+                dl.PopClipRect();
+                if (DrawButton(dl, "lobbykeep", min + new Vector2(LobbyWidth - 28 - 140, 50), new Vector2(140, 32), "Keep it open", true, Theme.PanelRaised, new Color(176, 150, 70), Theme.Bold13))
+                    room.SendRoom("keep");
+            }
             else Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info.Status);
 
             // The invite: the link to share and its copy

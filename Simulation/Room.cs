@@ -18,6 +18,13 @@ namespace Simulation
         /// </summary>
         public TimeSpan DecisionUnit { get; init; } = TimeSpan.FromSeconds(1);
 
+        /// <summary>
+        /// How long a room without a game (in its lobby, or after its game ended) stays open without anything happening, and
+        /// how long before that it says so
+        /// </summary>
+        public TimeSpan StaleAfter { get; init; } = TimeSpan.FromMinutes(30);
+        public TimeSpan StaleWarning { get; init; } = TimeSpan.FromMinutes(5);
+
         public static readonly RoomRules Default = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60));
     }
 
@@ -62,6 +69,10 @@ namespace Simulation
         private readonly HashSet<string> _kicked = [];
         // When the room last had nobody connected: its creation, or the last page closing
         private DateTime _emptySince;
+        // When something last happened (a member's command, a chat line, someone joining, a game running), and when the room
+        // closes once it said so
+        private DateTime _activity;
+        private DateTime? _closesAt;
 
         public string Code { get; }
 
@@ -104,6 +115,7 @@ namespace Simulation
             (MapSeed, CenterDesert) = map ?? (BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)), false);
             _rules = rules;
             _emptySince = now;
+            _activity = now;
         }
 
         public IReadOnlyList<RoomMember> Members
@@ -394,6 +406,59 @@ namespace Simulation
                 if (removed > 0 || hostChanged) Version++;
                 return removed > 0 || hostChanged;
             }
+        }
+
+        /// <summary>
+        /// Something happened in the room: its clock for closing starts over, and a notice that it closes goes
+        /// </summary>
+        public void Touch(DateTime now)
+        {
+            lock (_lock)
+            {
+                _activity = now;
+                if (_closesAt == null) return;
+                _closesAt = null;
+                Version++;
+            }
+        }
+
+        /// <summary>
+        /// Whether a room without a game (waiting: in its lobby or after its game ended) has been quiet for too long and closes,
+        /// and else how many seconds it has left once it is close to that (the first time a new view, for the pages' notice).
+        /// A running game counts as something happening
+        /// </summary>
+        public (bool close, double? closesIn) CheckStale(DateTime now, bool waiting, TimeSpan after, TimeSpan warning)
+        {
+            lock (_lock)
+            {
+                if (!waiting)
+                {
+                    _activity = now;
+                    if (_closesAt != null)
+                    {
+                        _closesAt = null;
+                        Version++;
+                    }
+                    return (false, null);
+                }
+                TimeSpan quiet = now - _activity;
+                if (quiet > after) return (true, null);
+                if (quiet < after - warning) return (false, null);
+                if (_closesAt == null)
+                {
+                    _closesAt = _activity + after;
+                    Version++;
+                }
+                return (false, (_closesAt.Value - now).TotalSeconds);
+            }
+        }
+
+        /// <summary>
+        /// The seconds until the room closes, once it said so; null otherwise
+        /// </summary>
+        public double? ClosesIn(DateTime now)
+        {
+            lock (_lock) return _closesAt is DateTime at ? Math.Max(0, (at - now).TotalSeconds) : null;
         }
 
         /// <summary>

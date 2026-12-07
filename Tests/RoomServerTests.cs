@@ -1546,6 +1546,31 @@ namespace Tests
         }
         #endregion
 
+        #region Stale lobbies
+        [Fact]
+        public async Task ALobbyWithoutAGameWarnsThenClosesAndKeepingItOpenStartsTheClockOver()
+        {
+            using Match match = NewMatch();
+            RoomRules rules = RoomRules.Default with { StaleAfter = TimeSpan.FromMilliseconds(900), StaleWarning = TimeSpan.FromMilliseconds(500) };
+            await using SimulationServer server = await Start(match, Config(), rules: rules);
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            Assert.Null((await Expect(ada, "room"))["closesIn"]);
+
+            // The notice comes with a view of the room, and keeping it open takes it away
+            JsonNode warned = await Expect(ada, "room", r => r["closesIn"] != null);
+            Assert.InRange((double)warned["closesIn"]!, 0, 0.5);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "keep" });
+            await Expect(ada, "room", r => r["closesIn"] == null);
+
+            // Left alone again it closes, with the reason
+            JsonNode closed = await Expect(ada, "ClosedEvent");
+            Assert.Equal("This game closed after a while without anything happening.", (string?)closed["reason"]);
+            Assert.Null(server.Rooms!.MatchOf(code));
+            Assert.Equal(0, server.Rooms.Count);
+        }
+        #endregion
+
         #region Decision time
         [Fact]
         public async Task APlayerOutOfTimeGetsTheRoomsBotUntilTheGameNoLongerWaitsOnThem()

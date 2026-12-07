@@ -58,6 +58,13 @@ export function seatPresence(room, receivedAt, waiting, now, decision = null) {
   });
 }
 
+// The notice of a room about to close for want of anything happening, counting down from its view, or null
+export function staleNotice(room, receivedAt, now) {
+  if (room.closesIn == null) return null;
+  const left = Math.max(0, Math.ceil(room.closesIn - (now - receivedAt) / 1000));
+  return `Nothing has happened here for a while. This game closes in ${clock(left)} unless someone keeps it open.`;
+}
+
 // The decision times a host may set, with their labels (Room.DecisionTimes)
 export const decisionLabels = [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]];
 

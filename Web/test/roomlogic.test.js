@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice } from "../src/roomlogic.js";
 
 test("the rooms' art lies in the server's img folder, reached through Discord's proxy in the activity", () => {
   assert.deepEqual(roomArt(false), { board: "/img/board.webp", emblem: "/img/emblem.png" });
@@ -28,6 +28,13 @@ test("a player the game waits on counts down the decision time, then the bot mov
   const gone = { ...room, seats: [{ member: "a", name: "Ada", connected: false, goneFor: 5, botPlays: false }, null, null, null] };
   assert.deepEqual(seatPresence(gone, at, [0], at, { since: at, seconds: 30 })[0], { name: "Ada", botIn: 15 });
   assert.deepEqual(decisionLabels, [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]]);
+});
+
+test("a room about to close for want of anything happening says so, counting down", () => {
+  assert.equal(staleNotice({ closesIn: null }, 0, 0), null);
+  assert.equal(staleNotice({ closesIn: 299.2 }, 1000, 1000), "Nothing has happened here for a while. This game closes in 5:00 unless someone keeps it open.");
+  assert.equal(staleNotice({ closesIn: 299.2 }, 1000, 1000 + 60000), "Nothing has happened here for a while. This game closes in 4:00 unless someone keeps it open.");
+  assert.equal(staleNotice({ closesIn: 3 }, 1000, 1000 + 9000), "Nothing has happened here for a while. This game closes in 0:00 unless someone keeps it open.");
 });
 
 test("an admin watching unseen gets the lobby without anything to do in it", () => {

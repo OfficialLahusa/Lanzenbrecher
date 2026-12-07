@@ -477,5 +477,37 @@ namespace Tests
             room.Start(host.Id);
             Assert.Equal("The decision time is chosen in the lobby.", room.SetDecisionTime(host.Id, 0));
         }
+
+        [Fact]
+        public void AWaitingRoomWarnsBeforeItClosesAndActivityKeepsItOpen()
+        {
+            TimeSpan after = TimeSpan.FromMinutes(30), warning = TimeSpan.FromMinutes(5);
+            Room room = NewRoom();
+            Arrive(room, "guest:a", "Ada");
+            // Quiet for 24 minutes: nothing yet
+            Assert.Equal((false, (double?)null), room.CheckStale(T0.AddMinutes(24), waiting: true, after, warning));
+            Assert.Null(room.ClosesIn(T0.AddMinutes(24)));
+            // From 25 minutes on the room says when it closes, once (a new view for the pages)
+            int version = room.Version;
+            Assert.Equal((false, (double?)300), room.CheckStale(T0.AddMinutes(25), waiting: true, after, warning));
+            Assert.True(room.Version > version);
+            Assert.Equal(240, room.ClosesIn(T0.AddMinutes(26)));
+            version = room.Version;
+            room.CheckStale(T0.AddMinutes(26), waiting: true, after, warning);
+            Assert.Equal(version, room.Version);
+            // Something happens: the notice goes, the clock starts over
+            room.Touch(T0.AddMinutes(27));
+            Assert.Null(room.ClosesIn(T0.AddMinutes(27)));
+            Assert.True(room.Version > version);
+            Assert.Equal((false, (double?)null), room.CheckStale(T0.AddMinutes(51), waiting: true, after, warning));
+            // Then 30 quiet minutes close it
+            Assert.True(room.CheckStale(T0.AddMinutes(57).AddSeconds(1), waiting: true, after, warning).close);
+
+            // A running game keeps the room open however long it takes, and its end starts the clock
+            Room playing = NewRoom();
+            Assert.Equal((false, (double?)null), playing.CheckStale(T0.AddHours(3), waiting: false, after, warning));
+            Assert.Equal((false, (double?)null), playing.CheckStale(T0.AddHours(3).AddMinutes(20), waiting: true, after, warning));
+            Assert.True(playing.CheckStale(T0.AddHours(3).AddMinutes(30).AddSeconds(1), waiting: true, after, warning).close);
+        }
 }
 }

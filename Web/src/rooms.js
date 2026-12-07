@@ -4,7 +4,7 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat } from "./chat.js";
 import { createMapPicker } from "./mappicker.js";
@@ -390,6 +390,7 @@ function openRoom(ctx, hello, back) {
         // Taken: the server sends the next view only now
         socket.send(JSON.stringify({ type: "seen" }));
         ctx.room = data.room;
+        ctx.roomAt = performance.now();
         ctx.game?.room(data.room);
         ctx.chat.setReadOnly(data.room.unseen === true, "You watch unseen, so you can't chat.");
         // Back in the lobby: the last game's views are done, the next game shows once its own first view is here
@@ -516,10 +517,26 @@ function showRoom(ctx) {
   const isHost = room.host === room.you;
   // Under the board once the end screen is closed (the end screen has the same way on)
   ctx.extra.hidden = !endBar(ended, ctx.game.endDismissed);
-  if (ended)
+  if (ended) {
+    const closing = staleNotice(room, ctx.roomAt ?? performance.now(), performance.now());
     ctx.extra.replaceChildren(isHost
       ? button("Back to the lobby", () => send(ctx, { type: "room", do: "lobby" }))
-      : el("span", null, "The host takes everyone back to the lobby for the next game."), button("Save game", () => askSave(ctx), "quiet"));
+      : el("span", null, "The host takes everyone back to the lobby for the next game."), button("Save game", () => askSave(ctx), "quiet"),
+      closing ? button("Keep it open", () => send(ctx, { type: "room", do: "keep" }), "quiet") : null);
+    // A quiet room's notice over the board while its game has ended
+    if (closing) showMessage(closing, { passing: true });
+  }
+}
+
+// The notice of a quiet room about to close, counting down each second, with the way to keep it open (null without one)
+function staleBox(ctx) {
+  clearInterval(ctx.staleTimer);
+  const text = () => (ctx.room ? staleNotice(ctx.room, ctx.roomAt ?? performance.now(), performance.now()) : null);
+  if (!text()) return null;
+  const line = el("p", null, text());
+  ctx.staleTimer = setInterval(() => (line.textContent = text() ?? ""), 1000);
+  const keep = ctx.room.unseen ? null : button("Keep it open", () => send(ctx, { type: "room", do: "keep" }), "small");
+  return el("div", "notice", null, el("div", "notice-title", "This game is about to close"), line, keep ? el("div", "row", null, keep) : null);
 }
 
 function showLobby(ctx) {
@@ -604,6 +621,7 @@ function showLobby(ctx) {
     brand(ctx, "brand"),
     el("h2", null, `Game #${room.code}`),
     el("p", "lead", model.status),
+    staleBox(ctx),
     el("div", "section", "Invite"), invite,
     el("div", "section", "Seats"), ...seats,
     watchers.length ? el("div", "section", "Watching") : null, ...watchers,

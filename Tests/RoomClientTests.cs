@@ -61,6 +61,16 @@ namespace Tests
         }
 
         [Fact]
+        public void AQuietRoomsNoticeCountsDownFromItsView()
+        {
+            RoomInfo quiet = RoomInfo.Parse(Room(r => r["closesIn"] = 299.2)) with { ReceivedAt = new DateTime(2026, 12, 8, 1, 0, 0, DateTimeKind.Utc) };
+            Assert.Equal("Nothing has happened here for a while. This game closes in 5:00 unless someone keeps it open.", quiet.StaleNotice(quiet.ReceivedAt));
+            Assert.Equal("Nothing has happened here for a while. This game closes in 4:00 unless someone keeps it open.", quiet.StaleNotice(quiet.ReceivedAt.AddSeconds(60)));
+            Assert.Contains("closes in 0:00", quiet.StaleNotice(quiet.ReceivedAt.AddMinutes(9)));
+            Assert.Null(RoomInfo.Parse(Room()).StaleNotice(DateTime.UtcNow));
+        }
+
+        [Fact]
         public void TheRoomsViewIsReadWithEverySeatAndWatcher()
         {
             RoomInfo info = RoomInfo.Parse(Room());

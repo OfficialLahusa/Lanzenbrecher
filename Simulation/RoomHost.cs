@@ -517,6 +517,7 @@ namespace Simulation
             if (member == null) return (null, null, null, refusal);
             if (member.Connections >= MaxPagesPerMember) return (null, null, null, "You have this game open in too many tabs.");
             entry.Room.Connected(member);
+            entry.Room.Touch(now);
             Page page = new() { Member = member };
             entry.Pages.Add(page);
             SignalLocked(entry);
@@ -538,6 +539,7 @@ namespace Simulation
                 Post(page, Error(refusal!));
                 return;
             }
+            entry.Room.Touch(DateTime.UtcNow);
             BroadcastChat(entry, ChatLine.Message([line]));
         }
 
@@ -886,6 +888,8 @@ namespace Simulation
                     : room.SetBots(member.Id, Room.BotLevels[level]),
                 "map" => ParseMap(message) is (uint seed, bool desert) ? room.SetMap(member.Id, seed, desert) : SeedRefusal,
                 "time" => message["seconds"] is JsonValue time && time.TryGetValue(out int seconds) ? room.SetDecisionTime(member.Id, seconds) : "There is no such decision time.",
+                // Anyone keeps a quiet room open (its notice that it closes asks for it)
+                "keep" => room.Members.Any(m => m.Id == member.Id) ? null : "You aren't in this game.",
                 "lock" => room.SetLocked(member.Id, true),
                 "unlock" => room.SetLocked(member.Id, false),
                 "kick" => Kick(entry, member, Text(message["member"])),
@@ -898,7 +902,12 @@ namespace Simulation
             {
                 entry.Gate.Release();
             }
-            if (refusal == null) Signal(entry);
+            // Something happened: a quiet room's clock for closing starts over
+            if (refusal == null)
+            {
+                room.Touch(DateTime.UtcNow);
+                Signal(entry);
+            }
             return refusal;
         }
 
@@ -1054,6 +1063,8 @@ namespace Simulation
                 ["map"] = new JsonObject { ["seed"] = room.MapSeed, ["centerDesert"] = room.CenterDesert },
                 // The decision time (seconds, 0 for no limit)
                 ["decisionTime"] = room.DecisionSeconds,
+                // Seconds until a quiet room closes, once it says so
+                ["closesIn"] = room.ClosesIn(now) is double left ? Math.Round(left, 1) : null,
                 ["seats"] = seats,
                 ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
                 // An admin watching unseen (not among the members)
@@ -1124,6 +1135,7 @@ namespace Simulation
                 {
                     try
                     {
+                        int version = entry.Room.Version;
                         bool changed = entry.Room.Tick(now);
                         Match? match;
                         lock (_lock) match = entry.Match;
@@ -1142,7 +1154,13 @@ namespace Simulation
                         // A lobby nobody is in goes after the lobby's grace, a game after the idle time (its players may come
                         // back)
                         TimeSpan idle = entry.Room.Phase == RoomPhase.Lobby ? _rules.LobbyGrace : TimeSpan.FromMinutes(_config.IdleMinutes);
-                        Close(entry, null, ifIdle: (now, idle));
+                        if (Close(entry, null, ifIdle: (now, idle))) continue;
+                        // A room without a game (its lobby, or its game ended) closes after a while without anything happening,
+                        // saying so a few minutes before
+                        bool withoutGame = entry.Room.Phase == RoomPhase.Lobby || match?.HasEnded == true;
+                        if (entry.Room.CheckStale(now, withoutGame, _rules.StaleAfter, _rules.StaleWarning).close)
+                            Close(entry, "This game closed after a while without anything happening.");
+                        else if (entry.Room.Version != version) Signal(entry);
                     }
                     catch (Exception)
                     {

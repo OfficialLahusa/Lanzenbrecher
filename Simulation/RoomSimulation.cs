@@ -25,8 +25,23 @@ namespace Simulation
     /// </summary>
     public sealed record RoomInfo(string Code, string Link, bool Playing, string You, string? Host, string Bots, string[] BotLevels, bool Paused, bool Locked,
         bool Discord, RoomPerson?[] Seats, RoomPerson[] Watchers, double TurnGrace, double GameGrace, uint? MapSeed = null, bool CenterDesert = false,
-        int DecisionTime = 0)
+        int DecisionTime = 0, double? ClosesIn = null)
     {
+        /// <summary>
+        /// When this view came, by this computer's clock (a quiet room's notice counts down from there)
+        /// </summary>
+        public DateTime ReceivedAt { get; init; } = DateTime.UtcNow;
+
+        /// <summary>
+        /// A quiet room's notice that it closes, counting down, or null
+        /// </summary>
+        public string? StaleNotice(DateTime now)
+        {
+            if (ClosesIn is not double closes) return null;
+            int left = (int)Math.Max(0, Math.Ceiling(closes - (now - ReceivedAt).TotalSeconds));
+            return $"Nothing has happened here for a while. This game closes in {left / 60}:{left % 60:00} unless someone keeps it open.";
+        }
+
         public static RoomInfo Parse(JsonNode json)
         {
             static RoomPerson Person(JsonNode node) => new((string)node["member"]!, (string?)node["name"] ?? "", (bool?)node["connected"] ?? false,
@@ -35,7 +50,7 @@ namespace Simulation
                 (string?)json["bots"] ?? "", [.. json["botLevels"]?.AsArray().Select(l => (string)l!) ?? []], (bool?)json["paused"] ?? false, (bool?)json["locked"] ?? false,
                 (bool?)json["discord"] ?? false, [.. json["seats"]!.AsArray().Select(s => s == null ? null : Person(s))],
                 [.. json["watchers"]?.AsArray().Select(w => Person(w!)) ?? []], (double?)json["graces"]?["turn"] ?? 0, (double?)json["graces"]?["game"] ?? 0,
-                (uint?)json["map"]?["seed"], (bool?)json["map"]?["centerDesert"] ?? false, (int?)json["decisionTime"] ?? 0);
+                (uint?)json["map"]?["seed"], (bool?)json["map"]?["centerDesert"] ?? false, (int?)json["decisionTime"] ?? 0, (double?)json["closesIn"]);
         }
 
         public bool IsHost => Host == You;
