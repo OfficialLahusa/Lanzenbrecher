@@ -138,13 +138,14 @@ test("the cache stays under its budget of pixels, the least recently used going 
 test("a text at another fraction of a pixel or another scale gets a bitmap of its own", () => {
   const made = () => bitmaps(doc).length;
   drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
-  // Half a pixel to the right, a quarter down, a quarter larger: each a new bitmap, each found again after
-  for (const [a, e, f] of [[1, 0.5, 0], [1, 0, 0.25], [1.25, 0, 0]]) {
+  // Half a pixel to the right, a quarter down, a quarter larger (at 8 units, so on whole pixels as at first): each a new
+  // bitmap, each found again after
+  for (const [a, e, f, at] of [[1, 0.5, 0, 10], [1, 0, 0.25, 10], [1.25, 0, 0, 8]]) {
     const before = made();
     screen.setTransform(a, 0, 0, a, e, f);
-    drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+    drawText(screen, Fonts.Regular15, at, at, White, "Blue");
     assert.equal(made(), before + 1, `a new bitmap at scale ${a}, offset ${e}, ${f}`);
-    drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+    drawText(screen, Fonts.Regular15, at, at, White, "Blue");
     assert.equal(made(), before + 1, "and the same one again");
   }
   // Another font, size or color is another bitmap too
