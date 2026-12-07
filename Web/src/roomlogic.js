@@ -127,3 +127,14 @@ export function lobbyModel(room) {
     status,
   };
 }
+
+// The end screen's way on, as the client's (DrawRoomEndButtons): in a room the host takes everyone back to the lobby and
+// the others wait for that; without a room a new game is the admin's, from the C# client or the server's console
+export function endChoice(room) {
+  if (!room) return { label: "Rematch (new map)", enabled: false, note: null };
+  const host = room.host === room.you;
+  return { label: "Back to the lobby", enabled: host, note: host ? null : "The host takes everyone back to the lobby." };
+}
+
+// The room's button under the board (the way back to the lobby) shows after a game once its end screen is closed
+export const endBar = (ended, dismissed) => ended && dismissed;

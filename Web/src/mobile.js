@@ -175,7 +175,7 @@ function drawHandStrip(ctx, view, display, rows) {
   const color = hand ? playerColor(hand.seat) : Theme.Border;
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 12, null, hand ? 2 : 1);
   if (!hand) {
-    textCentered(ctx, Fonts.Regular15, min.x + size.x / 2, min.y + size.y / 2, Theme.TextMuted, "Watching");
+    textCentered(ctx, Fonts.Regular15, min.x + size.x / 2, min.y + size.y / 2, Theme.TextMuted, view.end ? "Game over" : "Watching");
     return;
   }
   Anchors.hand = v2(min.x + 40, min.y + 51);

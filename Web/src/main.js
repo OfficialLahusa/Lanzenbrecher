@@ -17,7 +17,7 @@ import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
-import { seatPresence } from "./roomlogic.js";
+import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 import { createCamera, moveDirection } from "./camera.js";
@@ -205,8 +205,11 @@ function takeLogin() {
 // The game on the canvas: draws each view it is given, takes the mouse and keys, and sends the human's moves with sendMove.
 // The connection around it is the caller's (/web with a token here, a room in rooms.js). While inactive (a room's lobby
 // over it) it draws nothing and takes no keys.
-export function createGame(canvas, sendMove) {
+// roomCommand: a room's command (the way back to the lobby after a game), for a game in a room
+export function createGame(canvas, sendMove, roomCommand = null) {
   let latest = null, current = null, closed = false, closingReason = null, active = true;
+  // Told when the end screen closes or opens again, for the room's button under the board
+  let onEndScreen = null, shownDismissed = false;
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
   let room = null, roomAt = 0, presenceSecond = -1;
@@ -289,8 +292,14 @@ export function createGame(canvas, sendMove) {
     } else thinkingKey = "";
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
+    // In a room the end screen's way on is the room's (the host's back to the lobby)
+    view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby") } : null;
     beginTextFrame(NewTextsPerFrame);
     drawFrame(canvas, view, overlay);
+    if (UIState.endDismissed !== shownDismissed) {
+      shownDismissed = UIState.endDismissed;
+      onEndScreen?.();
+    }
   };
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
@@ -600,6 +609,13 @@ export function createGame(canvas, sendMove) {
     },
     get latest() {
       return latest;
+    },
+    // Whether the end screen was closed with "Look at the board", and who is told when that changes
+    get endDismissed() {
+      return UIState.endDismissed;
+    },
+    set onEndScreen(listener) {
+      onEndScreen = listener;
     },
   };
 }

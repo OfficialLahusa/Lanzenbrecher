@@ -386,6 +386,29 @@ namespace Client
             if (!host)
                 WrapCentered(dl, Theme.Regular13, min + new Vector2(size.X / 2 + 2, size.Y - 20 - 44 + 4), 190, Theme.TextMuted, "The host takes everyone back to the lobby.");
         }
+
+        /// <summary>
+        /// After a game whose end screen was closed: under the board the host's way back to the lobby, or for the others the
+        /// note that the host takes everyone there, as the page shows it
+        /// </summary>
+        private void DrawRoomEndBar(RoomSimulation room)
+        {
+            if (!State.HasEnded || !_endScreenDismissed || room.Room is not { Playing: true } info) return;
+            const string note = "The host takes everyone back to the lobby for the next game.";
+            Vector2 size = info.IsHost ? new Vector2(200, 44) : new Vector2(Theme.TextSize(Theme.Regular15, note).X + 40, 44);
+            Vector2 min = Vector2.Round(new Vector2((Display.X - size.X) / 2, Display.Y - 18 - size.Y));
+            ImDrawListPtr dl = Theme.BeginHUD("##roomendbar", min, size);
+            if (info.IsHost)
+            {
+                if (DrawButton(dl, "endbarlobby", min, size, "Back to the lobby", true, Theme.Accent, Theme.AccentBorder, Theme.Bold15)) room.SendRoom("lobby");
+            }
+            else
+            {
+                Theme.DrawPanel(dl, min, min + size, Theme.BorderLight, 12, Theme.Panel);
+                Theme.TextCentered(dl, Theme.Regular15, min + size / 2, Theme.TextSoft, note);
+            }
+            ImGui.End();
+        }
         #endregion
     }
 }

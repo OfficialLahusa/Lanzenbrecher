@@ -5,6 +5,7 @@
 import { UIState, hitArea, block, sendMove, clearInput, openOffer } from "./input.js";
 import { GiveColor, GetColor, offerValid, counterValid, offerMove, counterMove, counterFrom, termsWith, hasPartner, counterParts } from "./trade.js";
 import { drawButton } from "./hud.js";
+import { endChoice } from "./roomlogic.js";
 import {
   Theme, Fonts, rgba, withAlpha, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
   roundRectFilled, circleFilled, drawText, textSize, textCentered, textRight, resourceCard, developmentCard, pill,
@@ -397,7 +398,10 @@ export function drawEndScreen(ctx, view, display) {
     const values = [String(row.total), String(row.settlements), String(row.cities), String(row.victoryPointCards), row.longestRoad ? "+2" : "", row.largestArmy ? "+2" : ""];
     values.forEach((value, c) => drawText(ctx, c === 0 ? Fonts.Bold17 : Fonts.Regular17, pos.x + columns[c + 1], pos.y + 2, c === 0 ? Theme.Text : Theme.TextSoft, value));
   });
-  // A new game is the admin's, who starts it from the C# client or the server's console
-  drawButton(ctx, v2(min.x + 620 - 24 - 200, min.y + 380 - 20 - 44), v2(200, 44), "Rematch (new map)", false, Theme.Accent, Theme.AccentBorder, Fonts.Bold15);
+  // The way on: in a room the host's back to the lobby (the others wait for it), elsewhere a new game is the admin's
+  const choice = view.roomEnd ?? endChoice(null);
+  drawButton(ctx, v2(min.x + 620 - 24 - 200, min.y + 380 - 20 - 44), v2(200, 44), choice.label, choice.enabled, Theme.Accent, Theme.AccentBorder, Fonts.Bold15,
+    null, () => view.roomEnd?.back?.());
+  if (choice.note) wrapCentered(ctx, Fonts.Regular13, min.x + 620 / 2 + 2, min.y + 380 - 20 - 44 + 4, 190, Theme.TextMuted, choice.note);
   drawButton(ctx, v2(min.x + 24, min.y + 380 - 20 - 44), v2(160, 44), "Look at the board", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.endDismissed = true; });
 }

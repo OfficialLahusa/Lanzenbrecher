@@ -4,7 +4,7 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
@@ -331,7 +331,8 @@ function openRoom(ctx, hello, back) {
       case "view":
         socket.send(JSON.stringify({ type: "seen" }));
         if (!ctx.game) {
-          ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }));
+          ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }), (what) => send(ctx, { type: "room", do: what }));
+          ctx.game.onEndScreen = () => showRoom(ctx);
           if (ctx.room) ctx.game.room(ctx.room);
         }
         ctx.nextGame = false;
@@ -389,7 +390,8 @@ function showRoom(ctx) {
   ctx.game.setActive(true);
   const ended = ctx.game.latest.end != null;
   const isHost = room.host === room.you;
-  ctx.extra.hidden = !ended;
+  // Under the board once the end screen is closed (the end screen has the same way on)
+  ctx.extra.hidden = !endBar(ended, ctx.game.endDismissed);
   if (ended)
     ctx.extra.replaceChildren(isHost
       ? button("Back to the lobby", () => send(ctx, { type: "room", do: "lobby" }))
