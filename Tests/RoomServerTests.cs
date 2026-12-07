@@ -1319,6 +1319,55 @@ namespace Tests
         });
 
         [Fact]
+        public async Task TheClientChatsWithThePagesAndAnOlderClientGetsNoChatItCantRead()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            Uri uri = new($"ws://127.0.0.1:{server.Port}/room");
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, Chat("Welcome"));
+            await ChatLines(ada);
+
+            // The client gets the recent lines after joining, then the page's, and its own reach the page
+            using RoomSimulation sim = await RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), code));
+            await Until(sim, () => sim.Chat.Count == 1);
+            Assert.Equal(new ChatLine(ChatLine.Player, sim.Chat[0].Member, "Ada", 0, "Welcome", sim.Chat[0].At), sim.Chat[0]);
+            int version = sim.ChatVersion;
+            sim.SendChat("Hi from the client");
+            JsonNode line = (await ChatLines(ada))[0]!;
+            Assert.Equal("Cli", (string?)line["name"]);
+            Assert.Equal(1, (int?)line["seat"]);
+            await Until(sim, () => sim.Chat.Count == 2);
+            Assert.True(sim.ChatVersion > version);
+            Assert.Equal("Hi from the client", sim.Chat[1].Text);
+            // A refusal comes as the client's error
+            sim.SendChat("   ");
+            await Until(sim, () => sim.Errors.Contains("Write something first."));
+
+            // An announcement reaches the client as the server's line
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = "Restart soon" })).status);
+            await Until(sim, () => sim.Chat.Any(l => l.Kind == ChatLine.Announcement && l.Text == "Restart soon"));
+            Assert.Equal(sim.Chat[^1], sim.LastAnnouncement);
+
+            // A client from before the chat (its hello says nothing of it) gets none of it, so nothing it can't read
+            using ClientWebSocket old = await ConnectClient(server, ClientHello("Old", room: code));
+            await ExpectClient(old, "joined");
+            await Send(ada, Chat("Can the old one read this?"));
+            await ChatLines(ada);
+            await ExpectClient(old, "room");
+            try
+            {
+                for (int i = 0; i < 20; i++) Assert.NotEqual("chat", (string?)(await Receive(old, TimeSpan.FromMilliseconds(400), ack: false))?["type"]);
+            }
+            catch (OperationCanceledException)
+            {
+                // Nothing more came
+            }
+        }
+
+        [Fact]
         public async Task TheClientsRoomSimulationOpensARoomFollowsItsLobbyAndPlaysItsGame()
         {
             using Match match = NewMatch();

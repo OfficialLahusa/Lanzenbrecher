@@ -45,6 +45,8 @@ namespace Simulation
             public required RoomMember Member { get; init; }
             // A client gets the match's own events, as many as come, instead of views it acknowledges one at a time
             public bool Client { get; set; }
+            // Whether it reads the room's chat: every page, a client whose hello says so (an older one would fail on it)
+            public bool Chat { get; set; } = true;
             public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
             public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
             public CancellationTokenSource Closing { get; } = new();
@@ -296,11 +298,12 @@ namespace Simulation
                 return;
             }
             page.Client = client;
+            page.Chat = !client || hello?["chat"] is JsonValue reads && reads.TryGetValue(out bool yes) && yes;
 
             string link = Link(context.Request, entry.Room.Code);
             Post(page, new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
             // The chat's recent lines, for someone who comes in now
-            if (entry.Chat.Recent is { Count: > 0 } recent) Post(page, ChatLine.Message(recent));
+            if (page.Chat && entry.Chat.Recent is { Count: > 0 } recent) Post(page, ChatLine.Message(recent));
             Task viewing = Task.Run(() => client ? FollowAsClientAsync(entry, page, link) : ViewAsync(entry, page, link));
             Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing, waitForPeer: true);
             double allowance = MessageBurst;
@@ -475,13 +478,13 @@ namespace Simulation
                 Post(page, Error(refusal!));
                 return;
             }
-            Broadcast(entry, ChatLine.Message([line]));
+            BroadcastChat(entry, ChatLine.Message([line]));
         }
 
-        private void Broadcast(Entry entry, string message)
+        private void BroadcastChat(Entry entry, string message)
         {
             List<Page> pages;
-            lock (_lock) pages = [.. entry.Pages];
+            lock (_lock) pages = [.. entry.Pages.Where(p => p.Chat)];
             foreach (Page page in pages) Post(page, message);
         }
 
@@ -494,7 +497,7 @@ namespace Simulation
             List<Entry> entries;
             lock (_lock) entries = [.. _rooms.Values];
             DateTime now = DateTime.UtcNow;
-            foreach (Entry entry in entries) Broadcast(entry, ChatLine.Message([entry.Chat.Announce(text, now)]));
+            foreach (Entry entry in entries) BroadcastChat(entry, ChatLine.Message([entry.Chat.Announce(text, now)]));
             return entries.Count;
         }
 

@@ -99,6 +99,15 @@ namespace Simulation
         public List<string> Errors { get; } = [];
         public string? ClosedReason { get; private set; }
 
+        /// <summary>
+        /// The room's chat as it came, oldest first (the last 100 lines), how many times it changed, and the server's last
+        /// announcement (shown over the screen for a while)
+        /// </summary>
+        public List<ChatLine> Chat { get; } = [];
+        public int ChatVersion { get; private set; }
+        public ChatLine? LastAnnouncement { get; private set; }
+        public const int MaxChatLines = 100;
+
         public string Description => IsConnected ? $"Game #{Code}" : $"Disconnected from game #{Code}" + (ClosedReason != null ? $" ({ClosedReason})" : "");
 
         private RoomSimulation(ClientWebSocket socket, string code, string link, string member)
@@ -200,7 +209,8 @@ namespace Simulation
                 using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 await socket.ConnectAsync(uri, timeout.Token);
-                JsonObject message = new() { ["type"] = "hello", ["name"] = hello.Name, ["secret"] = hello.Secret, ["version"] = Protocol.Version };
+                // The client reads the room's chat (a server sends it only to clients that say so)
+                JsonObject message = new() { ["type"] = "hello", ["name"] = hello.Name, ["secret"] = hello.Secret, ["version"] = Protocol.Version, ["chat"] = true };
                 if (hello.Code != null) message["room"] = hello.Code;
                 else message["create"] = true;
                 await socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, timeout.Token);
@@ -229,6 +239,14 @@ namespace Simulation
         /// <summary>
         /// A command of the room's lobby (seat, watch, bots, lock, unlock, kick, start, lobby), as the page sends it
         /// </summary>
+        /// <summary>
+        /// Says something in the room's chat: everyone gets it back as a line, this client too (or a refusal as an error)
+        /// </summary>
+        public void SendChat(string text)
+        {
+            if (!_outgoing.Writer.TryWrite(new JsonObject { ["type"] = "chat", ["text"] = text }.ToJsonString())) _incoming.Enqueue(new RoomRefusal("Not connected."));
+        }
+
         public void SendRoom(string what, int? seat = null, string? level = null, string? member = null)
         {
             JsonObject message = new() { ["type"] = "room", ["do"] = what };
@@ -249,6 +267,12 @@ namespace Simulation
                     case RoomInfo room:
                         Room = room;
                         RoomVersion++;
+                        continue;
+                    case ChatLine[] lines:
+                        Chat.AddRange(lines);
+                        if (Chat.Count > MaxChatLines) Chat.RemoveRange(0, Chat.Count - MaxChatLines);
+                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement) is ChatLine announcement) LastAnnouncement = announcement;
+                        ChatVersion++;
                         continue;
                     // The room's refusals come as the match's, so the client shows both alike
                     case RoomRefusal refusal:
@@ -290,6 +314,7 @@ namespace Simulation
                             case "room": _incoming.Enqueue(RoomInfo.Parse(json!["room"]!)); break;
                             case "error": _incoming.Enqueue(new RoomRefusal((string?)json!["message"] ?? "Refused.")); break;
                             case "joined": break;
+                            case "chat": _incoming.Enqueue(json!["messages"]!.AsArray().Select(l => ChatLine.Parse(l!)).ToArray()); break;
                             default: _incoming.Enqueue(Protocol.DeserializeEvent(text)); break;
                         }
                     }

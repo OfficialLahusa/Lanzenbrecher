@@ -17,8 +17,8 @@ namespace Simulation
     /// <summary>
     /// The record of the rooms' games for the admins: every game from its start, saved again now and then while it runs and
     /// once more when it ends, so an admin can list them and open any game's last position with its whole history in the
-    /// C# client. Each game has three files in a folder per month, named by the game's ID (its start time and four random
-    /// hex digits):
+    /// C# client. Each game has three files in a folder per month, named by the game's ID (its start time to the millisecond
+    /// and a random hex digit):
     ///
     /// - ID.json, the game itself without anything personal: start, end and how it ended, the seats' kinds, rounds, points
     ///   and winner, kept for good
@@ -112,7 +112,12 @@ namespace Simulation
             string id;
             lock (_lock)
             {
-                do id = $"{now:yyyyMMdd-HHmmss}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant()}";
+                // The start to the millisecond and a random hex digit, so the IDs sort by start (two games started in the
+                // same millisecond in either order); in the unlikely case that all sixteen are taken, four random digits
+                int tries = 0;
+                do id = ++tries <= 32
+                    ? $"{now:yyyyMMdd-HHmmss-fff}{RandomNumberGenerator.GetInt32(16):x}"
+                    : $"{now:yyyyMMdd-HHmmss}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant()}";
                 while (_items.ContainsKey(id));
                 summary = new JsonObject
                 {

@@ -22,6 +22,12 @@ namespace Simulation
         };
 
         /// <summary>
+        /// A line as the server sends it (ToJson)
+        /// </summary>
+        public static ChatLine Parse(JsonNode json) => new((string?)json["kind"] ?? Player, (string?)json["member"], (string?)json["name"] ?? "",
+            (int?)json["seat"], (string?)json["text"] ?? "", DateTime.Parse((string?)json["at"] ?? "2000-01-01T00:00:00Z", null, System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime());
+
+        /// <summary>
         /// The message a page or client gets: {"type": "chat", "messages": [...]}, oldest first
         /// </summary>
         public static string Message(IEnumerable<ChatLine> lines) =>
