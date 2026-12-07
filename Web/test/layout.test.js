@@ -46,3 +46,9 @@ test("a landscape window keeps the client's layout however short, and the phone'
   const squat = dialogScaleFor(1272, 1303);
   assert.ok(1303 / squat >= DialogMinHeight - 1e-9 && 1272 / squat >= 640 - 1e-9);
 });
+
+test("positions round halves to the even neighbor as .NET does, everything else to the nearest", async () => {
+  const { roundEven } = await import("../src/theme.js");
+  assert.deepEqual([12.5, 13.5, 0.5, 1.5, -12.5, -13.5].map(roundEven), [12, 14, 0, 2, -12, -14]);
+  assert.deepEqual([12.4, 12.6, -0.4, 3.75, 10 * 1.25].map(roundEven), [12, 13, -0, 4, 12]);
+});
