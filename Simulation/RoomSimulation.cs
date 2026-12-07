@@ -104,6 +104,14 @@ namespace Simulation
         /// announcement (shown over the screen for a while)
         /// </summary>
         public List<ChatLine> Chat { get; } = [];
+
+        /// <summary>
+        /// The ended game's save file the server sent last (its file name and text), after RequestSave, and how many came
+        /// </summary>
+        public (string Name, string Text)? ReceivedSave { get; private set; }
+        public int SaveVersion { get; private set; }
+
+        private sealed record SaveMessage(string Name, string Text);
         public int ChatVersion { get; private set; }
         public ChatLine? LastAnnouncement { get; private set; }
         // When it came, by this computer's clock
@@ -249,6 +257,14 @@ namespace Simulation
             if (!_outgoing.Writer.TryWrite(new JsonObject { ["type"] = "chat", ["text"] = text }.ToJsonString())) _incoming.Enqueue(new RoomRefusal("Not connected."));
         }
 
+        /// <summary>
+        /// Asks for the game's save file, which the server gives once the game has ended (ReceivedSave), or refuses
+        /// </summary>
+        public void RequestSave()
+        {
+            if (!_outgoing.Writer.TryWrite(new JsonObject { ["type"] = "save" }.ToJsonString())) _incoming.Enqueue(new RoomRefusal("Not connected."));
+        }
+
         public void SendRoom(string what, int? seat = null, string? level = null, string? member = null)
         {
             JsonObject message = new() { ["type"] = "room", ["do"] = what };
@@ -269,6 +285,10 @@ namespace Simulation
                     case RoomInfo room:
                         Room = room;
                         RoomVersion++;
+                        continue;
+                    case SaveMessage save:
+                        ReceivedSave = (save.Name, save.Text);
+                        SaveVersion++;
                         continue;
                     case ChatLine[] lines:
                         Chat.AddRange(lines);
@@ -321,6 +341,7 @@ namespace Simulation
                             case "error": _incoming.Enqueue(new RoomRefusal((string?)json!["message"] ?? "Refused.")); break;
                             case "joined": break;
                             case "chat": _incoming.Enqueue(json!["messages"]!.AsArray().Select(l => ChatLine.Parse(l!)).ToArray()); break;
+                            case "save": _incoming.Enqueue(new SaveMessage(Path.GetFileName((string?)json!["name"] ?? "lanzenbrecher.yaml"), (string?)json["text"] ?? "")); break;
                             default: _incoming.Enqueue(Protocol.DeserializeEvent(text)); break;
                         }
                     }

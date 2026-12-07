@@ -90,6 +90,18 @@ canvas[hidden] { display: none !important; }
   align-items: center; font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(201, 214, 245); background: rgba(15, 33, 86, 0.96);
   border: 2px solid rgb(68, 96, 159); border-radius: 14px; padding: 8px 12px; }
 .room-extra[hidden] { display: none; }
+.room-extra button.quiet { background: rgb(26, 44, 99); border-color: rgb(68, 96, 159); }
+.save-box { position: fixed; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw); box-sizing: border-box;
+  background: rgba(15, 33, 86, 0.99); border: 2px solid rgb(68, 96, 159); border-radius: 16px; padding: 18px 20px; color: rgb(201, 214, 245);
+  font: 15px "OS Regular", system-ui, sans-serif; display: flex; flex-direction: column; gap: 10px; }
+.save-box .save-title { font: 18px "OS Bold", system-ui, sans-serif; color: #fff; }
+.save-box p { margin: 0; color: rgb(159, 176, 216); }
+.save-box textarea { height: 180px; background: rgb(11, 28, 79); color: rgb(201, 214, 245); border: 1px solid rgb(44, 69, 136); border-radius: 10px;
+  font: 12px ui-monospace, monospace; padding: 8px; resize: none; }
+.save-box .row { display: flex; gap: 10px; justify-content: flex-end; }
+.save-box button { background: rgb(26, 44, 99); border: 2px solid rgb(68, 96, 159); border-radius: 12px; color: #fff; font: 15px "OS Bold", system-ui, sans-serif;
+  padding: 7px 16px; cursor: pointer; }
+.save-box button.primary { background: rgb(42, 91, 215); border-color: rgb(127, 162, 255); }
 .room-extra button { background: rgb(42, 91, 215); border: 2px solid rgb(127, 162, 255); border-radius: 12px; color: #fff; font: 15px "OS Bold", system-ui, sans-serif;
   padding: 7px 16px; cursor: pointer; }
 `;
@@ -369,10 +381,13 @@ function openRoom(ctx, hello, back) {
       case "chat":
         ctx.chat.add(data.messages ?? []);
         break;
+      case "save":
+        deliverSave(ctx, data.name, data.text);
+        break;
       case "view":
         socket.send(JSON.stringify({ type: "seen" }));
         if (!ctx.game) {
-          ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }), (what) => send(ctx, { type: "room", do: what }));
+          ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }), (what) => send(ctx, { type: "room", do: what }), () => askSave(ctx));
           ctx.game.onEndScreen = () => showRoom(ctx);
           // The chat over the game where the frame's layout has room for it, out of the way while the menu covers the game
           ctx.game.onFrame = (view, dpr, ui) => {
@@ -412,6 +427,47 @@ function openRoom(ctx, hello, back) {
   });
 }
 
+// The ended game's save file: asked for from the server, which sends it once the game has ended
+function askSave(ctx) {
+  send(ctx, { type: "save" });
+  showMessage("Getting the game's save file...", { passing: true });
+}
+
+// The save file as a download, or where a frame allows no downloads (Discord's) in a box to copy from
+function deliverSave(ctx, name, text) {
+  showMessage("");
+  if (!ctx.discord) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/x-yaml" }));
+    const link = el("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showMessage(`Saved as ${name}. Open it in the C# client with Load game.`, { passing: true });
+    return;
+  }
+  const box = el("div", "save-box");
+  const area = el("textarea");
+  area.readOnly = true;
+  area.value = text;
+  const copy = button("Copy", async () => {
+    area.select();
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+    } catch {
+      document.execCommand?.("copy");
+      copy.textContent = "Copied";
+    }
+  }, "primary");
+  const close = button("Close", () => box.remove());
+  box.append(el("div", "save-title", "The game's save file"),
+    el("p", null, `Copy it into a file named ${name} and open it in the C# client with Load game.`), area, el("div", "row", null, copy, close));
+  document.body.append(box);
+}
+
 function showGone(ctx, reason) {
   const fresh = el("a", null, "Open a new game");
   fresh.href = "/";
@@ -445,7 +501,7 @@ function showRoom(ctx) {
   if (ended)
     ctx.extra.replaceChildren(isHost
       ? button("Back to the lobby", () => send(ctx, { type: "room", do: "lobby" }))
-      : el("span", null, "The host takes everyone back to the lobby for the next game."));
+      : el("span", null, "The host takes everyone back to the lobby for the next game."), button("Save game", () => askSave(ctx), "quiet"));
 }
 
 function showLobby(ctx) {

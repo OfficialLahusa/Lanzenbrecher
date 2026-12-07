@@ -244,7 +244,7 @@ function takeLogin() {
 // The connection around it is the caller's (/web with a token here, a room in rooms.js). While inactive (a room's lobby
 // over it) it draws nothing and takes no keys.
 // roomCommand: a room's command (the way back to the lobby after a game), for a game in a room
-export function createGame(canvas, sendMove, roomCommand = null) {
+export function createGame(canvas, sendMove, roomCommand = null, requestSave = null) {
   let latest = null, current = null, closed = false, closingReason = null, active = true;
   // Told when the end screen closes or opens again, for the room's button under the board
   let onEndScreen = null, shownDismissed = false;
@@ -336,7 +336,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
     // In a room the end screen's way on is the room's (the host's back to the lobby)
-    view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby") } : null;
+    view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby"), save: requestSave } : null;
     beginTextFrame(NewTextsPerFrame);
     drawFrame(canvas, view, overlay);
     if (UIState.endDismissed !== shownDismissed) {

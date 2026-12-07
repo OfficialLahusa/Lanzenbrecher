@@ -420,4 +420,8 @@ export function drawEndScreen(ctx, view, display) {
     null, () => view.roomEnd?.back?.());
   if (choice.note) wrapCentered(ctx, Fonts.Regular13, min.x + 620 / 2 + 2, min.y + 380 - 20 - 44 + 4, 190, Theme.TextMuted, choice.note);
   drawButton(ctx, v2(min.x + 24, min.y + 380 - 20 - 44), v2(160, 44), "Look at the board", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.endDismissed = true; });
+  // The game to keep, as on the client's end screen: in a room the server sends the whole game once it has ended (a page
+  // of a hosted match has no way to save, the button stays as the client draws it but off)
+  drawButton(ctx, v2(min.x + 620 - 24 - 130, min.y + 22), v2(130, 34), "Save game", Boolean(view.roomEnd?.save), Theme.PanelRaised, Theme.BorderLight, Fonts.Bold13,
+    null, () => view.roomEnd?.save?.());
 }

@@ -47,6 +47,8 @@ namespace Simulation
             public bool Client { get; set; }
             // Whether it reads the room's chat: every page, a client whose hello says so (an older one would fail on it)
             public bool Chat { get; set; } = true;
+            // When it last asked for the ended game's save file
+            public DateTime SaveAskedAt = DateTime.MinValue;
             public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
             public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
             public CancellationTokenSource Closing { get; } = new();
@@ -99,6 +101,8 @@ namespace Simulation
             public readonly List<string> Instances = [];
             // What its members say, the recent lines in memory for newcomers
             public readonly RoomChat Chat = new();
+            // The ended game's save file, made once for everyone who asks
+            public (Match match, Task<string> text)? EndSave;
             // The game's record in the match log while it runs, and the record's version and time when it was last saved
             public string? MatchId;
             public int SavedVersion = -1;
@@ -333,6 +337,7 @@ namespace Simulation
                     string? kind = Text(json?["type"]);
                     if (kind == "room") page.Work.Writer.TryWrite(json!);
                     else if (kind == "chat") Say(entry, member, page, json!);
+                    else if (kind == "save") _ = SendSaveAsync(entry, page);
                     else if (client && kind == nameof(PlayMove) && message.Length <= MaxClientMoveLength) page.Work.Writer.TryWrite(new ClientCommand(message));
                     else if (client && kind == nameof(PlayMove)) Post(page, Error("Invalid message."));
                     else if (client && kind != null && char.IsUpper(kind[0])) Post(page, Error("Only moves of your seat."));
@@ -480,6 +485,51 @@ namespace Simulation
             }
             BroadcastChat(entry, ChatLine.Message([line]));
         }
+
+        // The game's save file for a member, once the game has ended (before, it would show the others' hands and the cards
+        // to come): the position and every move, as the C# client loads it. Made once per game, and asked for at most every
+        // few seconds per page
+        private async Task SendSaveAsync(Entry entry, Page page)
+        {
+            DateTime now = DateTime.UtcNow;
+            Task<string>? making = null;
+            lock (_lock)
+            {
+                if (entry.Match is Match match && match.HasEnded)
+                {
+                    if (entry.EndSave is not (Match saved, Task<string> text) || saved != match)
+                    {
+                        Match ended = match;
+                        text = Task.Run(() => MatchLog.SaveTextOf(ended.Snapshot()));
+                        entry.EndSave = (match, text);
+                    }
+                    making = text;
+                }
+            }
+            if (making == null)
+            {
+                Post(page, Error("A game can be saved once it has ended."));
+                return;
+            }
+            if (now - page.SaveAskedAt < SaveInterval)
+            {
+                Post(page, Error("Wait a moment before saving again."));
+                return;
+            }
+            page.SaveAskedAt = now;
+            try
+            {
+                string text = await making;
+                Post(page, new JsonObject { ["type"] = "save", ["name"] = $"lanzenbrecher-{entry.Room.Code}-{now:yyyyMMdd-HHmm}.yaml", ["text"] = text }.ToJsonString());
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"Room {entry.Room.Code}: the save file couldn't be made: {e.Message}");
+                Post(page, Error("The game couldn't be saved. Try again in a moment."));
+            }
+        }
+
+        private static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(5);
 
         private void BroadcastChat(Entry entry, string message)
         {
@@ -900,6 +950,7 @@ namespace Simulation
             lock (_lock)
             {
                 entry.Match = null;
+                entry.EndSave = null;
                 id = entry.MatchId;
                 entry.MatchId = null;
             }

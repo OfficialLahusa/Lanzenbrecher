@@ -97,6 +97,7 @@ namespace Client
             // The room's chat in the left column, and the server's announcement over the screen
             if (_sim is RoomSimulation chatRoom)
             {
+                FollowRoomSave(chatRoom);
                 DrawChatPanel(chatRoom);
                 DrawAnnouncement(chatRoom);
             }
@@ -182,7 +183,8 @@ namespace Client
                 Array.Copy(_seatAgents, _newGameAgents, PLAYER_COUNT);
                 _dialog = Dialog.NewGame;
             }
-            if (ImGui.MenuItem("Save game...")) _openSaveModal = true;
+            // In a room only once the game has ended: the server sends the whole game then (the client holds only its seat's view)
+            if (ImGui.MenuItem("Save game...", "", false, _sim is not RoomSimulation || State.HasEnded)) SaveGame();
             if (ImGui.MenuItem("Load game...", "", false, IsAdmin)) _openLoadModal = true;
             ImGui.Separator();
             if (ImGui.MenuItem("Host or join a game...")) _showNetworkWindow = true;
@@ -1272,6 +1274,10 @@ namespace Client
                     Theme.DrawText(dl, c == 0 ? Theme.Bold17 : Theme.Regular17, pos + new Vector2(columns[c + 1], 2), c == 0 ? Theme.Text : Theme.TextSoft, values[c]);
             }
 
+            // The game to keep: the position and every move, to open with Load game
+            if (DrawButton(dl, "endsave", min + new Vector2(620 - 24 - 130, 22), new Vector2(130, 34), _awaitingSave ? "Saving..." : "Save game", !_awaitingSave,
+                Theme.PanelRaised, Theme.BorderLight, Theme.Bold13))
+                SaveGame();
             if (_sim is RoomSimulation room) DrawRoomEndButtons(dl, min, new Vector2(620, 380), room);
             else if (DrawButton(dl, "rematch", min + new Vector2(620 - 24 - 200, 380 - 20 - 44), new Vector2(200, 44), "Rematch (new map)", IsAdmin, Theme.Accent, Theme.AccentBorder, Theme.Bold15))
             {
@@ -1294,7 +1300,7 @@ namespace Client
             bool isSaveModalOpen = true;
             if (ImGui.BeginPopupModal(saveFileModalId, ref isSaveModalOpen, ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize))
             {
-                string defaultFileName = string.Format("gamestate_dump_{0}.yaml", DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+                string defaultFileName = _pendingSave?.Name ?? string.Format("gamestate_dump_{0}.yaml", DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
                 var picker = FilePicker.GetFilePicker(this, Path.Combine(Environment.CurrentDirectory, ""), true, ".yaml", false, defaultFileName);
                 if (picker.Draw())
                 {

@@ -1546,6 +1546,69 @@ namespace Tests
         }
         #endregion
 
+        #region Saving a finished game
+        [Fact]
+        public async Task EveryoneInTheRoomMaySaveTheGameOnceItHasEndedNotBefore()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            Uri uri = new($"ws://127.0.0.1:{server.Port}/room");
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
+            await Expect(cy, "joined");
+            await Send(cy, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["watchers"]!.AsArray().Count == 1);
+            using RoomSimulation sim = await RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), code));
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+
+            // While the game runs, nobody gets it: it would show the others' hands and the cards to come
+            await Send(ada, new JsonObject { ["type"] = "save" });
+            Assert.Equal("A game can be saved once it has ended.", (string?)(await Expect(ada, "error"))["message"]);
+            int errors = sim.Errors.Count;
+            sim.RequestSave();
+            await Until(sim, () => sim.Errors.Count > errors);
+            Assert.Equal("A game can be saved once it has ended.", sim.Errors[^1]);
+            Assert.Null(sim.ReceivedSave);
+
+            // Once it has ended, a player, a watcher and the client get the whole game: every move and every hand
+            TestUtil.Seed(13);
+            GameState ended = TestUtil.NewGame();
+            List<Common.Actions.Action> played = TestUtil.PlayRandomGame(ended);
+            Match game = server.Rooms!.MatchOf(code)!;
+            game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(ended), [.. played.Select(a => a.Clone())], []));
+            await WaitFor(() => game.HasEnded);
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            foreach (ClientWebSocket socket in new[] { ada, cy })
+            {
+                await Send(socket, new JsonObject { ["type"] = "save" });
+                JsonNode save = await Expect(socket, "save");
+                Assert.Matches($@"^lanzenbrecher-{code}-\d{{8}}-\d{{4}}\.yaml$", (string)save["name"]!);
+                SaveFile file = Common.Serialization.SaveFileSerializer.Deserialize((string)save["text"]!);
+                Assert.Equal(played.Count, file.PlayedActions.Count);
+                Assert.True(file.GameState.HasEnded);
+                // The hands are all there, not the watcher's view of them
+                for (int seat = 0; seat < 4; seat++)
+                    Assert.Equal(ended.Players[seat].ResourceCards.Count(), file.GameState.Players[seat].ResourceCards.Count());
+            }
+            sim.RequestSave();
+            await Until(sim, () => sim.ReceivedSave != null);
+            Assert.Equal(played.Count, Common.Serialization.SaveFileSerializer.Deserialize(sim.ReceivedSave!.Value.Text).PlayedActions.Count);
+            Assert.StartsWith($"lanzenbrecher-{code}-", sim.ReceivedSave.Value.Name);
+
+            // Asking again at once is refused for a moment (making the file takes a while)
+            await Send(ada, new JsonObject { ["type"] = "save" });
+            Assert.Equal("Wait a moment before saving again.", (string?)(await Expect(ada, "error"))["message"]);
+
+            // Back in the lobby there is no game to save
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "lobby" });
+            await Expect(ada, "room", r => (string?)r["phase"] == "lobby");
+            await Send(cy, new JsonObject { ["type"] = "save" });
+            Assert.Equal("A game can be saved once it has ended.", (string?)(await Expect(cy, "error"))["message"]);
+        }
+        #endregion
+
         #region Match log
         // A folder of its own for a test's match log, deleted after it
         private sealed class TempFolder : IDisposable

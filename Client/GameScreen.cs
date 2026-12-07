@@ -1104,8 +1104,61 @@ namespace Client
             _actionLogger.UpdateTracking(State);
         }
 
+        // A room's ended game asked for (its save file comes from the server), and the file that came, to write where the
+        // save dialog says
+        private bool _awaitingSave;
+        private (string Name, string Text)? _pendingSave;
+        private int _saveSeen;
+
+        /// <summary>
+        /// Saves the game: in a room the server's file of the ended game (asked for here, written once it comes), otherwise
+        /// this client's record
+        /// </summary>
+        private void SaveGame()
+        {
+            if (_sim is RoomSimulation room)
+            {
+                _saveSeen = room.SaveVersion;
+                _awaitingSave = true;
+                room.RequestSave();
+                return;
+            }
+            _pendingSave = null;
+            _openSaveModal = true;
+        }
+
+        // The room's save file once it came: the save dialog opens for it; a refusal ends the wait
+        private void FollowRoomSave(RoomSimulation room)
+        {
+            if (!_awaitingSave) return;
+            if (room.SaveVersion != _saveSeen && room.ReceivedSave is (string, string) save)
+            {
+                _awaitingSave = false;
+                _pendingSave = save;
+                _openSaveModal = true;
+            }
+            else if (!room.IsConnected) _awaitingSave = false;
+        }
+
         public void WriteSaveFile(string filepath)
         {
+            // The room's file of the ended game, as the server sent it
+            if (_pendingSave is (string, string text))
+            {
+                try
+                {
+                    File.WriteAllText(filepath, text);
+                    _eventLog.WriteLine(new ColoredStrEntry($"Saved to \"{Path.GetFileName(filepath)}\"", Color.Green));
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"Could not write save file \"{filepath}\": {e.Message}");
+                    _eventLog.WriteLine(new ColoredStrEntry($"Could not save the game: {e.Message}", Color.Red));
+                }
+                _pendingSave = null;
+                return;
+            }
+
             // Edits change the position outside the rules, so only the moves since the last edit can be replayed from the file
             if (History.Any(entry => entry.Edit != null))
                 _eventLog.WriteLine(new ColoredStrEntry("The save keeps the edited position and the moves since the last edit", Color.Yellow));
