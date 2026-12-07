@@ -15,7 +15,7 @@ import { drawBoard, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dialogs.js";
-import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
+import { UIState, beginFrame, overHUD, clickable, hitTest, catchRadius, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
@@ -305,7 +305,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
     // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
     const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
-    UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength) : null;
+    UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength, catchRadius(view, window.devicePixelRatio || 1, UIState.touch)) : null;
     const now = performance.now();
     effects.update((now - effectsAt) / 1000, place);
     effectsAt = now;
@@ -419,6 +419,8 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     // A drag that no click followed (browsers often send none after one) doesn't swallow this press's click
     swallowClick = false;
     const at = mouseAt(event), touch = event.pointerType === "touch";
+    // Whether a finger or the mouse acts now: a finger's tap catches the board's spots from further away (catchRadius)
+    UIState.touch = touch;
     if (touch) touches.set(event.pointerId, at);
     // A second finger: the two pinch the board
     if (touch && touches.size === 2) {
@@ -548,6 +550,10 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   // held (a repeat, which must play nothing), and Escape while the rules hold a dialog open (which must stay). It counts
   // what goes wrong: moves the server refuses or doesn't answer, script errors, moves from held keys, dialogs Escape closed,
   // and stretches of three seconds on its turn with nothing to click; done once the game ends or the connection closes.
+  // ?selftest=touch plays with a finger instead of the mouse: each tap a press and a lift of a touch pointer (the board's
+  // drag and double tap see it) followed by the click a phone sends, a few pixels off the target as a finger lands (up to
+  // 10 CSS pixels off a spot on the board, 3 off a button)
+  const touchTest = new URLSearchParams(location.search).get("selftest") === "touch";
   const selfTest = new URLSearchParams(location.search).has("selftest")
     ? { clicks: 0, keys: 0, moves: 0, refused: 0, refusedMoves: [], unanswered: 0, errors: 0, repeatMoves: 0, escapeClosed: 0, stuck: 0,
         stuckTicks: 0, waiting: false, sentAt: 0, sentVersion: null, lastMove: null, done: false, closed: false } : null;
@@ -555,9 +561,15 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   if (selfTest) {
     window.addEventListener("error", () => selfTest.errors++);
     const dpr = () => window.devicePixelRatio || 1;
-    const clickAt = (x, y) => {
+    const clickAt = (x, y, wobble = 0) => {
       const rect = canvas.getBoundingClientRect();
-      const at = { clientX: rect.left + x / dpr(), clientY: rect.top + y / dpr(), bubbles: true };
+      const angle = Math.random() * 2 * Math.PI, off = touchTest ? wobble * Math.random() : 0;
+      const at = { clientX: rect.left + x / dpr() + off * Math.cos(angle), clientY: rect.top + y / dpr() + off * Math.sin(angle), bubbles: true };
+      if (touchTest) {
+        const finger = { ...at, cancelable: true, pointerId: 1000 + selfTest.clicks, pointerType: "touch", isPrimary: true, button: 0 };
+        canvas.dispatchEvent(new PointerEvent("pointerdown", finger));
+        canvas.dispatchEvent(new PointerEvent("pointerup", finger));
+      }
       canvas.dispatchEvent(new MouseEvent("mousemove", at));
       canvas.dispatchEvent(new MouseEvent("click", at));
       selfTest.clicks++;
@@ -592,21 +604,23 @@ export function createGame(canvas, sendMove, roomCommand = null) {
         return;
       }
 
-      const candidates = enabledAreas().map((a) => [a.x, a.y]);
+      const candidates = enabledAreas().map((a) => [a.x, a.y, 3]);
       if (current.legal && !UIState.dialog && !current.pendingTrade)
         for (const p of clickable(current.legal)) {
           const point = p.kind === "road" ? [(p.left[0] + p.right[0]) / 2, (p.left[1] + p.right[1]) / 2] : p.center;
           const [cx, cy] = window.lanzenbrecher.screenOf(point);
-          candidates.push([cx * dpr(), cy * dpr()]);
+          candidates.push([cx * dpr(), cy * dpr(), 10]);
         }
       if (candidates.length === 0) {
         if (++selfTest.stuckTicks === 20) selfTest.stuck++;
         return;
       }
       selfTest.stuckTicks = 0;
-      const [x, y] = candidates[Math.floor(Math.random() * candidates.length)];
-      clickAt(x, y);
+      const [x, y, wobble] = candidates[Math.floor(Math.random() * candidates.length)];
+      clickAt(x, y, wobble);
     }, 150);
+    // The counts also on the page itself, for a harness that sees only the page's elements
+    setInterval(() => (document.body.dataset.selftest = JSON.stringify({ ...selfTest, refusedMoves: selfTest.refusedMoves.slice(-5), touch: touchTest })), 1000);
   }
 
   UIState.send = (move) => {

@@ -132,13 +132,15 @@ function segmentDistance(p, a, b) {
 }
 
 // The spot under a point in map coordinates (BoardOverlay.HitTest): intersections first, then edges, then tiles
-export function hitTest(point, candidates, side) {
+export function hitTest(point, candidates, side, fingerCatch = 0) {
   let best = null, bestScore = Infinity;
   for (const c of candidates) {
     let distance, limit, priority;
+    // A finger's catch (catchRadius) widens a spot's and a road's area, never to a neighbor's: the nearest still wins, and a
+    // spot's area ends at half a side, a road's a little before
     if (c.kind === "road") {
       distance = segmentDistance(point, c.left, c.right);
-      limit = side * 0.2;
+      limit = Math.max(side * 0.2, Math.min(fingerCatch, side * 0.45));
       priority = 1000;
     } else if (c.kind === "robber") {
       distance = length(point.x - c.center[0], point.y - c.center[1]);
@@ -146,7 +148,7 @@ export function hitTest(point, candidates, side) {
       priority = 2000;
     } else {
       distance = length(point.x - c.center[0], point.y - c.center[1]);
-      limit = side * 0.28;
+      limit = Math.max(side * 0.28, Math.min(fingerCatch, side * 0.5));
       priority = 0;
     }
     if (distance > limit) continue;
@@ -156,6 +158,16 @@ export function hitTest(point, candidates, side) {
     }
   }
   return best;
+}
+
+// How far a fingertip reaches, in CSS pixels
+export const TouchCatchCss = 22;
+
+// The catch of a tap on the board in board units: a fingertip through the frame's map view for a touch (and in a phone's
+// layouts, where the spots are far smaller than a finger), none for the mouse at the client's size (the client's areas)
+export function catchRadius(view, dpr, touch) {
+  if (!touch && view.layout !== "mobile" && view.layout !== "wide") return 0;
+  return TouchCatchCss * dpr * (view.mapView.size[0] / view.display[0]);
 }
 
 // The board point under the mouse, through the frame's map view
