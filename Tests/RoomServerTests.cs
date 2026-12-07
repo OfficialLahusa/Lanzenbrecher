@@ -1291,7 +1291,8 @@ namespace Tests
 
             // The client starts the game, gets its seat's session and position, and plays its move
             sim.SendRoom("start");
-            await Until(sim, () => sim.Session != null && sim.Room!.Playing);
+            // The welcome first, the game's position right after it
+            await Until(sim, () => sim.Session != null && sim.Room!.Playing && sim.Game.Version > 0);
             Assert.Equal(Role.Player, sim.Session!.Role);
             Assert.Equal(0, sim.Session.Seat);
             Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], sim.Game.Seats);
