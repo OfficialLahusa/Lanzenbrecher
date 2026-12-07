@@ -13,7 +13,7 @@ namespace Tests
         [InlineData("play.lanzenbrecher.de", "k7qx4", "wss://play.lanzenbrecher.de/room", "K7QX4")]
         [InlineData("play.lanzenbrecher.de", " https://play.lanzenbrecher.de/K7QX4 ", "wss://play.lanzenbrecher.de/room", "K7QX4")]
         [InlineData("", "play.lanzenbrecher.de/K7QX4", "wss://play.lanzenbrecher.de/room", "K7QX4")]
-        [InlineData("192.168.178.136:17099", "AB2CD", "ws://192.168.178.136:17099/room", "AB2CD")]
+        [InlineData("10.0.0.7:17099", "AB2CD", "ws://10.0.0.7:17099/room", "AB2CD")]
         [InlineData("localhost:17099", null, "ws://localhost:17099/room", null)]
         [InlineData(" http://192.168.1.2:17099/ ", "", "ws://192.168.1.2:17099/room", null)]
         [InlineData("https://games.example", "http://192.168.1.2:17099/ab2cd", "ws://192.168.1.2:17099/room", "AB2CD")]
@@ -136,6 +136,52 @@ namespace Tests
             string secret = RoomSimulation.NewSecret();
             Assert.Matches("^[A-Za-z0-9_-]{32}$", secret);
             Assert.NotEqual(secret, RoomSimulation.NewSecret());
+        }
+
+        private static Uri Server(string server, string? codeOrLink = null) => RoomSimulation.Target(server, codeOrLink).Uri!;
+
+        [Fact]
+        public void AServersSecretIsMadeOnceAndKept()
+        {
+            Dictionary<string, string> secrets = [];
+            string first = RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de"));
+            Assert.Matches("^[A-Za-z0-9_-]{32}$", first);
+            Assert.Equal(first, RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de")));
+            // The same server however it was named: its invite link, its address with a scheme, other letter case
+            Assert.Equal(first, RoomSimulation.SecretFor(secrets, Server("games.example", "https://play.lanzenbrecher.de/K7QX4")));
+            Assert.Equal(first, RoomSimulation.SecretFor(secrets, Server("wss://PLAY.Lanzenbrecher.de/")));
+            Assert.Single(secrets);
+        }
+
+        [Theory]
+        [InlineData("games.example")]
+        [InlineData("play.lanzenbrecher.de:8443")]
+        [InlineData("http://play.lanzenbrecher.de")]
+        [InlineData("lanzenbrecher.de")]
+        public void AnotherServerGetsASecretOfItsOwn(string other)
+        {
+            // As a browser keeps one per origin: an invite link to someone else's server (or to this one without TLS, or on
+            // another port) never learns the secret this computer plays with on the public server
+            Dictionary<string, string> secrets = [];
+            string public_ = RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de"));
+            string elsewhere = RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de", $"{other}/K7QX4"));
+            Assert.NotEqual(public_, elsewhere);
+            Assert.Equal(2, secrets.Count);
+            Assert.Equal(public_, RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de")));
+            Assert.Equal(elsewhere, RoomSimulation.SecretFor(secrets, Server(other)));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("short")]
+        [InlineData("has spaces in it, so no secret")]
+        public void AStoredSecretTheServerWouldntTakeIsMadeAgain(string stored)
+        {
+            Dictionary<string, string> secrets = new() { [RoomSimulation.SecretKey(Server("play.lanzenbrecher.de"))] = stored };
+            string secret = RoomSimulation.SecretFor(secrets, Server("play.lanzenbrecher.de"));
+            Assert.True(RoomSimulation.IsSecret(secret));
+            Assert.NotEqual(stored, secret);
+            Assert.Equal(secret, Assert.Single(secrets).Value);
         }
     }
 }
