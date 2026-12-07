@@ -1181,6 +1181,8 @@ namespace Tests
             foreach (Common.Actions.Action move in new Common.Actions.Action[] { new Common.Actions.OfferTradeAction(3, Full(), Full(), 0b1111),
                 new Common.Actions.CounterTradeAction(3, Full(), Full()) })
                 Assert.InRange(Protocol.Serialize(new PlayMove(move)).Length, 200, RoomHost.MaxClientMoveLength / 3);
+            // And no larger than it needs to be: crafted YAML twice this long took about 20 ms to read, at 64 KB about 2 s
+            Assert.InRange(RoomHost.MaxClientMoveLength, 900, 1024);
         }
 
         private static Task SendCommand(ClientWebSocket socket, Command command) =>
@@ -1242,7 +1244,7 @@ namespace Tests
             // Nor a move's text longer than any real one, even one that would read as this legal move (reading crafted YAML
             // takes time that grows with its length)
             JsonObject padded = JsonNode.Parse(Protocol.Serialize(new PlayMove(settlement)))!.AsObject();
-            padded["action"] = (string)padded["action"]! + "  Junk: " + new string('x', RoomHost.MaxClientMoveLength) + "\n";
+            padded["action"] = (string)padded["action"]! + "  Junk: " + new string('x', 1100) + "\n";
             await Send(cli, padded);
             Assert.Equal("Invalid message.", (string?)(await ExpectClient(cli, "error"))["message"]);
             Assert.Empty(live.Record.History);
