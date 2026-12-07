@@ -1,4 +1,3 @@
-using Common;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -287,14 +286,9 @@ namespace Simulation
                 switch (item)
                 {
                     case RoomInfo room:
-                        // In the lobby the board behind it is the room's map (the next game's), made here from its seed
-                        bool newMap = !room.Playing && room.MapSeed is uint seed && (Room?.MapSeed != seed || Room.CenterDesert != room.CenterDesert || Room.Playing);
                         Room = room;
                         RoomVersion++;
-                        if (!newMap) continue;
-                        e = new SnapshotEvent(new GameState(MapGenerator.GenerateSeededClassic(room.MapSeed!.Value, room.CenterDesert), Simulation.Room.SeatCount), [], [],
-                            [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human], PlaybackState.Default, AgentSettings.Default);
-                        break;
+                        continue;
                     case SaveMessage save:
                         ReceivedSave = (save.Name, save.Text);
                         SaveVersion++;
