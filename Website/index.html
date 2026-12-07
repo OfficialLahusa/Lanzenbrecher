@@ -12,7 +12,11 @@
 <meta property="og:description" content="Play the rules of CATAN against strong bots in your browser, alone or with friends.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://lanzenbrecher.de/">
-<meta property="og:image" content="https://lanzenbrecher.de/img/client.webp">
+<meta property="og:image" content="https://lanzenbrecher.de/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The knight on an orange hex tile over a field of board tiles, with the name Lanzenbrecher">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#08194c">
 <style>
   @font-face { font-family: "Open Sans"; src: url(fonts/OpenSans-Regular.ttf); font-weight: 400; font-display: swap; }
@@ -27,7 +31,20 @@
   body { margin: 0; color: var(--soft); font: 400 17px/1.6 "Open Sans", system-ui, sans-serif; }
   a { color: var(--accent-border); }
   main { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
-  header { text-align: center; padding: 72px 0 36px; }
+  /* The header as the Discord artwork: the board's tiles under a dark veil, a soft light behind the emblem, fading into the page */
+  .hero { text-align: center; padding: 56px 20px 60px;
+    background: radial-gradient(ellipse 360px 300px at 50% 150px, rgba(127, 162, 255, 0.28), rgba(127, 162, 255, 0) 100%),
+      radial-gradient(ellipse 42% 36% at 50% 66%, rgba(8, 25, 76, 0.72), rgba(8, 25, 76, 0) 100%),
+      linear-gradient(rgba(8, 25, 76, 0.6), rgba(8, 25, 76, 0.68) 70%, var(--bg)), url(img/board.webp) center / cover no-repeat var(--bg); }
+  .emblem { display: block; width: 160px; height: 160px; margin: 0 auto 14px; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
+  .hero h1 { text-shadow: 3px 4px 0 rgba(0, 0, 0, 0.55); }
+  .hero .tagline { color: var(--soft); text-shadow: 0 1px 6px rgba(8, 25, 76, 0.9); }
+  /* On a phone the header is tall and narrow, so the text lies over the board almost everywhere: a darker veil */
+  @media (max-width: 600px) {
+    .hero { padding: 40px 16px 48px;
+      background: radial-gradient(ellipse 360px 300px at 50% 110px, rgba(127, 162, 255, 0.28), rgba(127, 162, 255, 0) 100%),
+        linear-gradient(rgba(8, 25, 76, 0.72), rgba(8, 25, 76, 0.8) 70%, var(--bg)), url(img/board.webp) center / cover no-repeat var(--bg); }
+    .emblem { width: 120px; height: 120px; } }
   h1 { color: var(--text); font-weight: 800; font-size: clamp(40px, 8vw, 64px); line-height: 1.1; margin: 0 0 14px; }
   .tagline { color: var(--muted); font-size: 20px; max-width: 640px; margin: 0 auto 30px; }
   .buttons { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
@@ -55,15 +72,16 @@
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Lanzenbrecher</h1>
+<header class="hero">
+  <img class="emblem" src="img/emblem.png" width="160" height="160" alt="">
+  <h1>Lanzenbrecher</h1>
     <p class="tagline">Play the rules of CATAN against strong bots, alone or with friends, right in your browser.</p>
     <div class="buttons">
       <a class="button primary" href="https://play.lanzenbrecher.de">Play now</a>
       <a class="button" href="https://github.com/OfficialLahusa/Lanzenbrecher">Source on GitHub</a>
     </div>
-  </header>
+</header>
+<main>
 
   <figure>
     <img class="shot" src="img/client.webp" width="1600" height="900" alt="A game late in its course: the board in the middle, the four players on the left, the log, the bank and the build menu on the right.">
