@@ -65,7 +65,7 @@
 - Client
 	- Bots in eigenem Prozess (z.B. lokaler Server): ihre GC-Pausen (mit Lobby-Bots noch bis ~0,2 s) frieren dann nicht mehr das Zeichnen ein; als Open Seat Agent (s. Agent-Rolle)
 	- Zwei Admin-Buttons unten am Bildschirm (nur für Admins): Karte zurücksetzen (Kartenlayout und Lobby-Einstellungen bleiben, der Rest des GameState wird neu) und neue Karte (dasselbe mit neu generierter Karte)
-	- Herkunft der Assets geklärt: Würfel-Sound Freesound #177208 (CC0), Ritter-Icon von Skoll (CC BY 3.0, in den Credits). place.wav unbekannter Herkunft: im Web durch Kenneys Impact Sounds (CC0) ersetzt, im Client offen. Noch klären, welche Sounds ergänzt werden sollten
+	- Herkunft der Assets geklärt: Würfel-Sound Freesound #177208 (CC0), Ritter-Icon von Skoll (CC BY 3.0, in den Credits). place.wav (Client und Web) noch ohne Quelle, vermutlich Freesound oder OpenGameArt: Lizenz klären, dann in die Credits. Noch klären, welche Sounds ergänzt werden sollten
 	- Linux-Port: RenderDataImpl.dll (nur Windows, ohne Quellcode) ersetzen, ShowWindow nur unter Windows (Ressourcen kommen schon aus res/ neben der Exe)
 
 ## Agents

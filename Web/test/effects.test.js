@@ -232,6 +232,20 @@ test("a sound plays at its share of the volume and doesn't start again while it 
   assert.ok(!sounds.play("unknown"));
 });
 
+test("the page plays the C# client's own sound files, byte for byte, and no others", async () => {
+  const { Volumes } = await import("../src/sounds.js");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const here = (path) => new URL(path, import.meta.url);
+  // Each sound of the page and the client's file it is (Client/Sounds.cs)
+  const client = { dice: "dice_rolling.wav", place: "place.wav" };
+  assert.deepEqual(Object.keys(Volumes).sort(), Object.keys(client).sort());
+  for (const [name, file] of Object.entries(client)) {
+    const page = readFileSync(here(`../sounds/${name}.wav`));
+    assert.ok(page.equals(readFileSync(here(`../../Client/res/${file}`))), `${name}.wav is not the client's ${file}`);
+  }
+  assert.deepEqual(readdirSync(here("../sounds/")).sort(), ["dice.wav", "place.wav"]);
+});
+
 test("a point of the board lands in HUD units where the map view puts it", async () => {
   const { boardToHUD } = await import("../src/effects.js");
   // A map view of 1000 x 500 board units around (500, 250) on 2000 x 1000 device pixels at UI scale 2: one board unit is
