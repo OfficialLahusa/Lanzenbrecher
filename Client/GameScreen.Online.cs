@@ -31,6 +31,9 @@ namespace Client
         private const float LobbyWidth = 560, LobbyRow = 46;
         // The lobby's chat: its lines and field, and what its section adds to the lobby's height
         private const float LobbyChatBody = 150, LobbyChat = 50 + 24 + LobbyChatBody + 16 - 62;
+        // The decision time and the map's line in the game's section
+        private const float LobbyGameExtra = 2 * 46;
+        private static readonly (int seconds, string label)[] DecisionLabels = [(0, "No limit"), (15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
 
         /// <summary>
         /// Whether the game runs on a server: a match joined with a token, or a public room's
@@ -192,7 +195,7 @@ namespace Client
             RoomInfo? info = room.Room;
             bool lobby = info is { Playing: false };
             int watchers = info?.Watchers.Length ?? 0;
-            float height = !lobby ? 180 : 386 + LobbyChat + Room.SeatCount * LobbyRow + (watchers > 0 ? 36 + watchers * LobbyRow : 0);
+            float height = !lobby ? 180 : 386 + LobbyChat + LobbyGameExtra + Room.SeatCount * LobbyRow + (watchers > 0 ? 36 + watchers * LobbyRow : 0);
             Vector2 min = Vector2.Round(new Vector2((Display.X - LobbyWidth) / 2, MathF.Max(Margin, (Display.Y - height) / 2 - 20)));
             Vector2 max = min + new Vector2(LobbyWidth, height);
             Theme.Glow(dl, min, max, Theme.BorderLight, 16, 0.8f);
@@ -309,6 +312,21 @@ namespace Client
                 Theme.DrawText(dl, Theme.Bold15, min + new Vector2(80, y + 9), Theme.Text, level);
                 if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - Theme.TextSize(Theme.Regular15, "Nobody new can join").X, y + 9), Theme.TextMuted, "Nobody new can join");
             }
+
+            // The decision time (the host's to pick) and the map (its seed, chosen before the room opened or by the host on the page)
+            y += 46;
+            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Decision time");
+            int time = Math.Max(0, Array.FindIndex(DecisionLabels, d => d.seconds == info.DecisionTime));
+            if (info.IsHost)
+            {
+                if (DrawSegments(dl, "lobbytime", min + new Vector2(150, y), LobbyWidth - 28 - 150, [.. DecisionLabels.Select(d => d.label)], ref time))
+                    room.SendRoom("time", seconds: DecisionLabels[time].seconds);
+            }
+            else Theme.DrawText(dl, Theme.Bold15, min + new Vector2(150, y + 9), Theme.Text, DecisionLabels[time].label);
+            y += 46;
+            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Map");
+            string map = info.MapSeed is uint seed ? $"Seed {seed}, desert {(info.CenterDesert ? "in the center" : "anywhere")}" : "Random";
+            Theme.DrawText(dl, Theme.Regular15, min + new Vector2(150, y + 9), Theme.Text, map);
 
             // The room's chat
             y += 50;

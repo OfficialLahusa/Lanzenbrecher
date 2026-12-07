@@ -1,3 +1,4 @@
+using Common;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -24,7 +25,8 @@ namespace Simulation
     /// which seat, remove whom, watch and start, and the lobby's line of status
     /// </summary>
     public sealed record RoomInfo(string Code, string Link, bool Playing, string You, string? Host, string Bots, string[] BotLevels, bool Paused, bool Locked,
-        bool Discord, RoomPerson?[] Seats, RoomPerson[] Watchers, double TurnGrace, double GameGrace)
+        bool Discord, RoomPerson?[] Seats, RoomPerson[] Watchers, double TurnGrace, double GameGrace, uint? MapSeed = null, bool CenterDesert = false,
+        int DecisionTime = 0)
     {
         public static RoomInfo Parse(JsonNode json)
         {
@@ -33,7 +35,8 @@ namespace Simulation
             return new RoomInfo((string)json["code"]!, (string?)json["link"] ?? "", (string?)json["phase"] == "playing", (string)json["you"]!, (string?)json["host"],
                 (string?)json["bots"] ?? "", [.. json["botLevels"]?.AsArray().Select(l => (string)l!) ?? []], (bool?)json["paused"] ?? false, (bool?)json["locked"] ?? false,
                 (bool?)json["discord"] ?? false, [.. json["seats"]!.AsArray().Select(s => s == null ? null : Person(s))],
-                [.. json["watchers"]?.AsArray().Select(w => Person(w!)) ?? []], (double?)json["graces"]?["turn"] ?? 0, (double?)json["graces"]?["game"] ?? 0);
+                [.. json["watchers"]?.AsArray().Select(w => Person(w!)) ?? []], (double?)json["graces"]?["turn"] ?? 0, (double?)json["graces"]?["game"] ?? 0,
+                (uint?)json["map"]?["seed"], (bool?)json["map"]?["centerDesert"] ?? false, (int?)json["decisionTime"] ?? 0);
         }
 
         public bool IsHost => Host == You;
@@ -265,9 +268,10 @@ namespace Simulation
             if (!_outgoing.Writer.TryWrite(new JsonObject { ["type"] = "save" }.ToJsonString())) _incoming.Enqueue(new RoomRefusal("Not connected."));
         }
 
-        public void SendRoom(string what, int? seat = null, string? level = null, string? member = null)
+        public void SendRoom(string what, int? seat = null, string? level = null, string? member = null, int? seconds = null)
         {
             JsonObject message = new() { ["type"] = "room", ["do"] = what };
+            if (seconds != null) message["seconds"] = seconds;
             if (seat != null) message["seat"] = seat;
             if (level != null) message["level"] = level;
             if (member != null) message["member"] = member;
@@ -283,9 +287,14 @@ namespace Simulation
                 switch (item)
                 {
                     case RoomInfo room:
+                        // In the lobby the board behind it is the room's map (the next game's), made here from its seed
+                        bool newMap = !room.Playing && room.MapSeed is uint seed && (Room?.MapSeed != seed || Room.CenterDesert != room.CenterDesert || Room.Playing);
                         Room = room;
                         RoomVersion++;
-                        continue;
+                        if (!newMap) continue;
+                        e = new SnapshotEvent(new GameState(MapGenerator.GenerateSeededClassic(room.MapSeed!.Value, room.CenterDesert), Simulation.Room.SeatCount), [], [],
+                            [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human], PlaybackState.Default, AgentSettings.Default);
+                        break;
                     case SaveMessage save:
                         ReceivedSave = (save.Name, save.Text);
                         SaveVersion++;

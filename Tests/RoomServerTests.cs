@@ -1546,6 +1546,53 @@ namespace Tests
         }
         #endregion
 
+        #region Decision time
+        [Fact]
+        public async Task APlayerOutOfTimeGetsTheRoomsBotUntilTheGameNoLongerWaitsOnThem()
+        {
+            using Match match = NewMatch();
+            // A second of the decision time lasts 10 ms here
+            await using SimulationServer server = await Start(match, Config(), rules: RoomRules.Default with { DecisionUnit = TimeSpan.FromMilliseconds(10) });
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            Assert.Equal(0, (int?)(await Expect(ada, "room"))["decisionTime"]);
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "time", ["seconds"] = 15 });
+            Assert.Equal("Only the host can do that.", (string?)(await Expect(bo, "error"))["message"]);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "time", ["seconds"] = 7 });
+            Assert.Equal("There is no such decision time.", (string?)(await Expect(ada, "error"))["message"]);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "time", ["seconds"] = 15 });
+            Assert.Equal(15, (int?)(await Expect(bo, "room", r => (int?)r["decisionTime"] == 15))["decisionTime"]);
+
+            // Ada begins and doesn't move: after 15 "seconds" the bot places for her, then Bo's turn comes and her seat is hers
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            Match game = server.Rooms!.MatchOf(code)!;
+            await WaitFor(() => game.Record.History.Any(e => e.Action is Common.Actions.FirstInitialSettlementAction { PlayerIndex: 0 }));
+            await WaitFor(() => game.ActingPlayer != 0);
+            await WaitFor(() => game.Seats[0] == SeatKind.Human);
+            Assert.Contains(game.Record.History, e => e.Action is Common.Actions.FirstInitialRoadAction { PlayerIndex: 0 });
+            // Bo, connected and on turn now, gets the same: the bot moves for him once his time is out
+            await WaitFor(() => game.Record.History.Any(e => e.Action is Common.Actions.FirstInitialSettlementAction { PlayerIndex: 1 }));
+        }
+
+        [Fact]
+        public async Task WithoutADecisionTimeAConnectedPlayerIsWaitedFor()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), rules: RoomRules.Default with { DecisionUnit = TimeSpan.FromMilliseconds(10) });
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            Match game = server.Rooms!.MatchOf(code)!;
+            await Task.Delay(TimeSpan.FromSeconds(1.5));
+            Assert.Equal(SeatKind.Human, game.Seats[0]);
+            Assert.Empty(game.Record.History);
+        }
+        #endregion
+
         #region Maps
         [Fact]
         public async Task AGamesMapIsTheSeedChosenBeforeOrInTheLobbyAndEveryoneSeesIt()

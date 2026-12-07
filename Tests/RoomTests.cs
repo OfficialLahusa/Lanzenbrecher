@@ -460,5 +460,22 @@ namespace Tests
             Assert.True(seeds.Count > 15);
             Assert.False(NewRoom().CenterDesert);
         }
+
+        [Fact]
+        public void TheHostSetsTheDecisionTimeInTheLobbyFromTheOfferedOnes()
+        {
+            Room room = NewRoom();
+            Assert.Equal(0, room.DecisionSeconds);
+            RoomMember host = Arrive(room, "guest:a", "Ada");
+            RoomMember guest = Arrive(room, "guest:b", "Bo");
+            Assert.Equal([0, 15, 30, 60, 120], Room.DecisionTimes);
+            Assert.Null(room.SetDecisionTime(host.Id, 30));
+            Assert.Equal(30, room.DecisionSeconds);
+            Assert.Equal("There is no such decision time.", room.SetDecisionTime(host.Id, 31));
+            Assert.Equal("Only the host can do that.", room.SetDecisionTime(guest.Id, 60));
+            Assert.Equal(30, room.DecisionSeconds);
+            room.Start(host.Id);
+            Assert.Equal("The decision time is chosen in the lobby.", room.SetDecisionTime(host.Id, 0));
+        }
 }
 }

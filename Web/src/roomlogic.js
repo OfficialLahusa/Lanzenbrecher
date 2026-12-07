@@ -41,16 +41,25 @@ export function within(promise, ms, step) {
 // What each seat panel shows about its player during a game: for one who left, the whole seconds until a bot takes the
 // seat (the turn's grace while the game waits on that seat, as the server's DesiredSeats), 0 once the bot plays. room: the
 // room's view received at receivedAt (ms, the page's clock), acting: the seat the game waits on (-1 for none)
-export function seatPresence(room, receivedAt, waiting, now) {
+export function seatPresence(room, receivedAt, waiting, now, decision = null) {
   return room.seats.map((s, seat) => {
-    if (!s || s.connected || s.goneFor == null) return null;
-    // A bot that took the seat keeps it until they return, whoever the game waits on now
-    if (s.botPlays) return { name: s.name, botIn: 0 };
-    const gone = s.goneFor + (now - receivedAt) / 1000;
-    const grace = waiting.includes(seat) ? room.graces.turn : room.graces.game;
-    return { name: s.name, botIn: Math.max(0, Math.ceil(grace - gone)) };
+    if (!s) return null;
+    if (!s.connected && s.goneFor != null) {
+      // A bot that took the seat keeps it until they return, whoever the game waits on now
+      if (s.botPlays) return { name: s.name, botIn: 0 };
+      const gone = s.goneFor + (now - receivedAt) / 1000;
+      const grace = waiting.includes(seat) ? room.graces.turn : room.graces.game;
+      return { name: s.name, botIn: Math.max(0, Math.ceil(grace - gone)) };
+    }
+    // A player who is there and whom the game waits on: the decision time left (from the position's start), then the bot
+    if (decision?.seconds > 0 && s.connected && waiting.includes(seat))
+      return { name: s.name, decideIn: Math.max(0, Math.ceil(decision.seconds - (now - decision.since) / 1000)) };
+    return null;
   });
 }
+
+// The decision times a host may set, with their labels (Room.DecisionTimes)
+export const decisionLabels = [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]];
 
 // The network chip's text with a room's code hidden: "Game #K3TSD" as "Game #*****"
 export const chipText = (network, hidden) => (hidden ? network.replace(/#(\S+)/, (_, code) => `#${"*".repeat(code.length)}`) : network);
@@ -59,10 +68,12 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).p
 
 // The seat panel's line for it (the name is the panel's title already), and the phone's short one
 export function presenceText(presence) {
+  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `Time to decide ${clock(presence.decideIn)}` : "Out of time, a bot moves";
   return presence.botIn <= 0 ? "Bot plays until they return" : `Left, bot takes over in ${clock(presence.botIn)}`;
 }
 
 export function presenceShort(presence) {
+  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `${clock(presence.decideIn)} left` : "Bot moves";
   return presence.botIn <= 0 ? "Bot plays" : `Left ${clock(presence.botIn)}`;
 }
 

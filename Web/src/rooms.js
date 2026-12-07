@@ -4,7 +4,7 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat } from "./chat.js";
 import { createMapPicker } from "./mappicker.js";
@@ -79,6 +79,8 @@ canvas[hidden] { display: none !important; }
 .rooms .segments { display: inline-flex; background: rgb(15, 33, 86); border: 1px solid rgb(44, 69, 136); border-radius: 19px; padding: 3px; gap: 2px; }
 .rooms .segments button { border: none; border-radius: 15px; background: transparent; color: rgb(159, 176, 216); padding: 6px 18px; }
 .rooms .segments button.active { background: rgb(255, 165, 0); color: rgb(58, 38, 0); }
+.rooms .controls-stack { display: flex; flex-direction: column; gap: 10px; }
+.rooms .segments { flex-wrap: wrap; }
 .rooms .controls { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
 .rooms .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; color: rgb(201, 214, 245); margin: 0; font-family: "OS Regular", system-ui, sans-serif; }
 .rooms .toggle input { width: 18px; height: 18px; accent-color: rgb(42, 91, 215); }
@@ -578,10 +580,15 @@ function showLobby(ctx) {
     lock.type = "checkbox";
     lock.checked = room.locked;
     lock.addEventListener("change", () => command(lock.checked ? "lock" : "unlock"));
-    controls = el("div", "controls", null, el("span", "row", null, el("span", "muted", "Bots"), segments),
-      el("label", "toggle", null, lock, el("span", null, "Nobody new can join")));
+    const times = el("span", "segments", null, ...decisionLabels.map(([seconds, label]) =>
+      button(label, () => command("time", { seconds }), seconds === (room.decisionTime ?? 0) ? "active" : "")));
+    controls = el("div", "controls-stack", null,
+      el("div", "controls", null, el("span", "row", null, el("span", "muted", "Bots"), segments),
+        el("label", "toggle", null, lock, el("span", null, "Nobody new can join"))),
+      el("div", "controls", null, el("span", "row", null, el("span", "muted", "Decision time"), times)));
   } else {
-    controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}${room.locked ? ". The room is locked." : ""}`));
+    const time = decisionLabels.find(([seconds]) => seconds === (room.decisionTime ?? 0))?.[1] ?? "No limit";
+    controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}. Decision time: ${time}.${room.locked ? " The room is locked." : ""}`));
   }
 
   const chatSlot = el("div", "chat-slot");

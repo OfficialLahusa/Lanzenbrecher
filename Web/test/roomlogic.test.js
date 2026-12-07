@@ -3,11 +3,31 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels } from "../src/roomlogic.js";
 
 test("the rooms' art lies in the server's img folder, reached through Discord's proxy in the activity", () => {
   assert.deepEqual(roomArt(false), { board: "/img/board.webp", emblem: "/img/emblem.png" });
   assert.deepEqual(roomArt(true), { board: "/.proxy/img/board.webp", emblem: "/.proxy/img/emblem.png" });
+});
+
+test("a player the game waits on counts down the decision time, then the bot moves for them", () => {
+  const room = { phase: "playing", decisionTime: 30, graces: { turn: 20, game: 60 },
+    seats: [{ member: "a", name: "Ada", connected: true, goneFor: null, botPlays: false }, null, { member: "b", name: "Bo", connected: true, goneFor: null, botPlays: false }, null] };
+  const at = 1000;
+  // Ada's decision began 12.2 s ago: 18 s left (rounded up); Bo isn't waited on; nobody without a limit
+  const presence = seatPresence(room, at, [0], at + 12200, { since: at, seconds: 30 });
+  assert.deepEqual(presence[0], { name: "Ada", decideIn: 18 });
+  assert.equal(presence[2], null);
+  assert.equal(presenceText(presence[0]), "Time to decide 0:18");
+  assert.equal(presenceShort(presence[0]), "0:18 left");
+  const late = seatPresence(room, at, [0], at + 31000, { since: at, seconds: 30 });
+  assert.equal(presenceText(late[0]), "Out of time, a bot moves");
+  assert.equal(presenceShort(late[0]), "Bot moves");
+  assert.deepEqual(seatPresence({ ...room, decisionTime: 0 }, at, [0], at + 12200, { since: at, seconds: 0 }), [null, null, null, null]);
+  // Someone who left counts down to the bot as before, whatever the decision time
+  const gone = { ...room, seats: [{ member: "a", name: "Ada", connected: false, goneFor: 5, botPlays: false }, null, null, null] };
+  assert.deepEqual(seatPresence(gone, at, [0], at, { since: at, seconds: 30 })[0], { name: "Ada", botIn: 15 });
+  assert.deepEqual(decisionLabels, [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]]);
 });
 
 test("an admin watching unseen gets the lobby without anything to do in it", () => {

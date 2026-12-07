@@ -107,6 +107,11 @@ namespace Simulation
             public readonly RoomChat Chat = new();
             // The ended game's save file, made once for everyone who asks
             public (Match match, Task<string> text)? EndSave;
+            // The decision clock (on the timer's thread only): since when the game waits on each seat (and at which position),
+            // the seats out of time that the room's bot plays until the game no longer waits on them, and their game
+            public readonly Dictionary<int, (DateTime since, int version)> Deciding = [];
+            public readonly HashSet<int> OutOfTime = [];
+            public Match? ClockMatch;
             // The game's record in the match log while it runs, and the record's version and time when it was last saved
             public string? MatchId;
             public int SavedVersion = -1;
@@ -880,6 +885,7 @@ namespace Simulation
                     : !_config.BotLevels.Contains(Room.BotLevels[level]) ? "That bot level is switched off right now."
                     : room.SetBots(member.Id, Room.BotLevels[level]),
                 "map" => ParseMap(message) is (uint seed, bool desert) ? room.SetMap(member.Id, seed, desert) : SeedRefusal,
+                "time" => message["seconds"] is JsonValue time && time.TryGetValue(out int seconds) ? room.SetDecisionTime(member.Id, seconds) : "There is no such decision time.",
                 "lock" => room.SetLocked(member.Id, true),
                 "unlock" => room.SetLocked(member.Id, false),
                 "kick" => Kick(entry, member, Text(message["member"])),
@@ -1046,6 +1052,8 @@ namespace Simulation
                 ["locked"] = room.Locked,
                 ["discord"] = room.InstanceId != null,
                 ["map"] = new JsonObject { ["seed"] = room.MapSeed, ["centerDesert"] = room.CenterDesert },
+                // The decision time (seconds, 0 for no limit)
+                ["decisionTime"] = room.DecisionSeconds,
                 ["seats"] = seats,
                 ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
                 // An admin watching unseen (not among the members)
@@ -1057,6 +1065,32 @@ namespace Simulation
         #endregion
 
         #region Timer and admins
+        // The decision time: each seat the game waits on gets the room's decision time per position (a move anywhere starts
+        // it over), and once it runs out the room's bot plays that seat until the game no longer waits on it. Only for a
+        // player who is there (one who left gets the bot by the graces anyway)
+        private void DecisionClock(Entry entry, Match match, int[] waiting, SeatKind[] desired, DateTime now)
+        {
+            if (entry.ClockMatch != match)
+            {
+                entry.ClockMatch = match;
+                entry.Deciding.Clear();
+                entry.OutOfTime.Clear();
+            }
+            int version = match.Record.Version;
+            foreach (int seat in entry.Deciding.Keys.Where(s => !waiting.Contains(s)).ToList())
+            {
+                entry.Deciding.Remove(seat);
+                entry.OutOfTime.Remove(seat);
+            }
+            TimeSpan limit = entry.Room.DecisionSeconds * _rules.DecisionUnit;
+            foreach (int seat in waiting)
+            {
+                if (!entry.Deciding.TryGetValue(seat, out var clock) || clock.version != version) entry.Deciding[seat] = clock = (now, version);
+                if (limit > TimeSpan.Zero && desired[seat] == SeatKind.Human && now - clock.since > limit) entry.OutOfTime.Add(seat);
+            }
+            foreach (int seat in entry.OutOfTime) desired[seat] = entry.Room.Bots;
+        }
+
         // A running game's save in the match log, once the checkpoint's time has passed and it changed since the last
         private void Checkpoint(Entry entry, DateTime now)
         {
@@ -1097,7 +1131,9 @@ namespace Simulation
                         {
                             // The seats the game waits on get a bot sooner (the turn's grace): every seat that may act, also
                             // several at once (the discards after a seven)
-                            SeatKind[] desired = entry.Room.DesiredSeats(now, match.WaitingOn), seats = match.Seats;
+                            int[] waiting = match.WaitingOn;
+                            SeatKind[] desired = entry.Room.DesiredSeats(now, waiting), seats = match.Seats;
+                            DecisionClock(entry, match, waiting, desired, now);
                             for (int seat = 0; seat < seats.Length; seat++)
                                 if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
                         }

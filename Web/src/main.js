@@ -253,6 +253,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
   let room = null, roomAt = 0, presenceSecond = -1;
+  // When the position on screen came: a decision's time counts from there (the server's clock starts at the same move)
+  let decisionSince = performance.now();
   // What the moves do on screen: the cards in flight, the placement rings and the sounds of moves after the history seen
   // last (effects.js), aged by the time between frames
   const effects = createEffects(), sounds = createSounds(Assets.sounds);
@@ -321,7 +323,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     }
     view.board = { ...view.board, rollAge: (performance.now() - rolledAt) / 1000 };
     // Who the game waits on (all who discard after a seven), from views older than that the acting seat
-    if (room?.phase === "playing") view.presence = seatPresence(room, roomAt, view.waitingOn ?? [view.seats.findIndex((s) => s.acting)], performance.now());
+    if (room?.phase === "playing")
+      view.presence = seatPresence(room, roomAt, view.waitingOn ?? [view.seats.findIndex((s) => s.acting)], performance.now(), { since: decisionSince, seconds: room.decisionTime ?? 0 });
     // The thinking clock starts again for every agent that starts thinking: a new position or another seat (the client
     // restarts it at each ThinkingEvent; a view may bring a move and the next agent's start at once)
     if (view.banner.thinking) {
@@ -651,6 +654,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       // client (AfterPositionChanged); the end screen closed with "Look at the board" opens again for the next game
       if (latest.stateVersion !== stateVersion) {
         stateVersion = latest.stateVersion;
+        decisionSince = performance.now();
         clearInput();
         if (selfTest && latest.stateVersion !== selfTest.sentVersion) selfTest.waiting = false;
       }

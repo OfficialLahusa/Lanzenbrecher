@@ -13,6 +13,11 @@ namespace Simulation
     {
         public TimeSpan TurnGrace { get; init; } = TimeSpan.FromSeconds(20);
 
+        /// <summary>
+        /// How long a second of the decision time lasts (shorter in tests)
+        /// </summary>
+        public TimeSpan DecisionUnit { get; init; } = TimeSpan.FromSeconds(1);
+
         public static readonly RoomRules Default = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60));
     }
 
@@ -74,6 +79,13 @@ namespace Simulation
         /// </summary>
         public uint MapSeed { get; private set; }
         public bool CenterDesert { get; private set; }
+
+        /// <summary>
+        /// The decision times a host may set (seconds, 0 for no limit): how long a player the game waits on has for each
+        /// decision before the room's bot moves for them
+        /// </summary>
+        public static readonly int[] DecisionTimes = [0, 15, 30, 60, 120];
+        public int DecisionSeconds { get; private set; }
         public bool Locked { get; private set; }
         public string? HostId { get; private set; }
 
@@ -219,6 +231,22 @@ namespace Simulation
                 Bots = bots;
                 Version++;
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// The host's decision time for the next game (one of DecisionTimes), in the lobby
+        /// </summary>
+        public string? SetDecisionTime(string memberId, int seconds)
+        {
+            lock (_lock)
+            {
+                if (HostOnly(memberId) is string refusal) return refusal;
+                if (Phase != RoomPhase.Lobby) return "The decision time is chosen in the lobby.";
+                if (!DecisionTimes.Contains(seconds)) return "There is no such decision time.";
+                DecisionSeconds = seconds;
+                Version++;
+                return null;
             }
         }
 
