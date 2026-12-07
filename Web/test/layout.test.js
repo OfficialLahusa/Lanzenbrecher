@@ -110,3 +110,39 @@ test("the phone's layouts are known by name: a view without a layout (the C# cli
   assert.equal(isPhoneLayout(undefined), false);
   assert.equal(isPhoneLayout(null), false);
 });
+
+test("the phone's layouts keep clear of a safe area's insets (Discord's on a phone): every row and the board inside them", () => {
+  const insets = { top: 44, right: 30, bottom: 34, left: 47 };
+  for (const [rowsOf, display] of [[mobileRows, { x: 400, y: 844 }], [wideRows, { x: 880, y: 420 }]]) {
+    const plain = rowsOf(display), r = rowsOf(display, insets);
+    // The top row and the banner under the top inset, the column and the end of the turn inside the others
+    assert.equal(r.topY, plain.topY + insets.top);
+    assert.equal(r.bannerTop, plain.bannerTop + insets.top);
+    assert.equal(r.seatsTop, plain.seatsTop + insets.top);
+    assert.equal(r.endTop, plain.endTop - insets.bottom);
+    assert.ok(r.colX >= 8 + insets.left - 1e-9 && r.colX + r.colW <= display.x - 8 - insets.right + 1e-9, `${rowsOf.name}: column`);
+    assert.ok(r.topLeft >= 8 + insets.left && r.logRight <= display.x - 8 - insets.right + 1e-9, `${rowsOf.name}: top row`);
+    assert.ok(r.boardLeft >= insets.left && r.boardRight <= display.x - insets.right && r.boardTop >= insets.top && r.boardBottom <= display.y - insets.bottom, `${rowsOf.name}: board`);
+    assert.ok(r.sheet.x >= 8 + insets.left - 1e-9 && r.sheet.y >= insets.top && r.sheet.x + r.sheet.w <= display.x - 8 - insets.right + 1e-9 && r.sheet.y + r.sheet.h <= display.y - 8 - insets.bottom + 1e-9, `${rowsOf.name}: sheet`);
+  }
+  // Without insets the rows are as before
+  assert.deepEqual(mobileRows({ x: 400, y: 844 }, { top: 0, right: 0, bottom: 0, left: 0 }), mobileRows({ x: 400, y: 844 }));
+});
+
+test("the layout's scale leaves room for the insets", () => {
+  // A phone sideways in Discord: the notch's 47 CSS pixels on the left, the home bar's 21 at the bottom
+  const insets = { top: 0, right: 47 * 3, bottom: 21 * 3, left: 47 * 3 };
+  const plain = chooseLayout(2532, 1170, 3), inset = chooseLayout(2532, 1170, 3, insets);
+  assert.equal(inset.layout, "wide");
+  assert.ok(inset.uiScale < plain.uiScale);
+  const display = { x: 2532 / inset.uiScale, y: 1170 / inset.uiScale };
+  const units = { top: 0, right: insets.right / inset.uiScale, bottom: insets.bottom / inset.uiScale, left: insets.left / inset.uiScale };
+  const r = wideRows(display, units);
+  assert.ok(r.handTop >= r.seatsTop + r.seatsHeight + 6 - 1e-9, "the column's rows fit between the insets");
+  assert.ok(r.boardRight - r.boardLeft >= MinBoardWidth - 1e-9);
+  // Upright with a status bar and a home bar
+  const up = chooseLayout(1170, 2532, 3, { top: 47 * 3, right: 0, bottom: 34 * 3, left: 0 });
+  assert.equal(up.layout, "mobile");
+  const ur = mobileRows({ x: 1170 / up.uiScale, y: 2532 / up.uiScale }, { top: 141 / up.uiScale, right: 0, bottom: 102 / up.uiScale, left: 0 });
+  assert.ok(ur.boardBottom - ur.boardTop >= MinBoardHeight - 1e-9);
+});
