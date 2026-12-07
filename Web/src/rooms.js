@@ -6,6 +6,7 @@
 import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
+import { createChat, opensChat } from "./chat.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
@@ -198,6 +199,16 @@ export function startRooms(canvas, config, discord) {
   canvas.hidden = true;
   const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null };
   ctx.art = roomArt(Boolean(discord));
+  // The room's chat: a section of the lobby, a panel over the game; Enter opens it (unless something else takes the keys)
+  ctx.chat = createChat((text) => send(ctx, { type: "chat", text }));
+  ctx.ui = { menu: false, dialog: false };
+  window.addEventListener("keydown", (event) => {
+    const typing = event.target instanceof Element && Boolean(event.target.closest("input, textarea, [contenteditable]"));
+    if (ctx.room && opensChat(event, { typing, ...(ctx.game?.latest && ctx.room.phase === "playing" ? ctx.ui : { menu: false, dialog: false }) })) {
+      event.preventDefault();
+      ctx.chat.focus();
+    }
+  });
   root.style.setProperty("--board", `url("${ctx.art.board}")`);
   window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
   const name = stored(NameKey);
@@ -332,6 +343,8 @@ function openRoom(ctx, hello, back) {
   const prefix = ctx.discord ? "/.proxy" : "";
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${prefix}/room`);
   ctx.socket = socket;
+  // The room's chat starts over: its recent lines come again after the hello
+  ctx.chat.clear();
   let joined = false, reason = null;
   screen(ctx, brand(ctx), el("p", "lead center", "Connecting..."));
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
@@ -353,11 +366,21 @@ function openRoom(ctx, hello, back) {
         if (data.room.phase === "lobby") ctx.nextGame = true;
         showRoom(ctx);
         break;
+      case "chat":
+        ctx.chat.add(data.messages ?? []);
+        break;
       case "view":
         socket.send(JSON.stringify({ type: "seen" }));
         if (!ctx.game) {
           ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }), (what) => send(ctx, { type: "room", do: what }));
           ctx.game.onEndScreen = () => showRoom(ctx);
+          // The chat over the game where the frame's layout has room for it, out of the way while the menu covers the game
+          ctx.game.onFrame = (view, dpr, ui) => {
+            ctx.ui = ui;
+            if (ctx.room?.phase !== "playing" || !ctx.root.hidden) return;
+            if (ui.menu) ctx.chat.hide();
+            else ctx.chat.float(view, dpr);
+          };
           if (ctx.room) ctx.game.room(ctx.room);
         }
         ctx.nextGame = false;
@@ -384,6 +407,7 @@ function openRoom(ctx, hello, back) {
     }
     ctx.game?.setActive(false);
     ctx.extra.hidden = true;
+    ctx.chat.hide();
     showGone(ctx, reason ?? "The connection to the game closed.");
   });
 }
@@ -408,6 +432,7 @@ function showRoom(ctx) {
   }
   if (!ctx.game?.latest || ctx.nextGame) {
     ctx.game?.setActive(false);
+    ctx.chat.hide();
     screen(ctx, brand(ctx), el("p", "lead center", "The game is starting..."));
     return;
   }
@@ -487,6 +512,8 @@ function showLobby(ctx) {
     controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}${room.locked ? ". The room is locked." : ""}`));
   }
 
+  const chatSlot = el("div", "chat-slot");
+  const restoreFocus = ctx.chat.saveFocus();
   screen(ctx,
     brand(ctx, "brand"),
     el("h2", null, `Game #${room.code}`),
@@ -496,5 +523,8 @@ function showLobby(ctx) {
     watchers.length ? el("div", "section", "Watching") : null, ...watchers,
     el("div", "section", "Game"), controls,
     model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null,
+    el("div", "section", "Chat"), chatSlot,
     legalLinks(ctx));
+  ctx.chat.dock(chatSlot);
+  restoreFocus();
 }

@@ -248,6 +248,8 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   let latest = null, current = null, closed = false, closingReason = null, active = true;
   // Told when the end screen closes or opens again, for the room's button under the board
   let onEndScreen = null, shownDismissed = false;
+  // Told after every frame with its layout, for what the page lays over the canvas (the room's chat)
+  let onFrame = null;
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
   let room = null, roomAt = 0, presenceSecond = -1;
@@ -341,6 +343,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
       shownDismissed = UIState.endDismissed;
       onEndScreen?.();
     }
+    onFrame?.(view, window.devicePixelRatio || 1, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog) });
   };
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
@@ -508,6 +511,8 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   });
   window.addEventListener("keydown", (event) => {
     if (!active) return;
+    // Typing in a field over the game (the room's chat) is the field's, not the game's
+    if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]")) return;
     // Home centers the board again (the client's FitBoard), unless the menu takes the keys
     if (event.key === "Home" && !UIState.menu) {
       event.preventDefault();
@@ -687,6 +692,9 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     },
     set onEndScreen(listener) {
       onEndScreen = listener;
+    },
+    set onFrame(listener) {
+      onFrame = listener;
     },
   };
 }
