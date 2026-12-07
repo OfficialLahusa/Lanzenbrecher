@@ -288,9 +288,10 @@ namespace Client
                 return;
             }
 
-            // Mode switch and screenshots work everywhere
+            // Mode switch, centering the board and screenshots work everywhere
             switch (e.Code)
             {
+                case Keyboard.Key.Home: FitBoard(); return;
                 case Keyboard.Key.F1: SetMode(InteractionMode.Play); return;
                 case Keyboard.Key.F2: SetMode(InteractionMode.Spectate); return;
                 case Keyboard.Key.F3: SetMode(InteractionMode.Edit); return;

@@ -20,7 +20,7 @@ import { startRooms } from "./rooms.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
-import { createCamera, moveDirection } from "./camera.js";
+import { createCamera, moveDirection, isDoubleTap } from "./camera.js";
 import { drawMenu, Sliders } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
@@ -77,7 +77,7 @@ export function drawFrame(canvas, view, overlay = null) {
       DialogFit.on = false;
     }
     atDialogScale();
-    if (overlay?.menu) drawMenu(ctx, dialogs, overlay.menu.settings, overlay.menu.change, UI.scale);
+    if (overlay?.menu) drawMenu(ctx, dialogs, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
     flights();
     return;
   }
@@ -86,7 +86,7 @@ export function drawFrame(canvas, view, overlay = null) {
   UI.scale = view.uiScale;
   ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
   drawHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
-  if (overlay?.menu) drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale);
+  if (overlay?.menu) drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
   flights();
 }
 
@@ -278,7 +278,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     effects.update((now - effectsAt) / 1000, place);
     effectsAt = now;
     const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
-      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings } };
+      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings, center: () => camera.reset() } };
     canvas.style.cursor = UIState.hovered ? "pointer" : "default";
     beginFrame();
     // The roll's rings flash on arrival, the thinking agent's time counts up in the banner's chip
@@ -365,7 +365,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   // The right mouse button drags the board, so the browser's menu stays shut over it
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   // A drag of the board: the right mouse button's, or a finger's once it moved past the tap's slop; two fingers pinch
-  let pan = null, pinch = null;
+  let pan = null, pinch = null, lastTap = null;
   const touches = new Map();
   const spread = () => {
     const [a, b] = [...touches.values()];
@@ -434,8 +434,20 @@ export function createGame(canvas, sendMove, roomCommand = null) {
       return;
     }
     if (pan) {
-      // A finger that dragged the board swallows its tap, one that didn't taps where it lifted
+      // A finger that dragged the board swallows its tap, one that didn't taps where it lifted. Two taps off the spots to
+      // build on center the board (and do nothing else)
       if (pan.moved && pan.touch) swallowClick = true;
+      else if (pan.touch && current) {
+        UIState.mouse = mouseAt(event);
+        render();
+        const tap = { t: performance.now(), x: UIState.mouse.x, y: UIState.mouse.y, onSpot: UIState.hovered != null };
+        if (isDoubleTap(lastTap, tap, window.devicePixelRatio || 1)) {
+          camera.reset();
+          swallowClick = true;
+          lastTap = null;
+          render();
+        } else lastTap = tap;
+      }
       pan = null;
       return;
     }
@@ -455,6 +467,13 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   });
   window.addEventListener("keydown", (event) => {
     if (!active) return;
+    // Home centers the board again (the client's FitBoard), unless the menu takes the keys
+    if (event.key === "Home" && !UIState.menu) {
+      event.preventDefault();
+      camera.reset();
+      render();
+      return;
+    }
     // W, A, S and D move the board while held (camera.js), without modifiers so shortcuts stay the browser's
     const lower = event.key.length === 1 ? event.key.toLowerCase() : "";
     if ("wasd".includes(lower) && lower && !event.ctrlKey && !event.metaKey && !event.altKey) {

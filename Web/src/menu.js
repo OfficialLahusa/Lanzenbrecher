@@ -10,9 +10,6 @@ import { Theme, Fonts, rgba, withAlpha, playerColor, drawPanel, glow, roundRectF
 const MenuWidth = 520, MenuLabelX = 28, MenuFieldX = 230, MenuFieldWidth = 262, Margin = 20;
 const v2 = (x, y) => ({ x, y });
 
-// The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for)
-const Heights = { main: 140 + 3 * 56, settings: 340, keys: 470 };
-
 // What the keys and the mouse do, for the keys' page
 export const KeyRows = [
   ["Space", "Roll the dice, or end the turn"],
@@ -21,10 +18,16 @@ export const KeyRows = [
   ["T", "Trade with the bank"],
   ["Esc", "Cancel, or open this menu"],
   ["W, A, S, D", "Move the board"],
+  ["Home", "Center the board"],
   ["Mouse wheel", "Zoom the board, or scroll the log"],
   ["Right mouse button", "Drag the board"],
   ["On a phone", "One finger drags the board, two zoom it"],
+  ["Double tap", "Center the board on a phone"],
 ];
+
+// The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for), the
+// keys' page down to its Back button
+export const Heights = { main: 140 + 4 * 56, settings: 340, keys: 96 + KeyRows.length * 32 + 14 + 46 + 26 };
 
 // Escape in the menu: the settings and the keys go back to the main page, which closes (MenuBack)
 export function menuBack() {
@@ -88,7 +91,7 @@ const back = (ctx, min, y) =>
   drawButton(ctx, v2(min.x + MenuLabelX, min.y + y), v2(140, 46), "Back", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, menuBack);
 
 // The menu over everything, if open; settings are the page's (settings.js), change(settings) keeps and applies new ones
-export function drawMenu(ctx, display, settings, change, scale) {
+export function drawMenu(ctx, display, settings, change, scale, center = null) {
   sliders.length = 0;
   const page = UIState.menu;
   if (!page) return;
@@ -133,4 +136,8 @@ export function drawMenu(ctx, display, settings, change, scale) {
   item("Continue", () => { UIState.menu = null; }, true);
   item("Settings", () => { UIState.menu = "settings"; });
   item("Keys and mouse", () => { UIState.menu = "keys"; });
+  item("Center the board", () => {
+    UIState.menu = null;
+    center?.();
+  });
 }

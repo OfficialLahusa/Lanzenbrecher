@@ -9,6 +9,17 @@ import { roundEven } from "./theme.js";
 
 export const ZoomStep = 1.3, MoveSpeed = 300;
 
+// A double tap on the board centers it again (Home on a phone): the second tap within so many seconds of the first and so
+// many CSS pixels from it
+export const DoubleTapSeconds = 0.35, DoubleTapSlop = 24;
+
+// Whether two taps (time in ms, place in device pixels, whether a spot to build on lay under it) make a double tap. A tap on
+// a spot builds there, so it makes none
+export function isDoubleTap(first, second, dpr = 1) {
+  if (!first || first.onSpot || second.onSpot) return false;
+  return second.t - first.t <= DoubleTapSeconds * 1000 && Math.hypot(second.x - first.x, second.y - first.y) <= DoubleTapSlop * dpr;
+}
+
 const baseOf = (zoom, dpr) => Math.log(zoom * dpr * ZoomStep) / Math.log(ZoomStep);
 const zoomOf = (base, dpr) => Math.pow(ZoomStep, base) / ZoomStep / dpr;
 

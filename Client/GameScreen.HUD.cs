@@ -166,6 +166,8 @@ namespace Client
             if (!ImGui.BeginPopup("main-menu")) return;
 
             if (ImGui.MenuItem("Main menu", "Esc")) OpenMenu();
+            // The board as at the start, after zooming and dragging it
+            if (ImGui.MenuItem("Center the board", "Home")) FitBoard();
             ImGui.Separator();
             if (ImGui.MenuItem("New game...", "", false, IsAdmin))
             {
