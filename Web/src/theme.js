@@ -146,13 +146,37 @@ export function textSize(ctx, font, text) {
 // How text reaches the screen: the canvas's own text (supersample 1), or each text drawn that many times larger and scaled
 // down once into a bitmap at the screen's resolution, which is cached and laid on the screen's pixel grid. The browser
 // hints its glyphs and draws them heavier than the client's ImGui, whose stb_truetype covers each pixel by the glyph's
-// exact area; scaled down from four times the size, the glyphs come out the same and as crisp
-export const TextRender = { supersample: 4 };
+// exact area; scaled down from four times the size, the glyphs come out the same and as crisp. The cache holds at most
+// TextCacheSize bitmaps and pixelBudget pixels (a phone's browser limits the memory of all its canvases together, and a
+// phone's bitmaps are large)
+export const TextRender = { supersample: 4, pixelBudget: 16_000_000 };
 const textCache = new Map();
 const TextCacheSize = 2000, TextPad = 3;
-let scratch = null;
+// The canvases text is measured on and drawn on at the larger size, made once; the pixels of all cached bitmaps
+let measuring = null, large = null, cachedPixels = 0;
+// How many new bitmaps the frame may still make, and whether it drew a text as plain text for want of one
+let newLeft = Infinity, behind = false;
 
-// A text's bitmap at a device scale with its start at a fraction of a pixel (the bitmap goes onto whole pixels)
+// A frame starts: it may make that many new bitmaps (making one costs a few hundred times drawing it, and a resized window
+// needs every text anew), the texts beyond are drawn as plain text and later frames make theirs
+export function beginTextFrame(newBitmaps = Infinity) {
+  newLeft = newBitmaps;
+  behind = false;
+}
+
+// Whether the last frame drew a text as plain text that a later frame will make a bitmap for
+export const textBehind = () => behind;
+
+export const textCacheStats = () => ({ entries: textCache.size, pixels: cachedPixels });
+
+export function clearTextCache() {
+  textCache.clear();
+  cachedPixels = 0;
+  measuring = large = null;
+}
+
+// A text's bitmap at a device scale with its start at a fraction of a pixel (the bitmap goes onto whole pixels), or null
+// where the frame may make no more or the browser gives no canvas
 function textBitmap(font, color, text, k, fx, fy) {
   const s = TextRender.supersample;
   const key = `${font.face}|${font.size}|${k}|${UI.scale}|${color.r},${color.g},${color.b},${color.a}|${fx}|${fy}|${text}`;
@@ -163,17 +187,23 @@ function textBitmap(font, color, text, k, fx, fy) {
     textCache.set(key, hit);
     return hit;
   }
-  if (textCache.size >= TextCacheSize) for (const old of [...textCache.keys()].slice(0, TextCacheSize / 4)) textCache.delete(old);
-  scratch ??= document.createElement("canvas");
-  const measure = scratch.getContext("2d");
+  if (newLeft <= 0) {
+    behind = true;
+    return null;
+  }
+  measuring ??= document.createElement("canvas");
+  large ??= document.createElement("canvas");
+  const measure = measuring.getContext("2d"), g = large.getContext("2d");
+  if (!measure || !g) return null;
   setFont(measure, font);
   const width = Math.ceil(measure.measureText(text).width * k) + 2 * TextPad + 1;
   const height = Math.ceil(font.size * 1.5 * k) + 2 * TextPad + 1;
-  // Drawn at s times the size, the start at the same fraction of a pixel
-  const big = document.createElement("canvas");
-  big.width = width * s;
-  big.height = height * s;
-  const g = big.getContext("2d");
+  // Drawn at s times the size into the large canvas's corner, cleared first, the start at the same fraction of a pixel.
+  // The large canvas only grows (a new size clears it and resets its state)
+  if (large.width < width * s) large.width = width * s;
+  if (large.height < height * s) large.height = height * s;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, width * s, height * s);
   g.setTransform(k * s, 0, 0, k * s, (TextPad + fx) * s, (TextPad + fy) * s);
   setFont(g, font);
   g.fillStyle = css(color);
@@ -182,10 +212,20 @@ function textBitmap(font, color, text, k, fx, fy) {
   bitmap.width = width;
   bitmap.height = height;
   const b = bitmap.getContext("2d");
+  if (!b) return null;
   b.imageSmoothingEnabled = true;
   b.imageSmoothingQuality = "high";
-  b.drawImage(big, 0, 0, width, height);
+  b.drawImage(large, 0, 0, width * s, height * s, 0, 0, width, height);
+  newLeft--;
+  // Room for it: the least recently used go first, until the cache is within its count and its pixels
+  const area = width * height;
+  for (const [old, canvas] of textCache) {
+    if (textCache.size < TextCacheSize && cachedPixels + area <= TextRender.pixelBudget) break;
+    textCache.delete(old);
+    cachedPixels -= canvas.width * canvas.height;
+  }
   textCache.set(key, bitmap);
+  cachedPixels += area;
   return bitmap;
 }
 
@@ -199,11 +239,13 @@ export function drawText(ctx, font, x, y, color, text) {
     const ix = Math.floor(px), iy = Math.floor(py);
     const fx = Math.round((px - ix) * 8) / 8, fy = Math.round((py - iy) * 8) / 8;
     const bitmap = textBitmap(font, color, text, m.a, fx, fy);
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(bitmap, ix - TextPad, iy - TextPad);
-    ctx.restore();
-    return;
+    if (bitmap) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(bitmap, ix - TextPad, iy - TextPad);
+      ctx.restore();
+      return;
+    }
   }
   setFont(ctx, font);
   ctx.fillStyle = css(color);

@@ -10,7 +10,7 @@
 //    in the tab's session storage, so a reload logs in again.
 
 import { loadAtlas } from "./atlas.js";
-import { loadFonts, UI, css, rgba, TextRender } from "./theme.js";
+import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from "./theme.js";
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
@@ -29,6 +29,8 @@ import { chooseLayout, uiScaleFor, dialogScaleFor } from "./layout.js";
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
 const ProtocolVersion = 4;
+// New text bitmaps a live frame makes at most (theme.js): a resized window needs all of them anew
+const NewTextsPerFrame = 24;
 // Where the page's sounds lie: next to it, or under Discord's proxy (main)
 const Assets = { sounds: "sounds" };
 
@@ -284,17 +286,18 @@ export function createGame(canvas, sendMove) {
     } else thinkingKey = "";
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
+    beginTextFrame(NewTextsPerFrame);
     drawFrame(canvas, view, overlay);
   };
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
     if (!closed) requestAnimationFrame(loop);
-    // Redraw while something moves: the roll's flash, cards in flight and rings, the thinking clock, the ghosts' pulse, and
-    // once a second while a seat counts down to its bot
+    // Redraw while something moves: the roll's flash, cards in flight and rings, the thinking clock, the ghosts' pulse, texts
+    // drawn plain until their bitmaps are made, and once a second while a seat counts down to its bot
     const second = Math.floor(performance.now() / 1000);
     const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
     if (counting) presenceSecond = second;
-    const moving = held.size > 0 || hudAnimating();
+    const moving = held.size > 0 || hudAnimating() || textBehind();
     if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || moving || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
   requestAnimationFrame(loop);
