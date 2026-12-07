@@ -7,6 +7,13 @@ export const CodeLength = 5;
 export const SeatCount = 4;
 export const MaxNameLength = 24;
 
+// The rooms' art: the landing page's own board and emblem, which the server hands out under /img (Simulation.csproj). In
+// the Discord activity every request goes through Discord's proxy
+export function roomArt(discord) {
+  const prefix = discord ? "/.proxy" : "";
+  return { board: `${prefix}/img/board.webp`, emblem: `${prefix}/img/emblem.png` };
+}
+
 // The code in a text as typed (either case, spaces around it), or null if it isn't one
 export function normalizeCode(text) {
   const code = String(text ?? "").trim().toUpperCase();

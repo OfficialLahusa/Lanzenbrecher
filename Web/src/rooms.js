@@ -4,7 +4,7 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
@@ -19,7 +19,8 @@ canvas[hidden] { display: none !important; }
 .rooms { position: fixed; inset: 0; overflow-y: auto; display: flex; align-items: flex-start; justify-content: center;
   padding: calc(40px + var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px))) 12px
            calc(40px + var(--discord-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  color: rgb(201, 214, 245); font: 15px "OS Regular", system-ui, sans-serif; }
+  color: rgb(201, 214, 245); font: 15px "OS Regular", system-ui, sans-serif;
+  background: linear-gradient(rgba(8, 25, 76, 0.64), rgba(8, 25, 76, 0.76)), var(--board) center / cover no-repeat rgb(8, 25, 75); }
 .rooms[hidden] { display: none; }
 .rooms .panel { width: min(560px, 100%); background: rgba(15, 33, 86, 0.98); border: 2px solid rgb(68, 96, 159); border-radius: 16px;
   box-shadow: 0 0 28px rgba(68, 96, 159, 0.45); padding: 24px 28px 28px; }
@@ -28,6 +29,8 @@ canvas[hidden] { display: none !important; }
 .rooms .lead { color: rgb(159, 176, 216); margin: 0 0 22px; }
 .rooms .center { text-align: center; }
 .rooms .brand { font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(111, 128, 168); margin-bottom: 10px; }
+.rooms .brand img { width: 22px; height: 22px; vertical-align: -6px; margin-right: 7px; }
+.rooms .emblem { display: block; width: 96px; height: 96px; margin: 0 auto 2px; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5)); }
 .rooms label { display: block; font: 15px "OS SemiBold", system-ui, sans-serif; color: rgb(201, 214, 245); margin: 14px 0 6px; }
 .rooms input { width: 100%; box-sizing: border-box; background: rgb(26, 44, 99); border: 1px solid rgb(68, 96, 159); border-radius: 12px;
   color: #fff; font: 17px "OS SemiBold", system-ui, sans-serif; padding: 10px 14px; outline: none; }
@@ -78,6 +81,7 @@ canvas[hidden] { display: none !important; }
 .rooms .toggle input { width: 18px; height: 18px; accent-color: rgb(42, 91, 215); }
 @media (max-width: 480px) {
   .rooms .panel { padding: 18px 16px 22px; }
+  .rooms .emblem { width: 72px; height: 72px; }
   .rooms .color { display: none; }
   .rooms .seat { gap: 10px; }
 }
@@ -97,6 +101,20 @@ function el(tag, className, text, ...children) {
   for (const child of children) if (child) node.append(child);
   return node;
 }
+
+// The emblem at a size, for the start page above the name and beside it on the other screens (drawn at 480, so sharp up
+// to three times 160)
+function emblem(ctx, size, className = null) {
+  const img = el("img", className);
+  img.src = ctx.art.emblem;
+  img.width = size;
+  img.height = size;
+  img.alt = "";
+  return img;
+}
+
+// The name above a screen with the emblem beside it
+const brand = (ctx, className = "brand center") => el("div", className, null, emblem(ctx, 22), "Lanzenbrecher");
 
 // A link to another site: a new tab in a browser, inside the activity Discord's own prompt (its frame opens no pages)
 function outLink(ctx, text, url) {
@@ -178,6 +196,8 @@ export function startRooms(canvas, config, discord) {
   document.body.append(root, extra);
   canvas.hidden = true;
   const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null };
+  ctx.art = roomArt(Boolean(discord));
+  root.style.setProperty("--board", `url("${ctx.art.board}")`);
   window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
   const name = stored(NameKey);
   if (discord) startDiscord(ctx);
@@ -231,6 +251,7 @@ function showStart(ctx, message = "") {
   code.addEventListener("keydown", (event) => event.key === "Enter" && join());
   const about = outLink(ctx, "What is Lanzenbrecher?", "https://lanzenbrecher.de");
   screen(ctx,
+    emblem(ctx, 96, "emblem"),
     el("h1", null, "Lanzenbrecher"),
     el("p", "lead center", "Play against strong bots, alone or with friends."),
     maintenance ? maintenanceNotice() : null,
@@ -250,7 +271,7 @@ function showJoin(ctx, room, message = "") {
   const elsewhere = el("a", null, "Open a new game instead");
   elsewhere.href = "/";
   screen(ctx,
-    el("div", "brand center", "Lanzenbrecher"),
+    brand(ctx),
     el("h1", null, `Game #${room}`),
     el("p", "lead center", "Pick the name the others will see."),
     el("label", null, "Your name"), name,
@@ -264,7 +285,7 @@ function showJoin(ctx, room, message = "") {
 // so the connection stays for the page's life and a sign-in is used again (Connect again, Try again). A room that refuses
 // a sign-in used again gets one fresh sign-in before the page gives up.
 async function startDiscord(ctx, fresh = false) {
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "Signing in through Discord..."));
+  screen(ctx, brand(ctx), el("p", "lead center", "Signing in through Discord..."));
   try {
     if (!ctx.config.discordClientId) throw new Error("This server has no Discord activity.");
     ctx.sdk ??= await connectDiscord(ctx.config.discordClientId);
@@ -288,7 +309,7 @@ function again(ctx) {
 }
 
 function showFailure(ctx, message) {
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"),
+  screen(ctx, brand(ctx),
     el("h2", "center", ctx.config.maintenance === true ? "Maintenance mode" : "Can't open the game"), el("p", "lead center", message),
     button("Try again", () => again(ctx), "primary wide"));
 }
@@ -311,7 +332,7 @@ function openRoom(ctx, hello, back) {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${prefix}/room`);
   ctx.socket = socket;
   let joined = false, reason = null;
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "Connecting..."));
+  screen(ctx, brand(ctx), el("p", "lead center", "Connecting..."));
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
   socket.addEventListener("message", (event) => {
     const data = JSON.parse(event.data);
@@ -369,7 +390,7 @@ function openRoom(ctx, hello, back) {
 function showGone(ctx, reason) {
   const fresh = el("a", null, "Open a new game");
   fresh.href = "/";
-  screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("h2", "center", ctx.room ? `Game #${ctx.room.code}` : "The game"),
+  screen(ctx, brand(ctx), el("h2", "center", ctx.room ? `Game #${ctx.room.code}` : "The game"),
     el("p", "lead center", reason), button("Connect again", () => again(ctx), "primary wide"),
     ctx.discord ? null : el("div", "foot", null, fresh));
 }
@@ -386,7 +407,7 @@ function showRoom(ctx) {
   }
   if (!ctx.game?.latest || ctx.nextGame) {
     ctx.game?.setActive(false);
-    screen(ctx, el("div", "brand center", "Lanzenbrecher"), el("p", "lead center", "The game is starting..."));
+    screen(ctx, brand(ctx), el("p", "lead center", "The game is starting..."));
     return;
   }
   ctx.root.hidden = true;
@@ -466,7 +487,7 @@ function showLobby(ctx) {
   }
 
   screen(ctx,
-    el("div", "brand", "Lanzenbrecher"),
+    brand(ctx, "brand"),
     el("h2", null, `Game #${room.code}`),
     el("p", "lead", model.status),
     el("div", "section", "Invite"), invite,

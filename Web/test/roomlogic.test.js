@@ -3,7 +3,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt } from "../src/roomlogic.js";
+
+test("the rooms' art lies in the server's img folder, reached through Discord's proxy in the activity", () => {
+  assert.deepEqual(roomArt(false), { board: "/img/board.webp", emblem: "/img/emblem.png" });
+  assert.deepEqual(roomArt(true), { board: "/.proxy/img/board.webp", emblem: "/.proxy/img/emblem.png" });
+});
 
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");

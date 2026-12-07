@@ -24,6 +24,8 @@
     <None Include="..\Web\vendor\*.js;..\Web\vendor\*.txt" Link="wwwroot\vendor\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Web\sounds\*.wav" Link="wwwroot\sounds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Web\icons\*.png" Link="wwwroot\icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The landing page's board and emblem (tools/make_icons.py), behind the rooms' screens and the admins' page -->
+    <None Include="..\Website\img\board.webp;..\Website\img\emblem.png" Link="wwwroot\img\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Client\res\atlas.png" Link="wwwroot\res\atlas.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Client\res\Open_Sans\static\OpenSans-Regular.ttf;..\Client\res\Open_Sans\static\OpenSans-SemiBold.ttf;..\Client\res\Open_Sans\static\OpenSans-Bold.ttf;..\Client\res\Open_Sans\static\OpenSans-ExtraBold.ttf"
           Link="wwwroot\res\Open_Sans\static\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
