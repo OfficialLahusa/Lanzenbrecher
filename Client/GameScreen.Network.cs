@@ -57,6 +57,8 @@ namespace Client
                 _ => "Watching online"
             },
             RemoteSimulation => "Disconnected",
+            RoomSimulation room when room.IsConnected => room.Session?.Role == Role.Spectator && !InRoomLobby ? $"Watching game #{room.Code}" : $"Game #{room.Code}",
+            RoomSimulation => "Disconnected",
             _ when _hostServer != null => $"Hosting ({_hostServer.Sessions.Count} connected)",
             _ => "Local game"
         };
@@ -66,6 +68,7 @@ namespace Client
         /// </summary>
         private void UpdateNetwork()
         {
+            UpdateRoomConnection();
             if (_connecting is { IsCompleted: true } connecting)
             {
                 _connecting = null;
@@ -220,7 +223,17 @@ namespace Client
         /// </summary>
         private void Disconnect()
         {
-            if (_sim is not RemoteSimulation) return;
+            if (!Online) return;
+            // A room's game was a seat's view and its seats the room's: a new game starts here, the human against the default bots
+            if (_sim is RoomSimulation room)
+            {
+                SeatKind bot = Simulation.Seats.DefaultBot(_valueNetAvailable);
+                GameState local = new GameState(MapGenerator.GenerateRandomClassic(_centerDesert), PLAYER_COUNT) { Settings = new GameSettings(State.Settings) };
+                ReplaceSimulation(StartLocal(local, [SeatKind.Human, bot, bot, bot]));
+                _disconnectReason = null;
+                _eventLog.WriteLine(new ColoredStrEntry($"Left game #{room.Code}", Color.Yellow));
+                return;
+            }
             SeatKind[] seats = (SeatKind[])Seats.Clone();
             if (_sim.Session is SessionInfo session && Match.SeesView(session))
             {
@@ -241,9 +254,9 @@ namespace Client
 
         private void OnConnectionClosed(string reason)
         {
-            if (_sim is RemoteSimulation remote && !remote.IsConnected)
+            if (_sim is RemoteSimulation or RoomSimulation && !_sim.IsConnected)
             {
-                _disconnectReason = remote.ClosedReason ?? reason;
+                _disconnectReason = (_sim as RemoteSimulation)?.ClosedReason ?? (_sim as RoomSimulation)?.ClosedReason ?? reason;
                 _showNetworkWindow = true;
                 _eventLog.WriteLine(new ColoredStrEntry($"Disconnected: {_disconnectReason}", Color.Red));
             }
@@ -259,7 +272,7 @@ namespace Client
             bool clicked = Theme.HitArea("network", min, new Vector2(width, 32), out bool hovered);
             Color dot = _sim switch
             {
-                RemoteSimulation remote => remote.IsConnected ? new Color(80, 220, 120) : new Color(255, 96, 96),
+                RemoteSimulation or RoomSimulation => _sim.IsConnected ? new Color(80, 220, 120) : new Color(255, 96, 96),
                 _ when _hostServer != null => new Color(80, 220, 120),
                 _ => Theme.TextFaint
             };
@@ -334,6 +347,9 @@ namespace Client
             {
                 case RemoteSimulation remote:
                     DrawRemoteSection(remote);
+                    break;
+                case RoomSimulation room:
+                    DrawRoomSection(room);
                     break;
                 case LocalSimulation:
                     if (_hostServer != null) DrawHostingSection(_hostServer);

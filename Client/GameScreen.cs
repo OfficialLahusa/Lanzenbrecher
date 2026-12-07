@@ -366,10 +366,10 @@ namespace Client
             {
                 _sim.ProcessEvents(OnSimulationEvent);
             }
-            catch (Exception e) when (_sim is RemoteSimulation remote)
+            catch (Exception e) when (Online)
             {
                 // The client's copy can't follow the server any more: better disconnected than wrong
-                remote.Dispose();
+                _sim.Dispose();
                 _disconnectReason = $"The server sent something this client can't apply ({e.Message})";
                 _showNetworkWindow = true;
                 _eventLog.WriteLine(new ColoredStrEntry($"Disconnected: {_disconnectReason}", Color.Red));
@@ -521,7 +521,7 @@ namespace Client
         /// Who plays a seat, an Open Seat Agent by its name
         /// </summary>
         private string SeatName(int seat) =>
-            Seats[seat] == SeatKind.OpenSeatAgent && _sim is not RemoteSimulation && _seatAgents[seat] is string agent ? agent : Simulation.Seats.Name(Seats[seat]);
+            Seats[seat] == SeatKind.OpenSeatAgent && !Online && _seatAgents[seat] is string agent ? agent : Simulation.Seats.Name(Seats[seat]);
 
         /// <summary>
         /// How the agents move in each mode: in Play mode the agent seats, in Spectate mode all seats while playback runs, in

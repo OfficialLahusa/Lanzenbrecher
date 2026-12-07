@@ -19,7 +19,7 @@ namespace Client
         /// Options: --scene NAME [--seed N] starts in a preset situation (see GameScreen.Scenes), --size WIDTHxHEIGHT sets
         /// the window size instead of maximizing it, --screenshot FILE [--after SECONDS] saves a screenshot after a while and quits (--export-view FILE also writes the web client's view of that frame),
         /// --host PORT (or localhost:PORT) hosts the game for others, --join ADDRESS [--name N] [--role player|spectator|admin|agent] [--seat 1-4]
-        /// [--token T, or LANZENBRECHER_TOKEN] [--fingerprint F] joins a game on a server (F: the certificate fingerprint for wss), --network opens the network window, --admin [TAB] the admin panel, --menu [PAGE] a page of the main menu (local, host, join, settings), --view all|hidden|1-4 the hands shown in Spectate mode
+        /// [--token T, or LANZENBRECHER_TOKEN] [--fingerprint F] joins a game on a server (F: the certificate fingerprint for wss), --online SERVER [--code CODE or LINK] [--name N] opens a game in the public rooms or joins one, --network opens the network window, --admin [TAB] the admin panel, --menu [PAGE] a page of the main menu (local, host, join, settings), --view all|hidden|1-4 the hands shown in Spectate mode
         /// </summary>
         public static void Main(String[] args)
         {
@@ -57,7 +57,7 @@ namespace Client
             UI.Theme.Init(uiScale);
 
             // Init Screen: the main menu first, unless the command line sets up the game
-            bool setUp = scene != null || new[] { "--selftest", "--host", "--join", "--network", "--admin" }.Any(args.Contains);
+            bool setUp = scene != null || new[] { "--selftest", "--host", "--join", "--online", "--network", "--admin" }.Any(args.Contains);
             GameScreen gameScreen = new GameScreen(window, showMenu: !setUp);
             screen = gameScreen;
             if (scene != null) gameScreen.RunScene(scene, seed);
@@ -68,6 +68,7 @@ namespace Client
                 gameScreen.JoinFromCommandLine(join, Option("--name"), Option("--role"), Option("--seat") is string seatText ? int.Parse(seatText) : null,
                     Option("--token") ?? Environment.GetEnvironmentVariable("LANZENBRECHER_TOKEN"),
                     Option("--fingerprint"));
+            if (Option("--online") is string online) gameScreen.OnlineFromCommandLine(online, Option("--code"), Option("--name"));
             if (args.Contains("--network")) gameScreen.ShowNetworkWindow();
             if (args.Contains("--menu")) gameScreen.ShowMenuPage(Option("--menu"));
             if (Option("--view") is string view) gameScreen.SetSpectateView(view);

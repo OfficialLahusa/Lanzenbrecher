@@ -51,6 +51,13 @@ namespace Client
                 DrawModals();
                 return;
             }
+            // A room's lobby covers the board until its game comes, as the menu does
+            if (InRoomLobby && _sim is RoomSimulation lobby)
+            {
+                DrawRoomLobby(lobby);
+                DrawNetworkWindow();
+                return;
+            }
 
             EventLog.Viewer = ShownObserver is int shown ? Math.Max(shown, -1) : null;
             OpenRequiredDialog();
@@ -1189,7 +1196,7 @@ namespace Client
                 ImGui.SetCursorScreenPos(pos + new Vector2(150, 2));
                 SeatKind kind = _newGameSeats[seat];
                 string? agent = _newGameAgents[seat];
-                if (SeatPicker($"##seatkind{seat}", 300, _sim is not RemoteSimulation, ref kind, ref agent)
+                if (SeatPicker($"##seatkind{seat}", 300, !Online, ref kind, ref agent)
                     && (kind == SeatKind.Human || !Simulation.Seats.NeedsValueNet(kind) || _valueNetAvailable))
                 {
                     _newGameSeats[seat] = kind;
@@ -1207,7 +1214,7 @@ namespace Client
             {
                 _dialog = Dialog.None;
                 SetMode(InteractionMode.Play);
-                if (_sim is not RemoteSimulation)
+                if (!Online)
                 {
                     // The seats' Open Seat Agents first, so the new game starts them
                     Array.Copy(_newGameAgents, _seatAgents, PLAYER_COUNT);
@@ -1250,7 +1257,8 @@ namespace Client
                     Theme.DrawText(dl, c == 0 ? Theme.Bold17 : Theme.Regular17, pos + new Vector2(columns[c + 1], 2), c == 0 ? Theme.Text : Theme.TextSoft, values[c]);
             }
 
-            if (DrawButton(dl, "rematch", min + new Vector2(620 - 24 - 200, 380 - 20 - 44), new Vector2(200, 44), "Rematch (new map)", IsAdmin, Theme.Accent, Theme.AccentBorder, Theme.Bold15))
+            if (_sim is RoomSimulation room) DrawRoomEndButtons(dl, min, new Vector2(620, 380), room);
+            else if (DrawButton(dl, "rematch", min + new Vector2(620 - 24 - 200, 380 - 20 - 44), new Vector2(200, 44), "Rematch (new map)", IsAdmin, Theme.Accent, Theme.AccentBorder, Theme.Bold15))
             {
                 NewGame();
                 _endScreenDismissed = false;
@@ -1351,7 +1359,7 @@ namespace Client
                     ImGui.SameLine(90);
                     SeatKind kind = Seats[seat];
                     string? agent = _seatAgents[seat];
-                    if (SeatPicker($"##devseat{seat}", 240, _sim is not RemoteSimulation, ref kind, ref agent)) SetSeat(seat, kind, agent);
+                    if (SeatPicker($"##devseat{seat}", 240, !Online, ref kind, ref agent)) SetSeat(seat, kind, agent);
                 }
 
                 ImGui.Separator();

@@ -9,12 +9,12 @@ namespace Client
 {
     /// <summary>
     /// The main menu over the board: a game on this computer (a human or an agent on each seat; several humans take turns at
-    /// one screen), hosting, joining, loading, and the settings. It opens at the start and from the menu button or Escape; a
+    /// one screen), playing online in the public rooms, hosting, joining, loading, and the settings. It opens at the start and from the menu button or Escape; a
     /// local game waits while it is open.
     /// </summary>
     public partial class GameScreen
     {
-        private enum MenuPage { Main, Local, Host, Join, Settings }
+        private enum MenuPage { Main, Local, Online, Host, Join, Settings }
 
         private bool _menuOpen;
         private MenuPage _menuPage;
@@ -56,7 +56,7 @@ namespace Client
         }
 
         /// <summary>
-        /// Opens the menu on a page by name (main, local, host, join, settings), for --menu
+        /// Opens the menu on a page by name (main, local, online, host, join, settings), for --menu
         /// </summary>
         public void ShowMenuPage(string? page) => OpenMenu(Enum.TryParse(page, true, out MenuPage parsed) ? parsed : MenuPage.Main);
 
@@ -73,7 +73,7 @@ namespace Client
         /// </summary>
         private void MenuBack()
         {
-            if (_menuPage == MenuPage.Settings) _settingsError = _settings.Save();
+            if (_menuPage is MenuPage.Settings or MenuPage.Online) _settingsError = _settings.Save();
             if (_menuPage != MenuPage.Main) _menuPage = MenuPage.Main;
             else if (!_menuIsStartScreen) CloseMenu();
         }
@@ -108,7 +108,7 @@ namespace Client
 
         private void StartGameFromMenu(SeatKind[] seats, bool host, string?[]? agents = null)
         {
-            if (_sim is RemoteSimulation) Disconnect();
+            if (Online) Disconnect();
             StopHosting();
             // The seats' Open Seat Agents go with the new game, which starts them (only its own, none for the old game's seats)
             Array.Copy(agents ?? new string?[PLAYER_COUNT], _seatAgents, PLAYER_COUNT);
@@ -138,8 +138,9 @@ namespace Client
 
             float height = _menuPage switch
             {
-                MenuPage.Main => 140 + (_menuIsStartScreen ? 6 : 7) * 56,
+                MenuPage.Main => 140 + (_menuIsStartScreen ? 7 : 8) * 56,
                 MenuPage.Local => 534,
+                MenuPage.Online => 362,
                 MenuPage.Host => 662,
                 MenuPage.Join => 486,
                 _ => 356
@@ -153,6 +154,7 @@ namespace Client
             {
                 case MenuPage.Main: DrawMenuMain(dl, min); break;
                 case MenuPage.Local: DrawMenuLocal(dl, min); break;
+                case MenuPage.Online: DrawMenuOnline(dl, min); break;
                 case MenuPage.Host: DrawMenuHost(dl, min); break;
                 case MenuPage.Join: DrawMenuJoin(dl, min); break;
                 case MenuPage.Settings: DrawMenuSettings(dl, min); break;
@@ -176,6 +178,12 @@ namespace Client
 
             if (!_menuIsStartScreen && Item("menucontinue", "Continue", true)) CloseMenu();
             if (Item("menulocal", "Play on this computer", _menuIsStartScreen)) _menuPage = MenuPage.Local;
+            if (Item("menuonline", "Play online"))
+            {
+                _menuPage = MenuPage.Online;
+                _networkError = null;
+                if (_settings.OnlineName.Length == 0) _settings.OnlineName = Environment.UserName;
+            }
             if (Item("menuhost", "Host a game")) _menuPage = MenuPage.Host;
             if (Item("menujoin", "Join a game")) _menuPage = MenuPage.Join;
             if (Item("menuload", "Load game", enabled: IsAdmin)) _openLoadModal = true;

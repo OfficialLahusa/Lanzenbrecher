@@ -24,6 +24,12 @@ namespace Client
         // Outside agents the local games can seat, e.g. { "Name": "Catanatron AB:2 (fair)", "Command": "python open_seat_agent.py --bot AB:2 --needs world" }
         public List<ExternalAgent> OpenSeatAgents { get; set; } = [];
 
+        // Playing online in the public rooms: the server, the name the others see, and this computer's guest secret (made on
+        // first use), which brings the client back to its seat after a drop as a browser's does
+        public string OnlineServer { get; set; } = "play.lanzenbrecher.de";
+        public string OnlineName { get; set; } = "";
+        public string? OnlineSecret { get; set; }
+
         private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lanzenbrecher", "settings.json");
 
         private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -39,6 +45,10 @@ namespace Client
                     // Entries without a name or command are dropped, and a name counts once
                     settings.OpenSeatAgents = (settings.OpenSeatAgents ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && !string.IsNullOrWhiteSpace(a.Command))
                         .DistinctBy(a => a.Name).ToList();
+                    settings.OnlineServer ??= "play.lanzenbrecher.de";
+                    settings.OnlineName ??= "";
+                    // A secret the server wouldn't take is made again
+                    if (settings.OnlineSecret is string secret && !System.Text.RegularExpressions.Regex.IsMatch(secret, "^[A-Za-z0-9_-]{16,128}$")) settings.OnlineSecret = null;
                     return settings;
                 }
             }

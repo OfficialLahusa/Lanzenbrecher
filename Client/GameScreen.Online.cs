@@ -1,0 +1,368 @@
+using Client.Logging;
+using Client.UI;
+using ImGuiNET;
+using SFML.Graphics;
+using Simulation;
+using System.Net.WebSockets;
+using System.Numerics;
+using Color = SFML.Graphics.Color;
+
+namespace Client
+{
+    /// <summary>
+    /// Playing online in the public rooms (play.lanzenbrecher.de) with friends in the browser, in Discord or in their own
+    /// client: the menu's page that opens a game or joins one by its code or invite link, the room's lobby (the link to share,
+    /// the seats, the bots, the lock and the start, as the page has them), and the way back to the lobby after a game. The game
+    /// itself is played as any other, as the player of the member's seat or as a watcher.
+    /// </summary>
+    public partial class GameScreen
+    {
+        private Task<RoomSimulation>? _roomConnecting;
+        // Where the last room connection went and what it said, so a reconnect comes back to the same room and seat
+        private Uri? _roomUri;
+        private RoomHello? _roomHello;
+        private string _onlineCode = "";
+        // When the invite link was last copied, for the button's "Copied"
+        private DateTime _linkCopiedAt = DateTime.MinValue;
+
+        private const float LobbyWidth = 560, LobbyRow = 46;
+
+        /// <summary>
+        /// Whether the game runs on a server: a match joined with a token, or a public room's
+        /// </summary>
+        private bool Online => _sim is RemoteSimulation or RoomSimulation;
+
+        /// <summary>
+        /// The room's lobby is up: the room says so, or its game hasn't come yet
+        /// </summary>
+        private bool InRoomLobby => _sim is RoomSimulation room && room.IsConnected && (room.Room is not RoomInfo info || !info.Playing || room.Game.Version == 0);
+
+        #region Connecting
+        /// <summary>
+        /// Opens a new game in the rooms, or joins the game of the code or invite link typed in
+        /// </summary>
+        private void ConnectOnline(bool create)
+        {
+            if (_roomConnecting != null) return;
+            string name = _settings.OnlineName.Trim();
+            if (name.Length == 0)
+            {
+                _networkError = "Your name, please: the others see it at your seat.";
+                return;
+            }
+            (Uri? uri, string? code, string? error) = RoomSimulation.Target(_settings.OnlineServer, create ? null : _onlineCode);
+            if (error != null)
+            {
+                _networkError = error;
+                return;
+            }
+            if (!create && code == null)
+            {
+                _networkError = "The game's code or its invite link, please.";
+                return;
+            }
+            _settings.OnlineSecret ??= RoomSimulation.NewSecret();
+            _settingsError = _settings.Save();
+            _roomUri = uri;
+            _roomHello = new RoomHello(name, _settings.OnlineSecret, create ? null : code);
+            _networkError = null;
+            _roomConnecting = RoomSimulation.ConnectAsync(uri!, _roomHello);
+        }
+
+        /// <summary>
+        /// Back into the room after the connection dropped: the same member, so the same seat
+        /// </summary>
+        private void ReconnectRoom()
+        {
+            if (_roomUri == null || _roomHello == null || _roomConnecting != null) return;
+            _roomConnecting = RoomSimulation.ConnectAsync(_roomUri, _roomHello);
+        }
+
+        /// <summary>
+        /// Finishes a pending room connection: the room's game replaces the one here
+        /// </summary>
+        private void UpdateRoomConnection()
+        {
+            if (_roomConnecting is not { IsCompleted: true } joining) return;
+            _roomConnecting = null;
+            if (!joining.IsCompletedSuccessfully)
+            {
+                _networkError = DescribeRoomFailure(joining.Exception);
+                return;
+            }
+            RoomSimulation room = joining.Result;
+            // A reconnect joins this room, also when this connection opened it
+            _roomHello = _roomHello! with { Code = room.Code };
+            StopHosting();
+            ReplaceSimulation(room);
+            if (_menuOpen) CloseMenu();
+            _networkError = null;
+            _disconnectReason = null;
+            _eventLog.WriteLine(new ColoredStrEntry($"Joined game #{room.Code}", Color.Green));
+        }
+
+        /// <summary>
+        /// Why joining failed, in words that say what to do about it
+        /// </summary>
+        private static string DescribeRoomFailure(Exception? failure)
+        {
+            Exception? cause = failure?.GetBaseException();
+            return cause switch
+            {
+                // The server's own refusal: a wrong code, a locked game, another protocol version
+                InvalidOperationException refused => refused.Message,
+                WebSocketException { WebSocketErrorCode: WebSocketError.NotAWebSocket } => "That server didn't let this client in: it may be busy, or not a Lanzenbrecher server.",
+                OperationCanceledException => "The server didn't answer in time.",
+                null => "The connection failed.",
+                _ => $"Could not connect: {cause.Message}",
+            };
+        }
+
+        /// <summary>
+        /// Opens a game or joins one from the command line (--online SERVER [--code CODE or LINK] [--name NAME])
+        /// </summary>
+        public void OnlineFromCommandLine(string server, string? code, string? name)
+        {
+            _settings.OnlineServer = server;
+            if (name != null) _settings.OnlineName = name;
+            else if (_settings.OnlineName.Length == 0) _settings.OnlineName = Environment.UserName;
+            _onlineCode = code ?? "";
+            ConnectOnline(create: code == null);
+        }
+        #endregion
+
+        #region Menu page
+        private void DrawMenuOnline(ImDrawListPtr dl, Vector2 min)
+        {
+            MenuHeader(dl, min, "Play online", "With friends in the browser, in Discord or in their client.");
+
+            string Field(string label, float y, string id, string value, uint length)
+            {
+                MenuLabel(dl, min, y + 4, label);
+                ImGui.SetCursorScreenPos(min + new Vector2(MenuFieldX, y));
+                ImGui.SetNextItemWidth(MenuFieldWidth);
+                ImGui.InputText(id, ref value, length);
+                return value;
+            }
+            _settings.OnlineServer = Field("Server", 96, "##onlineserver", _settings.OnlineServer, 120);
+            _settings.OnlineName = Field("Your name", 136, "##onlinename", _settings.OnlineName, 24);
+            _onlineCode = Field("Code or link", 176, "##onlinecode", _onlineCode, 200);
+
+            if (_networkError != null)
+                WrapCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 226), MenuWidth - 56, new Color(255, 120, 120), _networkError);
+            else
+                WrapCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 226), MenuWidth - 56, Theme.TextMuted,
+                    "A new game gives you a code to share. A code or an invite link joins that game.");
+
+            bool idle = _roomConnecting == null;
+            float y = 292;
+            if (DrawButton(dl, "menuback", min + new Vector2(MenuLabelX, y), new Vector2(140, 46), "Back", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+                MenuBack();
+            if (DrawButton(dl, "onlinenew", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 150, y), new Vector2(150, 46), "New game", idle, Theme.PanelRaised, Theme.BorderLight, Theme.Bold17))
+                ConnectOnline(create: true);
+            if (DrawButton(dl, "onlinejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Join" : "Joining...",
+                idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17))
+                ConnectOnline(create: false);
+        }
+        #endregion
+
+        #region Lobby
+        /// <summary>
+        /// The room's lobby over the board, as the page shows it: the code and the link to share, the seats with their members
+        /// and what may be done with them, the bots and the lock for the host, and the start
+        /// </summary>
+        private void DrawRoomLobby(RoomSimulation room)
+        {
+            ImDrawListPtr dl = Theme.BeginHUD("##roomlobby", Vector2.Zero, Display);
+            dl.AddRectFilled(new Vector2(-8), Display + new Vector2(8), Theme.U32(Theme.WithAlpha(Theme.Background, 0.78f)));
+            RoomInfo? info = room.Room;
+            bool lobby = info is { Playing: false };
+            int watchers = info?.Watchers.Length ?? 0;
+            float height = !lobby ? 180 : 386 + Room.SeatCount * LobbyRow + (watchers > 0 ? 36 + watchers * LobbyRow : 0);
+            Vector2 min = Vector2.Round(new Vector2((Display.X - LobbyWidth) / 2, MathF.Max(Margin, (Display.Y - height) / 2 - 20)));
+            Vector2 max = min + new Vector2(LobbyWidth, height);
+            Theme.Glow(dl, min, max, Theme.BorderLight, 16, 0.8f);
+            Theme.DrawPanel(dl, min, max, Theme.BorderLight, 16, new Color(15, 33, 86, 250), 2);
+
+            Theme.DrawText(dl, Theme.Bold22, min + new Vector2(28, 22), Theme.Text, $"Game #{room.Code}");
+            if (!lobby || info == null)
+            {
+                Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info == null ? "Coming into the room..." : "The game is starting...");
+                if (DrawButton(dl, "lobbyleave", min + new Vector2(28, height - 66), new Vector2(140, 46), "Leave", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+                    LeaveRoom();
+                ImGui.End();
+                return;
+            }
+            Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info.Status);
+
+            // The invite: the link to share and its copy
+            float y = 96;
+            SectionLabel(dl, min + new Vector2(28, y), "INVITE");
+            y += 24;
+            Vector2 field = min + new Vector2(28, y);
+            float fieldWidth = LobbyWidth - 56 - 132;
+            dl.RoundRectFilled(field, field + new Vector2(fieldWidth, 40), Theme.U32(Theme.PanelRaised), 8);
+            dl.RoundRect(field, field + new Vector2(fieldWidth, 40), Theme.U32(Theme.Border), 8);
+            dl.PushClipRect(field + new Vector2(12, 0), field + new Vector2(fieldWidth - 12, 40), true);
+            Theme.DrawText(dl, Theme.SemiBold15, new Vector2(field.X + 12, Theme.TopForBaseline(Theme.SemiBold15, Theme.OpticalBaseline(Theme.SemiBold15, field.Y + 20))), Theme.Text, info.Link);
+            dl.PopClipRect();
+            bool copied = DateTime.UtcNow - _linkCopiedAt < TimeSpan.FromSeconds(2);
+            if (DrawButton(dl, "lobbycopy", min + new Vector2(LobbyWidth - 28 - 120, y), new Vector2(120, 40), copied ? "Copied" : "Copy link", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+            {
+                ImGui.SetClipboardText(info.Link);
+                _linkCopiedAt = DateTime.UtcNow;
+            }
+            y += 60;
+
+            // The seats: who sits there, or a bot for an empty one, and what can be done
+            SectionLabel(dl, min + new Vector2(28, y), "SEATS");
+            y += 24;
+            for (int seat = 0; seat < Room.SeatCount; seat++, y += LobbyRow)
+            {
+                Vector2 row = min + new Vector2(28, y);
+                if (seat > 0) dl.AddLine(row + new Vector2(0, -3), row + new Vector2(LobbyWidth - 56, -3), Theme.U32(Theme.Border));
+                dl.AddCircleFilled(row + new Vector2(14, 20), 13, Theme.U32(Theme.PlayerColor(seat)), 24);
+                Theme.TextCentered(dl, Theme.Bold15, row + new Vector2(14, 20), Theme.TextOnPlayer(seat), (seat + 1).ToString());
+                Theme.DrawText(dl, Theme.SemiBold15, row + new Vector2(38, 10), Theme.PlayerColor(seat), Theme.PlayerName(seat));
+                RoomPerson? person = info.Seats[seat];
+                if (person != null) DrawLobbyPerson(dl, row + new Vector2(118, 0), info, person);
+                else Theme.DrawText(dl, Theme.Regular15, row + new Vector2(118, 10), Theme.TextMuted, "Open: a bot plays it");
+
+                // The row's button on the right: sit or move here, watch instead, or remove the member
+                Vector2 button = row + new Vector2(LobbyWidth - 56 - 130, 4);
+                if (info.CanTake(seat))
+                {
+                    if (DrawButton(dl, $"lobbyseat{seat}", button, new Vector2(130, 32), info.MySeat == null ? "Sit here" : "Move here", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold13))
+                        room.SendRoom("seat", seat: seat);
+                }
+                else if (person != null && person.Member == info.You && info.CanWatch)
+                {
+                    if (DrawButton(dl, $"lobbywatch", button, new Vector2(130, 32), "Watch instead", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold13))
+                        room.SendRoom("watch");
+                }
+                else if (person != null && info.CanKick(person))
+                {
+                    if (DrawButton(dl, $"lobbykick{seat}", button, new Vector2(130, 32), "Remove", true, Theme.PanelRaised, new Color(200, 80, 80), Theme.Bold13))
+                        room.SendRoom("kick", member: person.Member);
+                }
+            }
+
+            // Who watches
+            if (watchers > 0)
+            {
+                y += 12;
+                SectionLabel(dl, min + new Vector2(28, y), "WATCHING");
+                y += 24;
+                for (int i = 0; i < watchers; i++, y += LobbyRow)
+                {
+                    RoomPerson watcher = info.Watchers[i];
+                    Vector2 row = min + new Vector2(28, y);
+                    DrawLobbyPerson(dl, row, info, watcher);
+                    if (info.CanKick(watcher)
+                        && DrawButton(dl, $"lobbykickw{i}", row + new Vector2(LobbyWidth - 56 - 130, 4), new Vector2(130, 32), "Remove", true, Theme.PanelRaised, new Color(200, 80, 80), Theme.Bold13))
+                        room.SendRoom("kick", member: watcher.Member);
+                }
+            }
+
+            // The game: the bots for the empty seats and the lock, which the host sets
+            y += 12;
+            SectionLabel(dl, min + new Vector2(28, y), "GAME");
+            y += 26;
+            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Bots");
+            string[] levels = info.BotLevels;
+            string[] labels = [.. levels.Select(l => l.Length > 0 ? char.ToUpperInvariant(l[0]) + l[1..] : l)];
+            if (info.IsHost && levels.Length > 0)
+            {
+                int selected = Math.Max(0, Array.IndexOf(levels, info.Bots));
+                if (DrawSegments(dl, "lobbybots", min + new Vector2(80, y), 90 * levels.Length, labels, ref selected)) room.SendRoom("bots", level: levels[selected]);
+                bool locked = info.Locked;
+                DrawToggle(dl, "lobbylock", min + new Vector2(LobbyWidth - 28 - 200, y + 4), "Nobody new can join", ref locked);
+                if (locked != info.Locked) room.SendRoom(locked ? "lock" : "unlock");
+            }
+            else
+            {
+                string level = info.Bots.Length > 0 ? char.ToUpperInvariant(info.Bots[0]) + info.Bots[1..] : "";
+                Theme.DrawText(dl, Theme.Bold15, min + new Vector2(80, y + 9), Theme.Text, level);
+                if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - 200, y + 9), Theme.TextMuted, "Nobody new can join");
+            }
+            y += 62;
+
+            if (DrawButton(dl, "lobbyleave", min + new Vector2(28, y), new Vector2(140, 46), "Leave", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+                LeaveRoom();
+            if (info.IsHost && DrawButton(dl, "lobbystart", min + new Vector2(LobbyWidth - 28 - 220, y), new Vector2(220, 46), "Start the game", info.CanStart,
+                Theme.Accent, Theme.AccentBorder, Theme.Bold17))
+                room.SendRoom("start");
+            ImGui.End();
+        }
+
+        private static void SectionLabel(ImDrawListPtr dl, Vector2 pos, string text) => Theme.DrawText(dl, Theme.Bold13, pos, Theme.TextFaint, text);
+
+        /// <summary>
+        /// A member in the lobby: whether they are here, their name, and who is the viewer and who the host
+        /// </summary>
+        private static void DrawLobbyPerson(ImDrawListPtr dl, Vector2 row, RoomInfo info, RoomPerson person)
+        {
+            dl.AddCircleFilled(row + new Vector2(5, 20), 4.5f, Theme.U32(person.Connected ? new Color(80, 220, 120) : Theme.TextFaint), 12);
+            Theme.DrawText(dl, Theme.Bold15, row + new Vector2(16, 10), person.Connected ? Theme.Text : Theme.TextMuted, person.Name);
+            float x = 16 + Theme.TextSize(Theme.Bold15, person.Name).X + 10;
+            void Chip(string text)
+            {
+                float width = Theme.TextSize(Theme.SemiBold15, text).X + 16;
+                Vector2 a = row + new Vector2(x, 9), b = a + new Vector2(width, 22);
+                dl.RoundRectFilled(a, b, Theme.U32(Theme.PanelActive), 11);
+                Theme.TextCentered(dl, Theme.SemiBold15, (a + b) / 2, Theme.TextSoft, text);
+                x += width + 6;
+            }
+            if (person.Member == info.You) Chip("you");
+            if (person.Member == info.Host) Chip("host");
+            if (!person.Connected) Theme.DrawText(dl, Theme.Regular15, row + new Vector2(x + 4, 10), Theme.TextMuted, person.BotPlays ? "away, a bot plays" : "away");
+        }
+
+        /// <summary>
+        /// Leaves the room: the game here starts over on this computer, and the menu opens
+        /// </summary>
+        private void LeaveRoom()
+        {
+            Disconnect();
+            OpenMenu();
+        }
+        #endregion
+
+        #region Network window and end screen
+        private void DrawRoomSection(RoomSimulation room)
+        {
+            if (!room.IsConnected)
+            {
+                using (new ImGuiTextColor(new Color(255, 120, 120)))
+                    ImGui.TextWrapped($"The connection ended: {_disconnectReason ?? room.ClosedReason ?? "closed"}.");
+                if (_roomConnecting != null) ImGui.TextUnformatted("Reconnecting...");
+                else
+                {
+                    if (ImGui.Button("Reconnect", new Vector2(160, 0))) ReconnectRoom();
+                    ImGui.SameLine();
+                    if (ImGui.Button("Leave", new Vector2(160, 0))) LeaveRoom();
+                }
+                return;
+            }
+            ImGui.TextDisabled(room.Session?.Role == Role.Spectator ? "You are watching: hands stay hidden." : "A public game: you play your seat, the host starts the games.");
+            ImGui.TextUnformatted(room.Link);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Copy")) ImGui.SetClipboardText(room.Link);
+            ImGui.Spacing();
+            if (ImGui.Button("Leave", new Vector2(160, 0))) LeaveRoom();
+        }
+
+        /// <summary>
+        /// The end screen's way on in a room: the host takes everyone back to the lobby, the others wait for that
+        /// </summary>
+        private void DrawRoomEndButtons(ImDrawListPtr dl, Vector2 min, Vector2 size, RoomSimulation room)
+        {
+            bool host = room.Room?.IsHost == true;
+            if (DrawButton(dl, "endlobby", min + new Vector2(size.X - 24 - 200, size.Y - 20 - 44), new Vector2(200, 44), "Back to the lobby", host, Theme.Accent, Theme.AccentBorder, Theme.Bold15))
+                room.SendRoom("lobby");
+            if (!host)
+                WrapCentered(dl, Theme.Regular13, min + new Vector2(size.X / 2 + 2, size.Y - 20 - 44 + 4), 190, Theme.TextMuted, "The host takes everyone back to the lobby.");
+        }
+        #endregion
+    }
+}

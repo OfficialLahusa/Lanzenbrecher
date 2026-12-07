@@ -222,7 +222,7 @@ namespace Client
         {
             Color dot = _sim switch
             {
-                Simulation.RemoteSimulation remote => remote.IsConnected ? new Color(80, 220, 120) : new Color(255, 96, 96),
+                Simulation.RemoteSimulation or Simulation.RoomSimulation => _sim.IsConnected ? new Color(80, 220, 120) : new Color(255, 96, 96),
                 _ when _hostServer != null => new Color(80, 220, 120),
                 _ => UI.Theme.TextFaint
             };
