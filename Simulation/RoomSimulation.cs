@@ -106,6 +106,8 @@ namespace Simulation
         public List<ChatLine> Chat { get; } = [];
         public int ChatVersion { get; private set; }
         public ChatLine? LastAnnouncement { get; private set; }
+        // When it came, by this computer's clock
+        public DateTime AnnouncementCameAt { get; private set; }
         public const int MaxChatLines = 100;
 
         public string Description => IsConnected ? $"Game #{Code}" : $"Disconnected from game #{Code}" + (ClosedReason != null ? $" ({ClosedReason})" : "");
@@ -271,7 +273,11 @@ namespace Simulation
                     case ChatLine[] lines:
                         Chat.AddRange(lines);
                         if (Chat.Count > MaxChatLines) Chat.RemoveRange(0, Chat.Count - MaxChatLines);
-                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement) is ChatLine announcement) LastAnnouncement = announcement;
+                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement) is ChatLine announcement)
+                        {
+                            LastAnnouncement = announcement;
+                            AnnouncementCameAt = DateTime.UtcNow;
+                        }
                         ChatVersion++;
                         continue;
                     // The room's refusals come as the match's, so the client shows both alike

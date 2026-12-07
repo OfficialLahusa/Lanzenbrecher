@@ -281,6 +281,14 @@ namespace Client
                 return;
             }
 
+            // Enter opens the room's chat (its field takes the keys from then on)
+            if (e.Code == Keyboard.Key.Enter && !repeat && _sim is RoomSimulation && _dialog == Dialog.None)
+            {
+                _chatFocus = true;
+                _chatOpen = true;
+                return;
+            }
+
             // Escape opens the main menu, unless it first cancels a build or closes a dialog
             if (e.Code == Keyboard.Key.Escape && _buildMode == BuildMode.None && _dialog == Dialog.None)
             {

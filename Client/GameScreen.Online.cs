@@ -29,6 +29,8 @@ namespace Client
         private (string Text, DateTime At)? _lobbyError;
 
         private const float LobbyWidth = 560, LobbyRow = 46;
+        // The lobby's chat: its lines and field, and what its section adds to the lobby's height
+        private const float LobbyChatBody = 150, LobbyChat = 50 + 24 + LobbyChatBody + 16 - 62;
 
         /// <summary>
         /// Whether the game runs on a server: a match joined with a token, or a public room's
@@ -190,7 +192,7 @@ namespace Client
             RoomInfo? info = room.Room;
             bool lobby = info is { Playing: false };
             int watchers = info?.Watchers.Length ?? 0;
-            float height = !lobby ? 180 : 386 + Room.SeatCount * LobbyRow + (watchers > 0 ? 36 + watchers * LobbyRow : 0);
+            float height = !lobby ? 180 : 386 + LobbyChat + Room.SeatCount * LobbyRow + (watchers > 0 ? 36 + watchers * LobbyRow : 0);
             Vector2 min = Vector2.Round(new Vector2((Display.X - LobbyWidth) / 2, MathF.Max(Margin, (Display.Y - height) / 2 - 20)));
             Vector2 max = min + new Vector2(LobbyWidth, height);
             Theme.Glow(dl, min, max, Theme.BorderLight, 16, 0.8f);
@@ -307,7 +309,13 @@ namespace Client
                 Theme.DrawText(dl, Theme.Bold15, min + new Vector2(80, y + 9), Theme.Text, level);
                 if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - Theme.TextSize(Theme.Regular15, "Nobody new can join").X, y + 9), Theme.TextMuted, "Nobody new can join");
             }
-            y += 62;
+
+            // The room's chat
+            y += 50;
+            SectionLabel(dl, min + new Vector2(28, y), "CHAT");
+            y += 24;
+            DrawChatBody(room, min + new Vector2(28, y), new Vector2(LobbyWidth - 56, LobbyChatBody), "lobby");
+            y += LobbyChatBody + 16;
 
             if (DrawButton(dl, "lobbyleave", min + new Vector2(28, y), new Vector2(140, 46), "Leave", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
                 LeaveRoom();

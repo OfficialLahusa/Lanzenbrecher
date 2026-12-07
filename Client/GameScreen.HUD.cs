@@ -55,6 +55,7 @@ namespace Client
             if (InRoomLobby && _sim is RoomSimulation lobby)
             {
                 DrawRoomLobby(lobby);
+                DrawAnnouncement(lobby);
                 DrawNetworkWindow();
                 return;
             }
@@ -93,6 +94,12 @@ namespace Client
             DrawRollLabel();
             DrawRollChart();
             DrawGhostTooltip();
+            // The room's chat in the left column, and the server's announcement over the screen
+            if (_sim is RoomSimulation chatRoom)
+            {
+                DrawChatPanel(chatRoom);
+                DrawAnnouncement(chatRoom);
+            }
             DrawDialogs();
             DrawEndScreen();
             if (_sim is RoomSimulation endRoom) DrawRoomEndBar(endRoom);
