@@ -81,3 +81,32 @@ test("the upright phone's rows are as before (the wide layout's column takes the
   assert.deepEqual([r.colX, r.colW, r.bannerTop, r.seatsTop, r.handTop, r.buildTop, r.tradeTop, r.endTop], [8, 384, 48, 92, 570, 662, 736, 784]);
   assert.deepEqual([r.boardLeft, r.boardRight, r.boardTop, r.boardBottom], [4, 396, 168, 564]);
 });
+
+test("on a phone each dialog fits its own size: as large as the window allows, inside it with its margins", async () => {
+  const { fittedDialogScale } = await import("../src/dialogs.js");
+  // Sideways the height decides: the bank trade (600 by 430) is drawn larger than at the shared scale of the tallest
+  const sideways = fittedDialogScale(2532, 1170, { x: 600, y: 430 });
+  assert.equal(sideways, 1170 / (430 + 56));
+  assert.ok(sideways > dialogScaleFor(2532, 1170) * 1.4, `${sideways}`);
+  assert.ok(sideways / 3 >= 0.8, `sideways ${sideways / 3} CSS pixels a unit`);
+  // Upright the width decides, a little larger than before
+  const upright = fittedDialogScale(1170, 2532, { x: 620, y: 380 });
+  assert.equal(upright, 1170 / (620 + 20));
+  assert.ok(upright >= dialogScaleFor(1170, 2532));
+  // Inside the window: 10 units beside it, the dialog 20 units above the middle and some room below
+  for (const [w, h, size] of [[2532, 1170, { x: 600, y: 430 }], [1170, 2532, { x: 620, y: 380 }], [1280, 450, { x: 600, y: 470 }]]) {
+    const s = fittedDialogScale(w, h, size);
+    const display = { x: w / s, y: h / s };
+    const top = display.y / 2 - size.y / 2 - 20, left = display.x / 2 - size.x / 2;
+    assert.ok(left >= 10 - 1e-9 && top >= 8 - 1e-9 && top + size.y <= display.y - 8 + 1e-9, `${w}x${h}: ${left}, ${top}`);
+  }
+});
+
+test("the phone's layouts are known by name: a view without a layout (the C# client's export) is drawn as the client's", async () => {
+  const { isPhoneLayout } = await import("../src/layout.js");
+  assert.equal(isPhoneLayout("mobile"), true);
+  assert.equal(isPhoneLayout("wide"), true);
+  assert.equal(isPhoneLayout("desktop"), false);
+  assert.equal(isPhoneLayout(undefined), false);
+  assert.equal(isPhoneLayout(null), false);
+});
