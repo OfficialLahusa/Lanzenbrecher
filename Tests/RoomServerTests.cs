@@ -1546,6 +1546,81 @@ namespace Tests
         }
         #endregion
 
+        #region Watching
+        [Fact]
+        public async Task AWatchLinkLetsANewcomerWatchInsteadOfTakingASeat()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            JsonObject hello = Guest("Bo", room: code);
+            hello["watch"] = true;
+            using ClientWebSocket bo = await Connect(server, hello);
+            await Expect(bo, "joined");
+            JsonNode room = await Expect(ada, "room", r => r["watchers"]!.AsArray().Count == 1);
+            Assert.Null(room["seats"]![1]);
+            Assert.Equal("Bo", (string?)room["watchers"]![0]!["name"]);
+            // Coming back without the link keeps watching (a member keeps where they were)
+            bo.Abort();
+            using ClientWebSocket back = await Connect(server, Guest("Bo", room: code));
+            await Expect(back, "joined");
+            Assert.Null((await Expect(back, "room"))["seats"]![1]);
+        }
+
+        [Fact]
+        public async Task AnAdminWatchesUnseenWithALinkThatWorksOnce()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, Chat("hello"));
+            await ChatLines(ada);
+
+            // The admin page asks for a ticket, which the page under the room's link brings in its hello
+            (HttpStatusCode status, JsonNode answer) = await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{code}/watch");
+            Assert.Equal(HttpStatusCode.OK, status);
+            string ticket = (string)answer["ticket"]!;
+            Assert.Matches("^[A-Za-z0-9_-]{32,}$", ticket);
+            Assert.Equal($"/{code}?ticket={ticket}", (string?)answer["link"]);
+            using ClientWebSocket admin = await Connect(server, new JsonObject { ["type"] = "hello", ["room"] = code, ["ticket"] = ticket });
+            await Expect(admin, "joined");
+            // It reads the chat (the recent lines come right after joining) but says nothing, and nobody sees it: not the
+            // members, not the admins' list of the room
+            Assert.Equal("hello", (string?)(await ChatLines(admin))[0]!["text"]);
+            JsonNode seen = await Expect(admin, "room");
+            Assert.True((bool)seen["unseen"]!);
+            await Send(admin, Chat("psst"));
+            Assert.Equal("You watch unseen, so you can't chat.", (string?)(await Expect(admin, "error"))["message"]);
+            await Send(admin, new JsonObject { ["type"] = "room", ["do"] = "seat", ["seat"] = 2 });
+            Assert.Equal("You aren't in this game.", (string?)(await Expect(admin, "error"))["message"]);
+            JsonNode listed = (await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["rooms"]![0]!;
+            Assert.Single(listed["members"]!.AsArray());
+
+            // During the game it follows as a watcher (no hand, no moves), and the members' view still lists only them
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            JsonNode adaRoom = await Expect(ada, "room", r => (string?)r["phase"] == "playing");
+            Assert.Single(adaRoom["seats"]!.AsArray().Where(s => s != null));
+            Assert.Empty(adaRoom["watchers"]!.AsArray());
+            Assert.False((bool)adaRoom["unseen"]!);
+            JsonNode view = await Expect(admin, "view");
+            Assert.Null(view["hand"]);
+            Assert.Null(view["legal"]);
+
+            // Only admins get tickets, and only for a room that is there
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(AdminRequest(HttpMethod.Post, $"/api/admin/rooms/{code}/watch", "seat-secret"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/ZZZZZ/watch")).status);
+            // The ticket works once, and only for that room; a made-up one is refused as a wrong login (the third, after
+            // the player's token, which locks the address out for a while)
+            Assert.Equal("This watch link was used or has expired. Open a new one from the admin page.",
+                await Refusal(await Connect(server, new JsonObject { ["type"] = "hello", ["room"] = code, ["ticket"] = ticket })));
+            Assert.Equal("This watch link was used or has expired. Open a new one from the admin page.",
+                await Refusal(await Connect(server, new JsonObject { ["type"] = "hello", ["room"] = code, ["ticket"] = "made-up-ticket-0123456789abcdefghij" })));
+        }
+        #endregion
+
         #region Saving a finished game
         [Fact]
         public async Task EveryoneInTheRoomMaySaveTheGameOnceItHasEndedNotBefore()

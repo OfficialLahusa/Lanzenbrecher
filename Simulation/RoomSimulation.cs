@@ -293,7 +293,8 @@ namespace Simulation
                     case ChatLine[] lines:
                         Chat.AddRange(lines);
                         if (Chat.Count > MaxChatLines) Chat.RemoveRange(0, Chat.Count - MaxChatLines);
-                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement) is ChatLine announcement)
+                        // Only a fresh announcement (by the server's clock), not one among the recent lines after joining
+                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement && DateTime.UtcNow - l.At < TimeSpan.FromSeconds(15)) is ChatLine announcement)
                         {
                             LastAnnouncement = announcement;
                             AnnouncementCameAt = DateTime.UtcNow;

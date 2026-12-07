@@ -183,6 +183,7 @@ namespace Simulation
                 app.Map("/api/admin/rooms/settings", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/close", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/{code}/watch", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/announce", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/matches", server.HandleAdminMatchesAsync);
                 app.Map("/api/admin/matches/{id}/{what}", server.HandleAdminMatchesAsync);
@@ -403,7 +404,16 @@ namespace Simulation
                     _ => (400, new JsonObject { ["error"] = "Close which rooms: lobbies or all?" }),
                 };
             }
-            else if (HttpMethods.IsPost(context.Request.Method) && context.Request.RouteValues["code"] is string typed && RoomCodes.Normalize(typed) is string code)
+            else if (HttpMethods.IsPost(context.Request.Method) && path.EndsWith("/watch", StringComparison.Ordinal) && context.Request.RouteValues["code"] is string watched
+                && RoomCodes.Normalize(watched) is string watchCode)
+            {
+                // A ticket to watch the room unseen, and the room's link with it
+                (status, answer) = _rooms!.WatchTicket(watchCode) is string ticket
+                    ? (200, new JsonObject { ["ticket"] = ticket, ["link"] = $"/{watchCode}?ticket={ticket}" })
+                    : (404, new JsonObject { ["error"] = "There is no game with this code." });
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && path.EndsWith("/close", StringComparison.Ordinal) && context.Request.RouteValues["code"] is string typed
+                && RoomCodes.Normalize(typed) is string code)
             {
                 (status, answer) = _rooms!.CloseRoom(code) ? (200, new JsonObject { ["closed"] = code }) : (404, new JsonObject { ["error"] = "There is no game with this code." });
             }

@@ -44,6 +44,10 @@ export function chatPlacement(view, dpr = 1) {
     sheet: { left: px(Margin), top: px(handTop - Gap - sheetHeight), width: px(ColumnWidth), height: px(sheetHeight) } };
 }
 
+// Whether a line came just now (by the server's clock, within the 15 seconds an announcement shows), not with the recent
+// lines a page gets when it comes in
+export const isFresh = (line, now = Date.now()) => now - Date.parse(line.at) < 15000;
+
 // Whether a key opens the chat: Enter, not held, when nothing else takes the keys (typing elsewhere, the menu, a dialog)
 export function opensChat(event, state) {
   return event.key === "Enter" && !event.repeat && !state.typing && !state.menu && !state.dialog;
@@ -51,7 +55,7 @@ export function opensChat(event, state) {
 
 const Style = `
 .chat { box-sizing: border-box; display: flex; flex-direction: column; font: 15px "OS Regular", system-ui, sans-serif; color: rgb(201, 214, 245); }
-.chat[hidden], .chat-button[hidden], .chat-toast[hidden] { display: none; }
+.chat[hidden], .chat-button[hidden], .chat-toast[hidden], .chat form[hidden], .chat .chat-note[hidden] { display: none; }
 .chat .chat-lines { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.4; }
 .chat .chat-line { margin: 2px 0; }
 .chat .chat-name { font-family: "OS SemiBold", system-ui, sans-serif; }
@@ -206,7 +210,8 @@ export function createChat(send) {
       if (mode === "floating" && (box.hidden || placement?.mode !== "panel")) unread += messages.length;
       draw();
       if (mode === "floating" && !button.hidden) drawButton();
-      const announcement = [...messages].reverse().find((m) => m.kind === "announcement");
+      // Only a fresh announcement over the screen, not one among the recent lines a page gets when it comes in
+      const announcement = [...messages].reverse().find((m) => m.kind === "announcement" && isFresh(m));
       if (announcement) {
         toast.textContent = `${announcement.name}: ${announcement.text}`;
         toast.hidden = false;

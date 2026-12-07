@@ -98,7 +98,9 @@ export const levelLabel = (level) => (level ? level[0].toUpperCase() + level.sli
 // host's controls and a line on what happens next
 export function lobbyModel(room) {
   const you = room.you;
-  const isHost = room.host === you;
+  // An admin watching unseen: the lobby to look at, nothing to do in it
+  const unseen = room.unseen === true;
+  const isHost = !unseen && room.host === you;
   const lobby = room.phase === "lobby";
   const everyone = [...room.seats.filter(Boolean), ...room.watchers];
   const hostName = everyone.find((m) => m.member === room.host)?.name ?? null;
@@ -112,18 +114,20 @@ export function lobbyModel(room) {
     discord: s?.discord ?? false,
     you: s != null && s.member === you,
     open: s == null,
-    canTake: s == null && lobby,
+    canTake: s == null && lobby && !unseen,
     canKick: isHost && s != null && s.member !== you,
   }));
   const watchers = room.watchers.map((w) => ({ ...w, you: w.member === you, canKick: isHost && w.member !== you }));
   // The server's admins can pause new games (to spare the machine): the lobby stays, its start waits
   const paused = room.paused === true;
   let status;
-  if (!lobby) status = "The game is running.";
+  if (unseen) status = "You watch unseen. Nobody here sees you.";
+  else if (!lobby) status = "The game is running.";
   else if (paused) status = "Maintenance mode: no new games for now. Please wait or check back later.";
   else if (isHost) status = seated > 0 ? "Start when everyone is in. Empty seats get bots." : "Take a seat to start a game.";
   else status = `Waiting for ${hostName ?? "the host"} to start.`;
   return {
+    unseen,
     isHost,
     hostName,
     mySeat: mySeat >= 0 ? mySeat : null,

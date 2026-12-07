@@ -2,6 +2,7 @@ using Common;
 using Microsoft.AspNetCore.Http;
 using System.Net;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
@@ -49,6 +50,9 @@ namespace Simulation
             public bool Chat { get; set; } = true;
             // When it last asked for the ended game's save file
             public DateTime SaveAskedAt = DateTime.MinValue;
+            // An admin watching unseen: not a member of the room, so nobody sees them, they can't chat or act, and they
+            // don't keep the room open
+            public bool Unseen { get; init; }
             public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
             public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
             public CancellationTokenSource Closing { get; } = new();
@@ -358,7 +362,7 @@ namespace Simulation
                 await viewing;
                 page.End();
                 await sending;
-                entry.Room.Disconnected(member, DateTime.UtcNow);
+                if (!page.Unseen) entry.Room.Disconnected(member, DateTime.UtcNow);
                 Signal(entry);
             }
         }
@@ -409,9 +413,28 @@ namespace Simulation
             if (fromDiscord) return (null, null, null, "Inside Discord, everyone signs in through Discord.");
             if (_throttle.LockedFor(address) is TimeSpan wait)
                 return (null, null, null, $"Too many failed logins from this address; try again in {Math.Ceiling(wait.TotalSeconds)} s.");
+            // An admin's watch link: its ticket once, for its room, within its minute; a wrong one counts as a failed login
+            if (Text(hello["ticket"]) is string ticket)
+            {
+                lock (_lock)
+                {
+                    if (_tickets.Remove(ticket, out (string code, DateTime until) issued) && issued.until > now && _rooms.TryGetValue(issued.code, out Entry? watched))
+                    {
+                        RoomMember unseen = new() { Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), Identity = "admin:unseen", Name = "Admin" };
+                        Page page = new() { Member = unseen, Unseen = true };
+                        watched.Pages.Add(page);
+                        return (watched, unseen, page, null);
+                    }
+                }
+                _throttle.Failed(address);
+                await Task.Delay(250, CancellationToken.None);
+                return (null, null, null, "This watch link was used or has expired. Open a new one from the admin page.");
+            }
             if (Text(hello["secret"]) is not string secret || !GuestSecret().IsMatch(secret)) return (null, null, null, "Invalid hello.");
             string identity = $"guest:{ServerConfig.HashToken(secret)}";
             string name = Text(hello["name"]) ?? "";
+            // A watch link: a newcomer watches instead of taking a free seat
+            bool watch = hello["watch"] is JsonValue watching && watching.TryGetValue(out bool watches) && watches;
             if (hello["create"] is JsonValue create && create.TryGetValue(out bool yes) && yes)
             {
                 if (_config.Paused) return (null, null, null, PausedRefusal);
@@ -438,7 +461,7 @@ namespace Simulation
             {
                 // The room may have closed meanwhile
                 if (!_rooms.ContainsKey(code)) return (null, null, null, "There is no game with this code.");
-                return JoinLocked(room, identity, name, now);
+                return JoinLocked(room, identity, name, now, watch);
             }
         }
 
@@ -461,9 +484,9 @@ namespace Simulation
             return entry;
         }
 
-        private (Entry?, RoomMember?, Page?, string?) JoinLocked(Entry entry, string identity, string name, DateTime now)
+        private (Entry?, RoomMember?, Page?, string?) JoinLocked(Entry entry, string identity, string name, DateTime now, bool watch = false)
         {
-            (RoomMember? member, string? refusal) = entry.Room.Join(identity, name, now);
+            (RoomMember? member, string? refusal) = entry.Room.Join(identity, name, now, watch);
             if (member == null) return (null, null, null, refusal);
             if (member.Connections >= MaxPagesPerMember) return (null, null, null, "You have this game open in too many tabs.");
             entry.Room.Connected(member);
@@ -477,6 +500,11 @@ namespace Simulation
         // Never written anywhere: the room keeps its recent lines in memory
         private void Say(Entry entry, RoomMember member, Page page, JsonObject message)
         {
+            if (page.Unseen)
+            {
+                Post(page, Error("You watch unseen, so you can't chat."));
+                return;
+            }
             (ChatLine? line, string? refusal) = entry.Chat.Say(member.Id, member.Name, member.Seat, Text(message["text"]), DateTime.UtcNow);
             if (line == null)
             {
@@ -996,6 +1024,8 @@ namespace Simulation
                 ["discord"] = room.InstanceId != null,
                 ["seats"] = seats,
                 ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
+                // An admin watching unseen (not among the members)
+                ["unseen"] = members.All(m => m.Id != member.Id),
                 // How long a seat waits for its player before a bot takes it: on the game's turn, otherwise (seconds)
                 ["graces"] = new JsonObject { ["turn"] = (_rules.TurnGrace < _rules.GameGrace ? _rules.TurnGrace : _rules.GameGrace).TotalSeconds, ["game"] = _rules.GameGrace.TotalSeconds },
             };
@@ -1256,6 +1286,27 @@ namespace Simulation
             lock (_lock) match = _rooms.Values.FirstOrDefault(e => e.MatchId == id)?.Match;
             if (match != null) return MatchLog.SaveTextOf(match.Snapshot());
             return await _log.SaveText(id);
+        }
+
+        // The admins' watch links: a ticket for a room, good once within a minute
+        private readonly Dictionary<string, (string code, DateTime until)> _tickets = [];
+        private static readonly TimeSpan TicketLife = TimeSpan.FromMinutes(1);
+
+        /// <summary>
+        /// A ticket for an admin to watch a room unseen (the page under the room's link brings it in its hello), or null if
+        /// there is no such room
+        /// </summary>
+        public string? WatchTicket(string code)
+        {
+            DateTime now = DateTime.UtcNow;
+            lock (_lock)
+            {
+                if (!_rooms.ContainsKey(code)) return null;
+                foreach (string stale in _tickets.Where(t => t.Value.until <= now).Select(t => t.Key).ToList()) _tickets.Remove(stale);
+                string ticket = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                _tickets[ticket] = (code, now + TicketLife);
+                return ticket;
+            }
         }
 
         public bool CloseRoom(string code)

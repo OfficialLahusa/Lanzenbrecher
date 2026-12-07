@@ -209,7 +209,10 @@ export function startRooms(canvas, config, discord) {
   extra.hidden = true;
   document.body.append(root, extra);
   canvas.hidden = true;
-  const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null };
+  // A room's link may ask to watch instead of taking a seat (?watch), or carry an admin's ticket to watch unseen
+  const query = new URLSearchParams(location.search);
+  const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null,
+    watch: query.has("watch"), ticket: query.get("ticket") };
   ctx.art = roomArt(Boolean(discord));
   // The room's chat: a section of the lobby, a panel over the game; Enter opens it (unless something else takes the keys)
   ctx.chat = createChat((text) => send(ctx, { type: "chat", text }));
@@ -226,7 +229,9 @@ export function startRooms(canvas, config, discord) {
   const name = stored(NameKey);
   if (discord) startDiscord(ctx);
   // A room's link with a name known from before goes straight in (a reload, or the next game with the same friends)
-  else if (config.room && name) openRoom(ctx, { type: "hello", room: config.room, name, secret: guestSecret() }, (m) => showJoin(ctx, config.room, m));
+  // An admin's link to watch unseen (its ticket, good once) goes straight in, without a name
+  else if (config.room && ctx.ticket) openRoom(ctx, { type: "hello", room: config.room, ticket: ctx.ticket }, (m) => showFailure(ctx, m));
+  else if (config.room && name) openRoom(ctx, { type: "hello", room: config.room, name, secret: guestSecret(), watch: ctx.watch }, (m) => showJoin(ctx, config.room, m));
   else if (config.room) showJoin(ctx, config.room);
   else showStart(ctx);
 }
@@ -290,7 +295,7 @@ function showStart(ctx, message = "") {
 // A room's link: a name, then in
 function showJoin(ctx, room, message = "") {
   const name = nameField("room-name");
-  const join = () => openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, (m) => showJoin(ctx, room, m));
+  const join = () => openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret(), watch: ctx.watch }, (m) => showJoin(ctx, room, m));
   name.addEventListener("keydown", (event) => event.key === "Enter" && join());
   const elsewhere = el("a", null, "Open a new game instead");
   elsewhere.href = "/";
@@ -366,14 +371,16 @@ function openRoom(ctx, hello, back) {
       case "joined":
         joined = true;
         ctx.link = data.link;
-        // The link of the room in the address bar, to share and to come back to (Discord's frame keeps its own)
-        if (!ctx.discord && location.pathname !== `/${data.code}`) history.replaceState(null, "", `/${data.code}`);
+        // The link of the room in the address bar, to share and to come back to (Discord's frame keeps its own); an admin's
+        // ticket is used up, so it leaves the address
+        if (!ctx.discord && (location.pathname !== `/${data.code}` || ctx.ticket)) history.replaceState(null, "", `/${data.code}${ctx.watch ? "?watch" : ""}`);
         break;
       case "room":
         // Taken: the server sends the next view only now
         socket.send(JSON.stringify({ type: "seen" }));
         ctx.room = data.room;
         ctx.game?.room(data.room);
+        ctx.chat.setReadOnly(data.room.unseen === true, "You watch unseen, so you can't chat.");
         // Back in the lobby: the last game's views are done, the next game shows once its own first view is here
         if (data.room.phase === "lobby") ctx.nextGame = true;
         showRoom(ctx);

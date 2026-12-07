@@ -10,6 +10,21 @@ test("the rooms' art lies in the server's img folder, reached through Discord's 
   assert.deepEqual(roomArt(true), { board: "/.proxy/img/board.webp", emblem: "/.proxy/img/emblem.png" });
 });
 
+test("an admin watching unseen gets the lobby without anything to do in it", () => {
+  const room = { code: "K7QX4", phase: "lobby", you: "z", host: "a", unseen: true, paused: false, bots: "easy", botLevels: ["easy"], locked: false,
+    seats: [{ member: "a", name: "Ada", connected: true, discord: false }, null, null, null], watchers: [] };
+  const model = lobbyModel(room);
+  assert.equal(model.unseen, true);
+  assert.equal(model.isHost, false);
+  assert.equal(model.mySeat, null);
+  assert.equal(model.canWatch, false);
+  assert.equal(model.canStart, false);
+  assert.ok(model.seats.every((s) => !s.canTake && !s.canKick));
+  assert.equal(model.status, "You watch unseen. Nobody here sees you.");
+  // A member's lobby as before
+  assert.equal(lobbyModel({ ...room, unseen: false, you: "b" }).seats[1].canTake, true);
+});
+
 test("the alphabet leaves out the lookalikes, as the server's", () => {
   assert.equal(CodeAlphabet, "23456789ABCDEFGHJKMNPQRSTUVWXYZ");
   for (const c of "0O1IL") assert.ok(!CodeAlphabet.includes(c), c);

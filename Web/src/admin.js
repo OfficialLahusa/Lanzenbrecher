@@ -59,6 +59,30 @@ function room(r) {
     refresh();
     refreshGames();
   });
+  // Ways in for the admin: join as anyone does (a free seat in the lobby), watch, or watch unseen (a ticket for once), and
+  // the links to hand to others
+  const open = (path) => window.open(path, "_blank", "noopener");
+  const copy = (button, text) => navigator.clipboard.writeText(text).then(() => {
+    button.textContent = "Copied";
+    setTimeout(() => (button.textContent = button.dataset.label), 1500);
+  });
+  const action = (label, onClick) => {
+    const b = el("button", "quiet", label);
+    b.dataset.label = label;
+    b.addEventListener("click", () => onClick(b));
+    return b;
+  };
+  const unseen = action("Watch unseen", async () => {
+    try {
+      const { link } = await call("POST", `/api/admin/rooms/${r.code}/watch`);
+      open(link);
+    } catch (error) {
+      status.className = "sub error";
+      status.textContent = error.message;
+    }
+  });
+  const actions = el("div", "room-actions", null, action("Join", () => open(`/${r.code}`)), action("Watch", () => open(`/${r.code}?watch`)), unseen,
+    action("Copy join link", (b) => copy(b, `${location.origin}/${r.code}`)), action("Copy watch link", (b) => copy(b, `${location.origin}/${r.code}?watch`)));
   const head = el("div", "room-head", null, code,
     el("span", "tag", r.phase === "lobby" ? "Lobby" : "Playing"),
     el("span", "tag", `Bots: ${r.bots}`),
@@ -71,7 +95,7 @@ function room(r) {
   const body = el("tbody");
   for (const m of [...r.members].sort((a, b) => (a.seat ?? 9) - (b.seat ?? 9))) body.append(member(m));
   table.append(body);
-  card.append(head, table);
+  card.append(head, actions, table);
   if (r.game) {
     const points = r.game.points.map((p, seat) => `${SeatNames[seat]} ${p} (${r.game.seats[seat]})`).join(", ");
     card.append(el("div", "game", `Round ${r.game.round}${r.game.ended ? ", ended" : ""}. Points: ${points}`));
@@ -250,6 +274,22 @@ async function closeRooms(which, question) {
 }
 
 paused.addEventListener("change", () => change({ paused: paused.checked }));
+// An announcement: the server's line in every room's chat, shown over the game for a while
+document.getElementById("announce").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const field = document.getElementById("announce-text");
+  const text = field.value.trim();
+  if (!text) return;
+  try {
+    const { rooms } = await call("POST", "/api/admin/announce", { text });
+    status.className = "sub";
+    status.textContent = `Announced in ${rooms} room${rooms === 1 ? "" : "s"}.`;
+    field.value = "";
+  } catch (error) {
+    status.className = "sub error";
+    status.textContent = error.message;
+  }
+});
 document.getElementById("close-lobbies").addEventListener("click", () =>
   closeRooms("lobbies", "Close every room still in its lobby? Everyone in them is sent away. Running games go on."));
 document.getElementById("close-all").addEventListener("click", () =>

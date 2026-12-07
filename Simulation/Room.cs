@@ -92,10 +92,10 @@ namespace Simulation
 
         /// <summary>
         /// Lets someone in, or back in with the same identity (keeping their seat, taking the new name). A newcomer takes the
-        /// first free seat in the lobby and watches otherwise. Refused for someone the host removed, and for newcomers to a
-        /// locked or full room.
+        /// first free seat in the lobby and watches otherwise, or watches anyway if they came to (a watch link). Refused for
+        /// someone the host removed, and for newcomers to a locked or full room.
         /// </summary>
-        public (RoomMember? member, string? refusal) Join(string identity, string name, DateTime now)
+        public (RoomMember? member, string? refusal) Join(string identity, string name, DateTime now, bool watch = false)
         {
             lock (_lock)
             {
@@ -117,7 +117,7 @@ namespace Simulation
                     Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(),
                     Identity = identity,
                     Name = clean,
-                    Seat = Phase == RoomPhase.Lobby ? FreeSeat() : null,
+                    Seat = Phase == RoomPhase.Lobby && !watch ? FreeSeat() : null,
                     GoneSince = now,
                 };
                 _members.Add(member);
