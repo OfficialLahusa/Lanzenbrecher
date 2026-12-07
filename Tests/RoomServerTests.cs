@@ -1217,13 +1217,34 @@ namespace Tests
             // The page sees it in its own view
             await Expect(bo, "view", v => v["board"]!["buildings"]!.AsArray().Count > 0);
 
+            // Its road, then a move legal for the second seat, whose turn it is then: still not the client's to make
+            game.Apply(applied);
+            Common.Actions.Action road = Common.Actions.LegalActionProvider.GetActionsForState(game.Record.State, 0).First();
+            GameState after = new(game.Record.State);
+            road.Clone().Apply(after);
+            Common.Actions.Action theirs = Common.Actions.LegalActionProvider.GetActionsForState(after, 1).First();
+            await SendCommand(cli, new PlayMove(road));
+            await SendCommand(cli, new PlayMove(theirs));
+            // Between the two exactly one move's event: the client gets its own session's events only (the page's session has
+            // its own, with that seat's view)
+            int moves = 0;
+            for (string? type = null; type != nameof(ErrorEvent);)
+            {
+                JsonNode message = await Receive(cli, ack: false) ?? throw new Xunit.Sdk.XunitException("Closed.");
+                type = (string?)message["type"];
+                if (type == nameof(AppliedEvent)) moves++;
+            }
+            Assert.Equal(1, moves);
+            Assert.True(theirs.IsValidFor(live.Record.State));
+            Assert.Equal(2, live.Record.History.Count);
+
             // A client that drops comes back to its seat with the game so far
             cli.Abort();
             cli.Dispose();
             using ClientWebSocket again = await ConnectClient(server, ClientHello("Cli", room: code));
             Assert.Equal((string?)joined["member"], (string?)(await ExpectClient(again, "joined"))["member"]);
             Assert.Equal(0, (await ExpectEvent<WelcomeEvent>(again)).Session.Seat);
-            Assert.Single((await ExpectEvent<SnapshotEvent>(again)).History);
+            Assert.Equal(2, (await ExpectEvent<SnapshotEvent>(again)).History.Count);
         }
 
         [Fact]

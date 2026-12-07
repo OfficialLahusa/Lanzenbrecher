@@ -20,6 +20,8 @@ namespace Tests
         [InlineData("wss://games.example:8443", "AB2CD", "wss://games.example:8443/room", "AB2CD")]
         [InlineData("games.example/", "AB2CD", "wss://games.example/room", "AB2CD")]
         [InlineData("[::1]:17099", "AB2CD", "ws://[::1]:17099/room", "AB2CD")]
+        [InlineData("192.168.1.2", "AB2CD", "ws://192.168.1.2/room", "AB2CD")]
+        [InlineData("localhost", "AB2CD", "ws://localhost/room", "AB2CD")]
         public void AServerAndACodeOrAnInviteLinkSayWhereToConnect(string server, string? code, string uri, string? expected)
         {
             (Uri? target, string? found, string? error) = RoomSimulation.Target(server, code);
