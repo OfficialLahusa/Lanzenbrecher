@@ -13,7 +13,7 @@ import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from "./theme.js";
 import { drawBoard, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
-import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
+import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
@@ -92,12 +92,24 @@ export function drawFrame(canvas, view, overlay = null) {
 
 // The view laid out for a window in device pixels (layout.js): the client's layout and fit where it fits at a readable
 // size, otherwise the phone's, or the one asked for
-export function layoutFor(view, width, height, dpr = 1, forced = null) {
-  const chosen = chooseLayout(width, height, dpr);
+// insets: a safe area's in device pixels (Discord's on a phone), which the phone's layouts keep clear of
+export function layoutFor(view, width, height, dpr = 1, forced = null, insets = NoInsets) {
+  const chosen = chooseLayout(width, height, dpr, insets);
   const layout = forced ?? chosen.layout;
   const uiScale = layout === chosen.layout ? chosen.uiScale : layout === "mobile" ? width / MobileWidth : uiScaleFor(height);
-  const mapView = isPhoneLayout(layout) ? fitBoardIn(view.board, width, height, uiScale, layout) : fitBoard(view.board, width, height, uiScale);
-  return { ...view, display: [width, height], uiScale, layout, mapView };
+  // The insets in the layout's units, for its rows
+  const units = { top: insets.top / uiScale, right: insets.right / uiScale, bottom: insets.bottom / uiScale, left: insets.left / uiScale };
+  const mapView = isPhoneLayout(layout) ? fitBoardIn(view.board, width, height, uiScale, layout, units) : fitBoard(view.board, width, height, uiScale);
+  return { ...view, display: [width, height], uiScale, layout, mapView, insets: units };
+}
+
+// A safe area's insets in CSS pixels: Discord's on a phone (its own variables, also in the lobby's style), none elsewhere
+// (the page doesn't reach under a notch without viewport-fit=cover)
+function safeInsets() {
+  if (typeof document === "undefined") return NoInsets;
+  const style = getComputedStyle(document.documentElement);
+  const inset = (side) => Math.max(0, parseFloat(style.getPropertyValue(`--discord-safe-area-inset-${side}`)) || 0);
+  return { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") };
 }
 
 export { uiScaleFor };
@@ -256,12 +268,14 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
   const camera = createCamera(), held = new Set();
   let fit = null, movedAt = performance.now();
+  // The safe area's insets in CSS pixels, read again on every resize (a phone turned)
+  let insets = safeInsets();
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
-    const laid = layoutFor(latest, width, height, dpr);
+    const laid = layoutFor(latest, width, height, dpr, null, { top: insets.top * dpr, right: insets.right * dpr, bottom: insets.bottom * dpr, left: insets.left * dpr });
     fit = laid.mapView;
     // W, A, S and D move the board while held, unless a dialog takes the keys (the client: while ImGui has them)
     const nowMoved = performance.now(), direction = moveDirection(held);
@@ -326,6 +340,7 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   requestAnimationFrame(loop);
   // A window that changes its size fits the board again (the client's FitBoard on a resize)
   window.addEventListener("resize", () => {
+    insets = safeInsets();
     camera.reset();
     render();
   });

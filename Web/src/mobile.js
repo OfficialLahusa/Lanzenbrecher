@@ -32,31 +32,38 @@ function bottomRows(height) {
   return { handTop, handHeight, buildTop, buildHeight, tradeTop, tradeHeight, endTop, endHeight };
 }
 
-// The upright layout's rows, top to bottom, in units: the column of panels (the whole width), the banner, the seats, the
-// hand and the buttons, the rect the board fits into, the right end of the top row (the log's button) and the log's sheet
-export function mobileRows(display) {
-  const seatsTop = 92, seatsHeight = 70;
-  const bottom = bottomRows(display.y);
-  return { colX: M, colW: display.x - 2 * M, bannerTop: 48, logRight: display.x - M, seatsTop, seatsHeight, ...bottom,
-    boardLeft: 4, boardRight: display.x - 4, boardTop: seatsTop + seatsHeight + 6, boardBottom: bottom.handTop - 6,
-    sheet: { x: M, y: seatsTop, w: display.x - 2 * M, h: display.y - seatsTop - M } };
+// A safe area's insets in units (Discord's on a phone: the status bar, a notch, the home bar), none by default
+export const NoInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+// The upright layout's rows, top to bottom, in units, inside the insets: the top row (its top and its left end, the right
+// end at the log's button), the column of panels (the whole width), the banner, the seats, the hand and the buttons, the rect
+// the board fits into and the log's sheet
+export function mobileRows(display, insets = NoInsets) {
+  const seatsTop = 92 + insets.top, seatsHeight = 70;
+  const bottom = bottomRows(display.y - insets.bottom);
+  const width = display.x - 2 * M - insets.left - insets.right;
+  return { topY: M + insets.top, topLeft: M + insets.left, colX: M + insets.left, colW: width, bannerTop: 48 + insets.top,
+    logRight: display.x - M - insets.right, seatsTop, seatsHeight, ...bottom,
+    boardLeft: 4 + insets.left, boardRight: display.x - 4 - insets.right, boardTop: seatsTop + seatsHeight + 6, boardBottom: bottom.handTop - 6,
+    sheet: { x: M + insets.left, y: seatsTop, w: width, h: display.y - seatsTop - M - insets.bottom } };
 }
 
 // The wide layout's rows: the column at the right edge with the banner and the seats on top and the hand and the buttons
 // at the bottom, as upright; the menu, the chip and the log's button in a row above the board on the left, the log's sheet
-// over the board
-export function wideRows(display) {
-  const colX = display.x - M - WideColumn, seatsTop = M + 38 + 8, seatsHeight = 70, boardTop = M + 32 + 8;
-  return { colX, colW: WideColumn, bannerTop: M, logRight: colX - 8, seatsTop, seatsHeight, ...bottomRows(display.y),
-    boardLeft: M, boardRight: colX - 8, boardTop, boardBottom: display.y - M,
-    sheet: { x: M, y: boardTop, w: colX - 8 - M, h: display.y - M - boardTop } };
+// over the board. Inside the insets
+export function wideRows(display, insets = NoInsets) {
+  const topY = M + insets.top, colX = display.x - M - insets.right - WideColumn;
+  const seatsTop = topY + 38 + 8, seatsHeight = 70, boardTop = topY + 32 + 8, left = M + insets.left;
+  return { topY, topLeft: left, colX, colW: WideColumn, bannerTop: topY, logRight: colX - 8, seatsTop, seatsHeight, ...bottomRows(display.y - insets.bottom),
+    boardLeft: left, boardRight: colX - 8, boardTop, boardBottom: display.y - M - insets.bottom,
+    sheet: { x: left, y: boardTop, w: colX - 8 - left, h: display.y - M - insets.bottom - boardTop } };
 }
 
-export const layoutRows = (layout, display) => (layout === "wide" ? wideRows(display) : mobileRows(display));
+export const layoutRows = (layout, display, insets = NoInsets) => (layout === "wide" ? wideRows(display, insets) : mobileRows(display, insets));
 
 // The map view that fits the board into the layout's rect for it (GameScreen.FitBoard for another rect)
-export function fitBoardIn(board, width, height, scale, layout = "mobile") {
-  const rows = layoutRows(layout, { x: width / scale, y: height / scale });
+export function fitBoardIn(board, width, height, scale, layout = "mobile", insets = NoInsets) {
+  const rows = layoutRows(layout, { x: width / scale, y: height / scale }, insets);
   const side = board.sideLength, flat = (Math.sqrt(3) / 2) * side;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const tile of board.tiles) {
@@ -76,7 +83,7 @@ export function fitBoardIn(board, width, height, scale, layout = "mobile") {
 }
 
 export function drawMobileHUD(ctx, view, display) {
-  const rows = layoutRows(view.layout, display);
+  const rows = layoutRows(view.layout, display, view.insets ?? NoInsets);
   drawTopRow(ctx, view, display, rows);
   drawMobileBanner(ctx, view, display, rows);
   drawSeatStrip(ctx, view, display, rows);
@@ -91,19 +98,19 @@ export function drawMobileHUD(ctx, view, display) {
 function drawTopRow(ctx, view, display, rows) {
   const width = networkChipWidth(ctx, view);
   // The menu (menu.js), a phone has no Escape key
-  const menu = v2(M, M);
+  const menu = v2(rows.topLeft, rows.topY);
   const menuHovered = hitArea(menu, v2(32, 32), () => { UIState.menu = "main"; }, UI.scale, "view");
   roundRectFilled(ctx, menu, v2(menu.x + 32, menu.y + 32), menuHovered ? Theme.PanelRaised : Theme.Panel, 16);
   roundRect(ctx, menu, v2(menu.x + 32, menu.y + 32), Theme.Border, 16);
   for (let i = 0; i < 3; i++) line(ctx, menu.x + 9, menu.y + 10 + 6 * i, menu.x + 23, menu.y + 10 + 6 * i, rgba(223, 231, 255), 2.5);
-  const chip = v2(M + 40, M);
+  const chip = v2(rows.topLeft + 40, rows.topY);
   block(chip, v2(width, 32));
   drawNetworkChip(ctx, view, chip, width, 32, false);
 
   // The log and the bank as a sheet
   const label = UIState.logOpen ? "Close log" : "Log";
   const w = textSize(ctx, Fonts.Bold15, label).x + 32;
-  const min = v2(rows.logRight - w, M);
+  const min = v2(rows.logRight - w, rows.topY);
   // The bank lives in the log's sheet: closed, cards fly to and from this button
   Anchors.bankDev = v2(min.x + w / 2, min.y + 16);
   const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; }, UI.scale, "view");
@@ -112,7 +119,7 @@ function drawTopRow(ctx, view, display, rows) {
   textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 16, Theme.TextSoft, label);
   // The round left of it, where it fits beside the chip
   const round = `Round ${view.log.round}`;
-  if (min.x - 10 - textSize(ctx, Fonts.Regular13, round).x >= chip.x + width + 8) textRight(ctx, Fonts.Regular13, min.x - 10, M + 9, Theme.TextMuted, round);
+  if (min.x - 10 - textSize(ctx, Fonts.Regular13, round).x >= chip.x + width + 8) textRight(ctx, Fonts.Regular13, min.x - 10, rows.topY + 9, Theme.TextMuted, round);
 }
 
 // The text cut to a width, with an ellipsis

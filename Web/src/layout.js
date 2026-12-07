@@ -5,7 +5,7 @@
 // other portrait window the phone's (a strip of seats, the board, the hand and the buttons below), each scaled so its rows
 // and a board fit the window. Sizes in device pixels, scales in device pixels per HUD unit.
 
-import { mobileRows, wideRows, MobileWidth, WideColumn } from "./mobile.js";
+import { mobileRows, wideRows, MobileWidth, WideColumn, NoInsets } from "./mobile.js";
 
 // The client's columns (Margin, ColumnWidth and a gap, both sides), the least board between them, and the height its seat
 // panels and hand panel need, in HUD units
@@ -29,14 +29,16 @@ export const uiScaleFor = (height) => Math.min(2, Math.max(0.75, Math.round((hei
 // The layout for a window: "desktop" at the client's scale, smaller where the width or the height asks for it (never
 // below the client's 0.75). A portrait window takes "mobile" instead where that would draw the HUD's text smaller than
 // about 0.6 of a CSS pixel per unit (a half-wide window on a dense screen, a phone), as large as its rows and a board allow
-export function chooseLayout(width, height, dpr = 1) {
+// The phone's layouts leave room for a safe area's insets (device pixels, Discord's on a phone)
+export function chooseLayout(width, height, dpr = 1, insets = NoInsets) {
   const fit = Math.min(uiScaleFor(height), quarter(width / (DesktopColumns + MinBoardWidth)), quarter(height / DesktopMinHeight));
-  if (width >= height && height / dpr < WideMaxCssHeight) return { layout: "wide", uiScale: Math.min(height / WideMinHeight, width / WideMinWidth) };
+  const innerWidth = width - insets.left - insets.right, innerHeight = height - insets.top - insets.bottom;
+  if (width >= height && height / dpr < WideMaxCssHeight) return { layout: "wide", uiScale: Math.min(innerHeight / WideMinHeight, innerWidth / WideMinWidth) };
   if (width >= height) return { layout: "desktop", uiScale: Math.max(0.75, fit) };
   if (fit >= Math.max(0.75, 0.6 * dpr)) return { layout: "desktop", uiScale: fit };
   const rows = mobileRows({ x: 0, y: 0 });
   const minHeight = rows.boardTop - rows.boardBottom + MinBoardHeight;
-  return { layout: "mobile", uiScale: Math.min(width / MobileWidth, height / minHeight) };
+  return { layout: "mobile", uiScale: Math.min(innerWidth / MobileWidth, innerHeight / minHeight) };
 }
 
 // The scale of the phone's dialogs, menu and end screen: 640 units across the window, less where the window is too short
