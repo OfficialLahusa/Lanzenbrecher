@@ -29,6 +29,8 @@ test("a placeholder with a typo stops the build too, instead of going online as 
   assert.deepEqual(fill("<p>{{ LEGAL_NAME }}</p>", all).missing, ["{{ LEGAL_NAME }}"]);
   assert.deepEqual(fill("<p>{{LEGAL_NAME2}}</p>", all).missing, ["{{LEGAL_NAME2}}"]);
   assert.deepEqual(fill("<p>{{LEGAL_NAME</p>", all).missing, ["{{LEGAL_NAME</p>"]);
+  // However long the line goes on after it
+  assert.equal(fill(`<p>{{LEGAL_NAME} ${"x".repeat(60)}</p>`, all).missing.length, 1);
   assert.deepEqual(fill("<p>{{LEGAL_NAME}}, {{LEGAL_CITY}}</p>", all).missing, []);
 });
 

@@ -25,10 +25,13 @@ export function fill(html, env) {
     }
     return escape(value);
   });
-  // Anything else that looks like a placeholder (a typo such as {{ LEGAL_NAME }} or {{LEGAL_NAME2}}) would go online as it
-  // is, so it counts as missing too
-  for (const match of filled.matchAll(/\{\{(.{0,40}?)(\}\}|$)/gm))
-    if (!/^[A-Z_]+$/.test(match[1]) || !match[2]) missing.add(match[0]);
+  // Any other {{ (a typo such as {{ LEGAL_NAME }}, {{LEGAL_NAME2}} or a brace missing) would go online as it is, so it
+  // counts as missing too, named by what follows it on its line
+  for (const match of filled.matchAll(/\{\{(?![A-Z_]+\}\})/g)) {
+    const rest = filled.slice(match.index, match.index + 40).split("\n")[0];
+    const close = rest.indexOf("}}");
+    missing.add(close >= 0 ? rest.slice(0, close + 2) : rest.slice(0, 30));
+  }
   return { html: filled, missing: [...missing] };
 }
 

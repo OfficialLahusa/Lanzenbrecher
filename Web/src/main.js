@@ -10,7 +10,7 @@
 //    in the tab's session storage, so a reload logs in again.
 
 import { loadAtlas } from "./atlas.js";
-import { loadFonts, UI, css, rgba } from "./theme.js";
+import { loadFonts, UI, css, rgba, TextRender } from "./theme.js";
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
@@ -24,7 +24,7 @@ import { createCamera, moveDirection } from "./camera.js";
 import { drawMenu, Sliders } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
-import { chooseLayout, uiScaleFor } from "./layout.js";
+import { chooseLayout, uiScaleFor, dialogScaleFor } from "./layout.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -58,12 +58,13 @@ export function drawFrame(canvas, view, overlay = null) {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawMobileHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
-    // The dialogs keep their size: drawn at the scale that fits the widest of them (620 units and a margin)
-    UI.scale = width / 640;
+    // The dialogs keep their size: drawn at the scale that fits the widest of them (620 units and a margin) and the tallest
+    UI.scale = dialogScaleFor(width, height);
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
-    drawDialogs(ctx, view, { x: 640, y: height / UI.scale });
-    drawEndScreen(ctx, view, { x: 640, y: height / UI.scale });
-    if (overlay?.menu) drawMenu(ctx, { x: 640, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale);
+    const dialogs = { x: width / UI.scale, y: height / UI.scale };
+    drawDialogs(ctx, view, dialogs);
+    drawEndScreen(ctx, view, dialogs);
+    if (overlay?.menu) drawMenu(ctx, dialogs, overlay.menu.settings, overlay.menu.change, UI.scale);
     flights();
     return;
   }
@@ -258,7 +259,8 @@ export function createGame(canvas, sendMove) {
       rolledAt = performance.now();
     }
     view.board = { ...view.board, rollAge: (performance.now() - rolledAt) / 1000 };
-    if (room?.phase === "playing") view.presence = seatPresence(room, roomAt, view.seats.findIndex((s) => s.acting), performance.now());
+    // Who the game waits on (all who discard after a seven), from views older than that the acting seat
+    if (room?.phase === "playing") view.presence = seatPresence(room, roomAt, view.waitingOn ?? [view.seats.findIndex((s) => s.acting)], performance.now());
     // The thinking clock starts again for every agent that starts thinking: a new position or another seat (the client
     // restarts it at each ThinkingEvent; a view may bring a move and the next agent's start at once)
     if (view.banner.thinking) {
@@ -631,6 +633,7 @@ async function main() {
   const discord = params.has("frame_id");
   // In Discord the fonts and the atlas come through Discord's proxy, under its prefix
   const res = params.get("res") ?? (discord ? "/.proxy/res" : "res");
+  if (params.has("ss")) TextRender.supersample = Number(params.get("ss"));
   Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   const canvas = document.getElementById("screen");

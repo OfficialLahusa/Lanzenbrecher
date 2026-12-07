@@ -3,7 +3,7 @@
 // screen as the client's SFML view does.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
-import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor } from "./theme.js";
+import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor, roundEven } from "./theme.js";
 
 const TokenFace = rgba(230, 230, 120), TokenRim = rgba(200, 196, 100);
 
@@ -232,28 +232,28 @@ export function drawBoard(ctx, view, overlay = null) {
 
   // The numbers and pips in screen pixels, snapped to whole pixels
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const characterSize = Math.max(1, Math.round((side * 0.35) / zoom));
-  const pipSize = Math.max(2, 2 * Math.round(side / 42 / zoom));
-  const pipSpacing = Math.max(pipSize + 2, 2 * Math.round(tokenRadius / 12 / zoom));
+  const characterSize = Math.max(1, roundEven((side * 0.35) / zoom));
+  const pipSize = Math.max(2, 2 * roundEven(side / 42 / zoom));
+  const pipSpacing = Math.max(pipSize + 2, 2 * roundEven(tokenRadius / 12 / zoom));
   ctx.font = `${characterSize}px "OS Bold"`;
   ctx.fontKerning = "none";
   ctx.textBaseline = "alphabetic";
   for (const token of tokens) {
     const s = toScreen(token.center);
-    const cx = Math.round(s.x);
-    const numberY = Math.round(s.y - (token.pips > 0 ? (tokenRadius * 0.08) / zoom : 0));
+    const cx = roundEven(s.x);
+    const numberY = roundEven(s.y - (token.pips > 0 ? (tokenRadius * 0.08) / zoom : 0));
     const text = String(token.number);
     const m = ctx.measureText(text);
     // SFML's text bounds are the ink box; it is centered on the point, shifted toward the ink's centroid
     const left = -m.actualBoundingBoxLeft, inkWidth = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
     const top = -m.actualBoundingBoxAscent, inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-    const originX = Math.round(left + inkWidth / 2 + opticalShift(token.number) * characterSize);
-    const originY = Math.round(top + inkHeight / 2);
+    const originX = roundEven(left + inkWidth / 2 + opticalShift(token.number) * characterSize);
+    const originY = roundEven(top + inkHeight / 2);
     ctx.fillStyle = css(token.ink);
     ctx.fillText(text, cx - originX, numberY - originY);
     if (token.pips === 0) continue;
     const pipLeft = cx - ((token.pips - 1) * pipSpacing + pipSize) / 2;
-    const pipTop = Math.round(s.y + (tokenRadius * 0.64) / zoom - pipSize / 2);
+    const pipTop = roundEven(s.y + (tokenRadius * 0.64) / zoom - pipSize / 2);
     for (let i = 0; i < token.pips; i++) {
       if (pipSize <= 2) {
         ctx.fillRect(pipLeft + i * pipSpacing, pipTop, pipSize, pipSize);
@@ -280,7 +280,7 @@ export function drawBoard(ctx, view, overlay = null) {
     sprite(ctx, Sprite.Robber, c.x - offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
     sprite(ctx, Sprite.Robber, c.x + offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
   }
-  ctx.font = `${Math.round((side * 8) / 30)}px "OS Regular"`;
+  ctx.font = `${roundEven((side * 8) / 30)}px "OS Regular"`;
   ctx.fillStyle = "white";
   for (const port of board.ports) {
     const text = port.type === "Generic" ? "3:1" : "2:1";

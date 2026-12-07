@@ -58,6 +58,8 @@ namespace Simulation
                 ["roll"] = RollView(game, state, who),
                 // How often each total from 2 to 12 was rolled this game, for the dice's chart (GameScreen._rollDistribution)
                 ["rollCounts"] = RollCounts(game.Record),
+                // Every seat the game waits on (several while sevens are discarded): a room gives each the turn's grace
+                ["waitingOn"] = new JsonArray([.. Enumerable.Range(0, state.Players.Length).Where(p => !state.HasEnded && state.CanPlayerAct(p)).Select(p => (JsonNode)p)]),
                 // The history's length and what its latest moves do on screen, as the shown observer may know it (WebEffects)
                 ["history"] = game.Record.History.Count,
                 ["effects"] = WebEffects.Latest(game.Record, observer is int seenBy ? Math.Max(seenBy, BeliefTracker.Public) : null),

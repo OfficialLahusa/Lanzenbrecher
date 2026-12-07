@@ -5,6 +5,8 @@
 // Zoom is board units per device pixel. The client's zoom steps count in its window's pixels, so the page counts them in
 // CSS pixels (dpr device pixels each): with one device pixel per CSS pixel the steps are the client's.
 
+import { roundEven } from "./theme.js";
+
 export const ZoomStep = 1.3, MoveSpeed = 300;
 
 const baseOf = (zoom, dpr) => Math.log(zoom * dpr * ZoomStep) / Math.log(ZoomStep);
@@ -31,7 +33,7 @@ export function createCamera() {
     // The map view for a window: the layout's fit until the camera moved
     mapView(fit, width, height) {
       if (!state) return fit;
-      return { center: [...state.center], size: [Math.round(width * state.zoom), Math.round(height * state.zoom)] };
+      return { center: [...state.center], size: [roundEven(width * state.zoom), roundEven(height * state.zoom)] };
     },
     // Wheel notches (up positive): each zooms in by a step, never closer than the client's limit
     zoom(notches, fit, width, dpr = 1) {

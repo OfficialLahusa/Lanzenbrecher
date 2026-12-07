@@ -34,13 +34,13 @@ export function within(promise, ms, step) {
 // What each seat panel shows about its player during a game: for one who left, the whole seconds until a bot takes the
 // seat (the turn's grace while the game waits on that seat, as the server's DesiredSeats), 0 once the bot plays. room: the
 // room's view received at receivedAt (ms, the page's clock), acting: the seat the game waits on (-1 for none)
-export function seatPresence(room, receivedAt, acting, now) {
+export function seatPresence(room, receivedAt, waiting, now) {
   return room.seats.map((s, seat) => {
     if (!s || s.connected || s.goneFor == null) return null;
     // A bot that took the seat keeps it until they return, whoever the game waits on now
     if (s.botPlays) return { name: s.name, botIn: 0 };
     const gone = s.goneFor + (now - receivedAt) / 1000;
-    const grace = seat === acting ? room.graces.turn : room.graces.game;
+    const grace = waiting.includes(seat) ? room.graces.turn : room.graces.game;
     return { name: s.name, botIn: Math.max(0, Math.ceil(grace - gone)) };
   });
 }

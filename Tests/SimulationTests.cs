@@ -242,6 +242,10 @@ namespace Tests
                 using Match match = new(state, AllHuman, valueNetAvailable: false);
                 Assert.Equal(awaited, match.WaitingOn);
                 Assert.Equal(awaited[0], match.ActingPlayer);
+                // And a page's view lists them, so a room's page counts each down with the turn's grace
+                ClientGame page = new();
+                page.Apply(match.SnapshotFor(Admin));
+                Assert.Equal(awaited, WebView.Build(page, new WebViewer(3))["waitingOn"]!.AsArray().Select(s => (int)s!));
                 return;
             }
             Assert.Fail("no seven with two hands to halve came up");

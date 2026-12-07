@@ -2,7 +2,7 @@
 // keeps its rows and a board within the window's height too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, uiScaleFor, MinBoardHeight, DesktopMinHeight } from "../src/layout.js";
+import { chooseLayout, uiScaleFor, MinBoardHeight, DesktopMinHeight, dialogScaleFor, DialogMinHeight } from "../src/layout.js";
 import { mobileRows } from "../src/mobile.js";
 
 test("the client's sizes keep the client's layout and scale (the parity check's)", () => {
@@ -22,7 +22,7 @@ test("a narrow window takes a smaller desktop scale before it takes the phone's 
 });
 
 test("a half-wide window on a dense screen and a phone get the phone's layout, its rows and board within the window", () => {
-  for (const [w, h, dpr] of [[1272, 1303, 2], [1170, 2532, 3], [900, 500, 1], [960, 1080, 2]]) {
+  for (const [w, h, dpr] of [[1272, 1303, 2], [1170, 2532, 3], [960, 1080, 2]]) {
     const { layout, uiScale } = chooseLayout(w, h, dpr);
     assert.equal(layout, "mobile", `${w}x${h}`);
     const rows = mobileRows({ x: w / uiScale, y: h / uiScale });
@@ -35,4 +35,14 @@ test("a half-wide window on a dense screen and a phone get the phone's layout, i
   const half = chooseLayout(1272, 1303, 2);
   assert.ok(half.uiScale < 1272 / 400);
   assert.ok(DesktopMinHeight > 0);
+});
+
+test("a landscape window keeps the client's layout however short, and the phone's dialogs fit the window's height", () => {
+  // A maximized browser on a laptop at 150 %, a short window, a phone turned sideways
+  for (const [w, h, dpr] of [[1920, 880, 1.5], [900, 500, 1], [2532, 1020, 3]]) assert.equal(chooseLayout(w, h, dpr).layout, "desktop", `${w}x${h}`);
+  assert.equal(chooseLayout(900, 500).uiScale, 0.75);
+  // The tallest dialog fits: 640 units across a phone, fewer where the window is short
+  assert.equal(dialogScaleFor(1170, 2532), 1170 / 640);
+  const squat = dialogScaleFor(1272, 1303);
+  assert.ok(1303 / squat >= DialogMinHeight - 1e-9 && 1272 / squat >= 640 - 1e-9);
 });

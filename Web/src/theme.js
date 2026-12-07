@@ -119,6 +119,13 @@ export async function loadFonts(base) {
 // The UI scale the canvas is drawn at (GUIImpl.UIScale)
 export const UI = { scale: 1 };
 
+// .NET's rounding (Math.Round, MathF.Round, Vector2.Round): halves to the even neighbor, so 12.5 is 12 and 13.5 is 14. The
+// client rounds its pixel positions so, and at a UI scale of 1.25 halves come up all the time
+export function roundEven(v) {
+  const r = Math.round(v);
+  return r - v === 0.5 && r % 2 !== 0 ? r - 1 : r;
+}
+
 function setFont(ctx, font) {
   ctx.font = `${(font.size * UnitsPerEm) / (Ascender - Descender)}px "${font.face}"`;
   ctx.fontKerning = "none";
@@ -136,9 +143,68 @@ export function textSize(ctx, font, text) {
   return { x: Math.trunc(width + 0.95), y: font.size };
 }
 
+// How text reaches the screen: the canvas's own text (supersample 1), or each text drawn that many times larger and scaled
+// down once into a bitmap at the screen's resolution, which is cached and laid on the screen's pixel grid. The browser
+// hints its glyphs and draws them heavier than the client's ImGui, whose stb_truetype covers each pixel by the glyph's
+// exact area; scaled down from four times the size, the glyphs come out the same and as crisp
+export const TextRender = { supersample: 4 };
+const textCache = new Map();
+const TextCacheSize = 2000, TextPad = 3;
+let scratch = null;
+
+// A text's bitmap at a device scale with its start at a fraction of a pixel (the bitmap goes onto whole pixels)
+function textBitmap(font, color, text, k, fx, fy) {
+  const s = TextRender.supersample;
+  const key = `${font.face}|${font.size}|${k}|${UI.scale}|${color.r},${color.g},${color.b},${color.a}|${fx}|${fy}|${text}`;
+  const hit = textCache.get(key);
+  if (hit) {
+    // The most recently used last, so the oldest go first when the cache is full
+    textCache.delete(key);
+    textCache.set(key, hit);
+    return hit;
+  }
+  if (textCache.size >= TextCacheSize) for (const old of [...textCache.keys()].slice(0, TextCacheSize / 4)) textCache.delete(old);
+  scratch ??= document.createElement("canvas");
+  const measure = scratch.getContext("2d");
+  setFont(measure, font);
+  const width = Math.ceil(measure.measureText(text).width * k) + 2 * TextPad + 1;
+  const height = Math.ceil(font.size * 1.5 * k) + 2 * TextPad + 1;
+  // Drawn at s times the size, the start at the same fraction of a pixel
+  const big = document.createElement("canvas");
+  big.width = width * s;
+  big.height = height * s;
+  const g = big.getContext("2d");
+  g.setTransform(k * s, 0, 0, k * s, (TextPad + fx) * s, (TextPad + fy) * s);
+  setFont(g, font);
+  g.fillStyle = css(color);
+  g.fillText(text, 0, ascent(font));
+  const bitmap = document.createElement("canvas");
+  bitmap.width = width;
+  bitmap.height = height;
+  const b = bitmap.getContext("2d");
+  b.imageSmoothingEnabled = true;
+  b.imageSmoothingQuality = "high";
+  b.drawImage(big, 0, 0, width, height);
+  textCache.set(key, bitmap);
+  return bitmap;
+}
+
 // ImDrawList.AddText: the start floored to whole units, the baseline at the font's ascent
 export function drawText(ctx, font, x, y, color, text) {
   if (!text) return;
+  if (TextRender.supersample > 1 && typeof document !== "undefined") {
+    // Where the text starts on the screen, in device pixels, through the canvas's scale
+    const m = ctx.getTransform();
+    const px = m.a * Math.floor(x) + m.e, py = m.d * Math.floor(y) + m.f;
+    const ix = Math.floor(px), iy = Math.floor(py);
+    const fx = Math.round((px - ix) * 8) / 8, fy = Math.round((py - iy) * 8) / 8;
+    const bitmap = textBitmap(font, color, text, m.a, fx, fy);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(bitmap, ix - TextPad, iy - TextPad);
+    ctx.restore();
+    return;
+  }
   setFont(ctx, font);
   ctx.fillStyle = css(color);
   ctx.fillText(text, Math.floor(x), Math.floor(y) + ascent(font));
@@ -165,7 +231,7 @@ export function textRight(ctx, font, right, top, color, text) {
 // A rect in HUD units moved to the nearest whole pixels of the scaled screen (Theme.SnapToPixels)
 function snap(min, max) {
   const s = UI.scale;
-  const r = (v) => Math.round(v * s) / s;
+  const r = (v) => roundEven(v * s) / s;
   return [{ x: r(min.x), y: r(min.y) }, { x: r(max.x), y: r(max.y) }];
 }
 
@@ -211,7 +277,7 @@ export function roundRectFilled(ctx, min, max, color, rounding = 0, corners = Co
 // An outline over whole pixels: snapped, as many pixels thick as the scaled thickness rounds to
 export function roundRect(ctx, min, max, color, rounding = 0, thickness = 1) {
   [min, max] = snap(min, max);
-  const pixels = Math.max(1, Math.round(thickness * UI.scale));
+  const pixels = Math.max(1, roundEven(thickness * UI.scale));
   thickness = pixels / UI.scale;
   const h = thickness / 2;
   const a = { x: min.x + h, y: min.y + h }, b = { x: max.x - h, y: max.y - h };
@@ -234,7 +300,7 @@ export function drawPanel(ctx, min, max, border = Theme.Border, rounding = Theme
 // A glow fading out over 10 units in one-pixel rings (Theme.Glow)
 export function glow(ctx, min, max, color, rounding = Theme.Rounding, strength = 1) {
   const pixel = 1 / UI.scale;
-  const rings = Math.max(1, Math.round(10 * UI.scale));
+  const rings = Math.max(1, roundEven(10 * UI.scale));
   for (let i = 0; i < rings; i++) {
     const fade = 1 - (i + 0.5) / rings;
     const grow = (i + 1) * pixel;

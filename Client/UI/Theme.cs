@@ -298,9 +298,6 @@ namespace Client.UI
             return size;
         }
 
-        /// <summary>
-        /// Text centered on a point (horizontally, and vertically on the font's line height)
-        /// </summary>
         // Open Sans's capitals and lowercase letters in font units, of the 2789 from its ascender to its descender
         private const float CapHeight = 1462, XHeight = 1096, LineUnits = 2789;
 
@@ -316,6 +313,9 @@ namespace Client.UI
         /// </summary>
         public static float TopForBaseline(ImFontPtr font, float baseline) => baseline - font.Ascent * font.Scale;
 
+        /// <summary>
+        /// Text centered on a point (horizontally, and vertically on the font's line height)
+        /// </summary>
         public static void TextCentered(ImDrawListPtr dl, ImFontPtr font, Vector2 center, Color color, string text)
         {
             Vector2 size = TextSize(font, text);

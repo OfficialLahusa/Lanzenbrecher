@@ -10,7 +10,7 @@ import { Anchors, boardToHUD } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
-  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners, opticalBaseline, topForBaseline,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners, opticalBaseline, topForBaseline, roundEven,
 } from "./theme.js";
 
 const Margin = 20, ColumnWidth = 380, SeatHeight = 112, SeatGap = 12, SeatTop = 92;
@@ -177,7 +177,7 @@ function drawRollChart(ctx, view, display) {
     // The 7 in gray: those rolls moved the robber instead of paying out
     const color = total === 7 ? rgba(150, 158, 180) : total === 6 || total === 8 ? red : rgba(88, 140, 255);
     const height = ((baseline - top) * count) / scale;
-    const expected = Math.round(baseline - ((baseline - top) * expectedRolls(total, rolls)) / scale);
+    const expected = roundEven(baseline - ((baseline - top) * expectedRolls(total, rolls)) / scale);
     if (count > 0) roundRectFilled(ctx, v2(x + 6, baseline - height), v2(x + slot - 6, baseline), color, 3, Corners.Top);
     if (rolls > 0) line(ctx, x + 2, expected, x + slot - 2, expected, withAlpha(Theme.White, 0.75), 2);
     // The count above the bar, and above the expected line where that is close to the bar's top
@@ -654,7 +654,7 @@ export function drawDice(ctx, view) {
   const u = view.uiScale;
   const size = DiceSize * u, gap = 20 * u, margin = Margin * u;
   const columnCenter = width - margin - (ColumnWidth * u) / 2;
-  const left = Math.round(columnCenter - size - gap / 2);
+  const left = roundEven(columnCenter - size - gap / 2);
   const alpha = view.roll.diceActive ? 1 : 85 / 255;
   const die = (value, x) => {
     const rect = spriteRect(Sprite.DiceOne + value - 1);
