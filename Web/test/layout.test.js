@@ -2,8 +2,8 @@
 // keeps its rows and a board within the window's height too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseLayout, uiScaleFor, MinBoardHeight, DesktopMinHeight, dialogScaleFor, DialogMinHeight } from "../src/layout.js";
-import { mobileRows } from "../src/mobile.js";
+import { chooseLayout, uiScaleFor, MinBoardHeight, MinBoardWidth, DesktopMinHeight, dialogScaleFor, DialogMinHeight } from "../src/layout.js";
+import { mobileRows, wideRows, WideColumn } from "../src/mobile.js";
 
 test("the client's sizes keep the client's layout and scale (the parity check's)", () => {
   assert.deepEqual(chooseLayout(1920, 1080), { layout: "desktop", uiScale: 1 });
@@ -37,9 +37,9 @@ test("a half-wide window on a dense screen and a phone get the phone's layout, i
   assert.ok(DesktopMinHeight > 0);
 });
 
-test("a landscape window keeps the client's layout however short, and the phone's dialogs fit the window's height", () => {
-  // A maximized browser on a laptop at 150 %, a short window, a phone turned sideways
-  for (const [w, h, dpr] of [[1920, 880, 1.5], [900, 500, 1], [2532, 1020, 3]]) assert.equal(chooseLayout(w, h, dpr).layout, "desktop", `${w}x${h}`);
+test("a landscape window 500 CSS pixels high or more keeps the client's layout however short, and the phone's dialogs fit the window's height", () => {
+  // A maximized browser on a laptop at 150 %, a short window
+  for (const [w, h, dpr] of [[1920, 880, 1.5], [900, 500, 1], [1920, 750, 1.5]]) assert.equal(chooseLayout(w, h, dpr).layout, "desktop", `${w}x${h}`);
   assert.equal(chooseLayout(900, 500).uiScale, 0.75);
   // The tallest dialog fits: 640 units across a phone, fewer where the window is short
   assert.equal(dialogScaleFor(1170, 2532), 1170 / 640);
@@ -51,4 +51,33 @@ test("positions round halves to the even neighbor as .NET does, everything else 
   const { roundEven } = await import("../src/theme.js");
   assert.deepEqual([12.5, 13.5, 0.5, 1.5, -12.5, -13.5].map(roundEven), [12, 14, 0, 2, -12, -14]);
   assert.deepEqual([12.4, 12.6, -0.4, 3.75, 10 * 1.25].map(roundEven), [12, 13, -0, 4, 12]);
+});
+
+test("a phone held sideways and a low window take the wide layout: the board on the left, the phone's panels in a column on the right", () => {
+  // Phones sideways (390, 340 and 360 CSS pixels high) and a desktop window 450 high
+  for (const [w, h, dpr] of [[2532, 1170, 3], [2532, 1020, 3], [2340, 1080, 3], [1280, 450, 1]]) {
+    const { layout, uiScale } = chooseLayout(w, h, dpr);
+    assert.equal(layout, "wide", `${w}x${h}`);
+    const display = { x: w / uiScale, y: h / uiScale };
+    const r = wideRows(display);
+    // The column at the right edge, as wide as the phone's content, its rows from the banner down to the end turn inside
+    assert.ok(Math.abs(r.colX + r.colW - (display.x - 8)) < 1e-9, `${w}x${h}: column at the right`);
+    assert.equal(r.colW, WideColumn);
+    assert.ok(r.bannerTop >= 8 && r.seatsTop >= r.bannerTop + 38, `${w}x${h}: seats below the banner`);
+    assert.ok(r.handTop >= r.seatsTop + r.seatsHeight + 6 - 1e-9, `${w}x${h}: the hand below the seats`);
+    assert.ok(r.endTop + r.endHeight <= display.y - 8 + 1e-9, `${w}x${h}: the end of the turn inside`);
+    // The board left of the column, as wide as the client's least and fairly high
+    assert.ok(r.boardRight <= r.colX - 8 + 1e-9 && r.boardRight - r.boardLeft >= MinBoardWidth - 1e-9, `${w}x${h}: board ${r.boardRight - r.boardLeft} wide`);
+    assert.ok(r.boardBottom - r.boardTop >= 300, `${w}x${h}: board ${r.boardBottom - r.boardTop} high`);
+  }
+  // On a phone a unit is about a CSS pixel, as upright (0.975 there): the text as readable
+  const phone = chooseLayout(2532, 1170, 3);
+  assert.ok(phone.uiScale / 3 >= 0.9, `phone: ${phone.uiScale / 3} CSS pixels a unit`);
+});
+
+test("the upright phone's rows are as before (the wide layout's column takes them over)", () => {
+  const display = { x: 400, y: 844 };
+  const r = mobileRows(display);
+  assert.deepEqual([r.colX, r.colW, r.bannerTop, r.seatsTop, r.handTop, r.buildTop, r.tradeTop, r.endTop], [8, 384, 48, 92, 570, 662, 736, 784]);
+  assert.deepEqual([r.boardLeft, r.boardRight, r.boardTop, r.boardBottom], [4, 396, 168, 564]);
 });
