@@ -181,7 +181,10 @@ def main():
         out = os.path.join(ROOT, folder, "icons")
         os.makedirs(out, exist_ok=True)
         for name, (side, whole) in PAGE_ICONS.items():
-            (full if whole else master).resize((side, side), Image.LANCZOS).save(os.path.join(out, name), optimize=True)
+            img = (full if whole else master).resize((side, side), Image.LANCZOS)
+            # The home screen's icon opaque to its corners, the others with the rounded square's clear corners
+            assert (img.getpixel((0, 0))[3] == 255) == whole, f"{name}: the corners are {'clear' if whole else 'filled'}"
+            img.save(os.path.join(out, name), optimize=True)
     if args.art:
         os.makedirs(args.art, exist_ok=True)
         master.save(os.path.join(args.art, "icon-1024.png"))
