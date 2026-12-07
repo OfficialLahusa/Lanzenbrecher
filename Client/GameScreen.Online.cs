@@ -43,7 +43,7 @@ namespace Client
         #region Connecting
         /// <summary>
         /// Opens a new game in the rooms, or joins the game of the code or invite link typed in. The server, the name and the
-        /// secret are kept in the settings, except for a join from the command line (a scripted run leaves them as they were)
+        /// secrets are kept in the settings, except for a join from the command line (a scripted run leaves them as they were)
         /// </summary>
         private void ConnectOnline(bool create, bool save = true)
         {
@@ -65,10 +65,11 @@ namespace Client
                 _networkError = "The game's code or its invite link, please.";
                 return;
             }
-            _settings.OnlineSecret ??= RoomSimulation.NewSecret();
+            // The secret for the server it connects to (an invite link may name another): none of another server's goes there
+            string secret = RoomSimulation.SecretFor(_settings.OnlineSecrets, uri!);
             if (save) _settingsError = _settings.Save();
             _roomUri = uri;
-            _roomHello = new RoomHello(name, _settings.OnlineSecret, create ? null : code);
+            _roomHello = new RoomHello(name, secret, create ? null : code);
             _networkError = null;
             _roomConnecting = RoomSimulation.ConnectAsync(uri!, _roomHello);
         }

@@ -162,9 +162,30 @@ namespace Simulation
         }
 
         /// <summary>
-        /// A guest's secret, made once for this computer: 24 random bytes as 32 URL-safe characters, as the page makes one
+        /// A guest's secret: 24 random bytes as 32 URL-safe characters, as the page makes one
         /// </summary>
         public static string NewSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_');
+
+        /// <summary>
+        /// Whether a server takes a text as a guest's secret (the rule RoomHost checks a hello by)
+        /// </summary>
+        public static bool IsSecret(string? text) => text != null && RoomHost.GuestSecret().IsMatch(text);
+
+        /// <summary>
+        /// Which server a secret belongs to: the scheme, host and port of its rooms' address, as a browser keeps one per origin
+        /// </summary>
+        public static string SecretKey(Uri target) => target.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
+
+        /// <summary>
+        /// This computer's secret for a server, made on first use (or again where the server wouldn't take the stored one): one
+        /// per server, so an invite link to another server never learns the secret this computer plays with on the public one
+        /// </summary>
+        public static string SecretFor(IDictionary<string, string> secrets, Uri target)
+        {
+            string key = SecretKey(target);
+            if (!secrets.TryGetValue(key, out string? secret) || !IsSecret(secret)) secrets[key] = secret = NewSecret();
+            return secret;
+        }
 
         /// <summary>
         /// Connects to the rooms and says hello: joins the game of the code, or opens a new one. Throws if the server refuses

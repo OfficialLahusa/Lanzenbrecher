@@ -232,7 +232,7 @@ namespace Simulation
         }
 
         [GeneratedRegex("^[A-Za-z0-9_-]{16,128}$")]
-        private static partial Regex GuestSecret();
+        internal static partial Regex GuestSecret();
 
         private async Task ServeAsync(HttpContext context, WebSocket socket, IPAddress address, bool fromDiscord, bool client)
         {
