@@ -151,13 +151,17 @@ test("the layout's scale leaves room for the insets", () => {
 
 test("the board fits its area in either phone layout: its middle on the area's middle, its edges inside", async () => {
   const { fitBoardIn } = await import("../src/mobile.js");
-  // A board of tiles in a box from (0, 0) to (900, 800), drawn at side 100
-  const tiles = [];
-  for (const x of [100, 450, 800]) for (const y of [100, 400, 700]) tiles.push({ type: "Forest", center: [x, y] });
-  const board = { sideLength: 100, tiles };
+  // Boards of tiles drawn at side 100: one in a box about as high as wide, one twice as wide as high (there the width decides
+  // the zoom)
   const flat = (Math.sqrt(3) / 2) * 100;
-  const box = { minX: 100 - flat, maxX: 800 + flat, minY: 0, maxY: 800 };
-  for (const [layout, w, h, dpr, insets] of [["mobile", 1170, 2532, 3, { top: 0, right: 0, bottom: 0, left: 0 }], ["wide", 2532, 1170, 3, { top: 0, right: 40, bottom: 20, left: 40 }]]) {
+  const boardOf = (xs, ys) => {
+    const tiles = [];
+    for (const x of xs) for (const y of ys) tiles.push({ type: "Forest", center: [x, y] });
+    return { board: { sideLength: 100, tiles }, box: { minX: xs[0] - flat, maxX: xs[xs.length - 1] + flat, minY: ys[0] - 100, maxY: ys[ys.length - 1] + 100 } };
+  };
+  const shapes = [boardOf([100, 450, 800], [100, 400, 700]), boardOf([100, 800, 1500], [100, 400])];
+  const cases = [["mobile", 1170, 2532, 3, { top: 0, right: 0, bottom: 0, left: 0 }], ["wide", 2532, 1170, 3, { top: 0, right: 40, bottom: 20, left: 40 }]];
+  for (const [layout, w, h, dpr, insets] of cases) for (const { board, box } of shapes) {
     const { uiScale } = chooseLayout(w, h, dpr);
     const view = fitBoardIn(board, w, h, uiScale, layout, insets);
     const r = (layout === "wide" ? wideRows : mobileRows)({ x: w / uiScale, y: h / uiScale }, insets);
