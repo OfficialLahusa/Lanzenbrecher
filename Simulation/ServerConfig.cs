@@ -263,6 +263,17 @@ namespace Simulation
         /// </summary>
         public string? PublicUrl { get; init; }
 
+        /// <summary>
+        /// The folder of the rooms' match log (MatchLog), relative to the configuration file's folder, or null for none
+        /// </summary>
+        public string? MatchLog { get; init; } = "matches";
+
+        /// <summary>
+        /// How many days after a game's end the match log keeps who played it (the names and the room's code); the game
+        /// itself stays
+        /// </summary>
+        public int PlayerDataDays { get; init; } = 30;
+
         public DiscordConfig? Discord { get; init; }
     }
 

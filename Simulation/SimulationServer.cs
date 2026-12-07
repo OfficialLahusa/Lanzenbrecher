@@ -107,7 +107,16 @@ namespace Simulation
             _certificate = certificate;
             _app = app;
             _throttle = new LoginThrottle(config.MaxFailedLogins, TimeSpan.FromSeconds(config.LockoutSeconds));
-            _rooms = config.Rooms != null ? new RoomHost(config, _throttle, rooms, SaveConfig) : null;
+            _rooms = config.Rooms != null ? new RoomHost(config, _throttle, rooms, SaveConfig, MatchLogFolder(config.Rooms, configPath)) : null;
+        }
+
+        // The match log's folder: as the configuration names it, relative to the configuration file's folder (none without a
+        // file, unless the name is a full path)
+        private static string? MatchLogFolder(RoomsConfig rooms, string? configPath)
+        {
+            if (rooms.MatchLog is not string folder || folder.Length == 0) return null;
+            if (System.IO.Path.IsPathRooted(folder)) return folder;
+            return configPath != null ? System.IO.Path.GetFullPath(folder, System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(configPath))!) : null;
         }
 
         /// <param name="configPath">Where token and option changes are saved, or null to keep them in memory</param>
@@ -174,6 +183,8 @@ namespace Simulation
                 app.Map("/api/admin/rooms/settings", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/close", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/matches", server.HandleAdminMatchesAsync);
+                app.Map("/api/admin/matches/{id}/{what}", server.HandleAdminMatchesAsync);
                 if (server._rooms.DiscordOrigin != null) app.Map("/api/discord/token", server.HandleDiscordTokenAsync);
             }
             match.HostCommand += server.OnHostCommand;
@@ -390,6 +401,52 @@ namespace Simulation
             else
             {
                 (status, answer) = (404, new JsonObject { ["error"] = "There is no such request." });
+            }
+            context.Response.StatusCode = status;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(answer.ToJsonString());
+        }
+
+        /// <summary>
+        /// The admins' match log: GET /api/admin/matches lists the games (newest first, ?before=ID for older ones, ?limit=N up
+        /// to 200), GET /api/admin/matches/ID/save gives a game's save file to open in the C# client (Load game), GET
+        /// /api/admin/matches/ID/log its moves as the game's log reads them. With an admin's token, as the rooms' view.
+        /// </summary>
+        private async Task HandleAdminMatchesAsync(HttpContext context)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            (int status, string? refusal) = AuthorizeAdmin(context.Request, context.Connection.RemoteIpAddress ?? IPAddress.None);
+            JsonObject answer;
+            string? id = context.Request.RouteValues["id"] as string, what = context.Request.RouteValues["what"] as string;
+            if (refusal != null)
+            {
+                await Task.Delay(250);
+                answer = new JsonObject { ["error"] = refusal };
+            }
+            else if (!HttpMethods.IsGet(context.Request.Method))
+            {
+                (status, answer) = (405, new JsonObject { ["error"] = "Only GET." });
+            }
+            else if (id == null)
+            {
+                string? before = context.Request.Query["before"];
+                int limit = int.TryParse(context.Request.Query["limit"], out int asked) ? Math.Clamp(asked, 1, 200) : 50;
+                answer = _rooms!.Matches(string.IsNullOrEmpty(before) ? null : before, limit);
+            }
+            else if (what is "save" or "log" && await _rooms!.SaveTextAsync(id) is string save)
+            {
+                if (what == "save")
+                {
+                    context.Response.ContentType = "application/x-yaml; charset=utf-8";
+                    context.Response.Headers.ContentDisposition = $"attachment; filename=\"lanzenbrecher-{id}.yaml\"";
+                    await context.Response.WriteAsync(save);
+                    return;
+                }
+                answer = new JsonObject { ["lines"] = MatchLog.Lines(save) };
+            }
+            else
+            {
+                (status, answer) = (404, new JsonObject { ["error"] = "There is no such game." });
             }
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";

@@ -37,12 +37,14 @@ namespace Tests
                 MaxRoomsPerAddress = perAddress,
                 DefaultBots = SeatKind.PIMCEasy,
                 PublicUrl = "https://play.lanzenbrecher.test",
+                // The match log only where a test names its folder (a configuration file would put it beside the file)
+                MatchLog = null,
                 Discord = discord ? new DiscordConfig { ClientId = ClientId, ClientSecret = "app-secret", BotToken = "bot-token", ApiBase = "https://discord.test/api" } : null,
             },
         };
 
         private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
-            Func<SeatKind[], Match>? newMatch = null, string? configPath = null)
+            Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null)
         {
             return await SimulationServer.StartAsync(match, config, configPath, new RoomHostOptions
             {
@@ -50,6 +52,8 @@ namespace Tests
                 Rules = rules,
                 TickInterval = TimeSpan.FromMilliseconds(50),
                 NewMatch = newMatch,
+                MatchLogDirectory = matchLog,
+                CheckpointInterval = checkpoint,
             });
         }
 
@@ -1386,6 +1390,148 @@ namespace Tests
             await SendCommand(ada, new PlayMove(new Common.Actions.FirstInitialSettlementAction(0, (int)settlement["index"]!)));
             Assert.Equal("Invalid message.", (string?)(await Expect(ada, "error"))["message"]);
             Assert.Empty(live.Record.History);
+        }
+        #endregion
+
+        #region Match log
+        // A folder of its own for a test's match log, deleted after it
+        private sealed class TempFolder : IDisposable
+        {
+            public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"lanzenbrecher-rooms-log-{Guid.NewGuid():N}");
+
+            public void Dispose()
+            {
+                if (Directory.Exists(Path)) Directory.Delete(Path, true);
+            }
+        }
+
+        private static async Task<JsonNode> Matches(HttpClient http)
+        {
+            (HttpStatusCode status, JsonNode answer) = await Admin(http, HttpMethod.Get, "/api/admin/matches");
+            Assert.Equal(HttpStatusCode.OK, status);
+            return answer;
+        }
+
+        [Fact]
+        public async Task TheRoomsGamesGoToTheAdminsMatchLogWithTheirPlayersAndTheLivePositionsSaveFile()
+        {
+            using TempFolder folder = new();
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), matchLog: folder.Path, checkpoint: TimeSpan.FromMilliseconds(100));
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            Assert.Empty((await Matches(http))["matches"]!.AsArray());
+
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "seat", ["seat"] = 2 });
+            await Expect(ada, "room", r => r["seats"]![2] != null);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            JsonNode adaView = await Expect(ada, "view");
+
+            // The running game, live, with who plays which seat
+            JsonNode list = await Matches(http);
+            Assert.Equal(30, (double)list["playerDataDays"]!);
+            JsonNode game = Assert.Single(list["matches"]!.AsArray())!;
+            string id = (string)game["id"]!;
+            Assert.True((bool)game["live"]!);
+            Assert.Equal(MatchLog.Running, (string?)game["end"]);
+            Assert.Equal(code, (string?)game["room"]);
+            Assert.Equal(["Ada", "Bo"], game["players"]!.AsArray().Select(p => (string?)p!["name"]));
+            Assert.Equal([0, 2], game["players"]!.AsArray().Select(p => (int)p!["seat"]!));
+            Assert.Equal(["Human", "MCTS Easy", "Human", "MCTS Easy"], game["seats"]!.AsArray().Select(s => (string?)s));
+            Assert.Equal("MCTS Easy", (string?)game["bots"]);
+
+            // A move later the save file is the live position with that move, as the client loads it
+            JsonNode settlement = adaView["legal"]!["placements"]!.AsArray().First(p => (string?)p!["kind"] == "settlement")!;
+            await Send(ada, new JsonObject { ["type"] = "move", ["move"] = new JsonObject { ["kind"] = "settlement", ["index"] = settlement["index"]!.DeepClone() } });
+            await Expect(bo, "view", v => v["board"]!["buildings"]!.AsArray().Count > 0);
+            HttpResponseMessage saved = await http.SendAsync(AdminRequest(HttpMethod.Get, $"/api/admin/matches/{id}/save", "admin-secret"));
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Equal("application/x-yaml", saved.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("attachment", saved.Content.Headers.ContentDisposition!.DispositionType);
+            Assert.Equal($"lanzenbrecher-{id}.yaml", saved.Content.Headers.ContentDisposition.FileName!.Trim('"'));
+            Assert.Equal("no-store", saved.Headers.CacheControl!.ToString());
+            SaveFile save = Common.Serialization.SaveFileSerializer.Deserialize(await saved.Content.ReadAsStringAsync());
+            Assert.NotEmpty(save.PlayedActions);
+            Assert.Contains(save.PlayedActions, a => a is Common.Actions.FirstInitialSettlementAction { PlayerIndex: 0 });
+
+            // The moves as the game's log reads them
+            (HttpStatusCode status, JsonNode log) = await Admin(http, HttpMethod.Get, $"/api/admin/matches/{id}/log");
+            Assert.Equal(HttpStatusCode.OK, status);
+            string text = string.Concat(log["lines"]!.AsArray().SelectMany(l => l!["segments"]?.AsArray().Select(p => (string)p![0]!) ?? []));
+            Assert.Contains("Blue", text);
+            Assert.Contains("settlement", text);
+
+            // The checkpoint writes it to disk while the game runs
+            string summary = Directory.GetFiles(folder.Path, $"{id}.json", SearchOption.AllDirectories).Single();
+            await WaitFor(() => (int?)JsonNode.Parse(File.ReadAllText(summary))!["moves"] >= 1);
+            Assert.Equal(MatchLog.Running, (string?)JsonNode.Parse(File.ReadAllText(summary))!["end"]);
+
+            // Only admins: no token, a player's token; and nothing for a game that isn't there or a name that isn't an ID
+            Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(AdminRequest(HttpMethod.Get, "/api/admin/matches", null))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(AdminRequest(HttpMethod.Get, $"/api/admin/matches/{id}/save", "seat-secret"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(AdminRequest(HttpMethod.Get, "/api/admin/matches/20261208-001234-abcd/save", "admin-secret"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(AdminRequest(HttpMethod.Get, "/api/admin/matches/..%2F..%2Fserver.json/save", "admin-secret"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(AdminRequest(HttpMethod.Get, $"/api/admin/matches/{id}/other", "admin-secret"))).StatusCode);
+
+            // An admin closes the room: the game ends as closed by an admin and is no longer live
+            Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{code}/close")).status);
+            game = (await Matches(http))["matches"]![0]!;
+            Assert.False((bool)game["live"]!);
+            Assert.Equal(MatchLog.ClosedByAdmin, (string?)game["end"]);
+            Assert.NotNull(game["ended"]);
+            // Its save file is now the one on disk, still with the move
+            HttpResponseMessage after = await http.SendAsync(AdminRequest(HttpMethod.Get, $"/api/admin/matches/{id}/save", "admin-secret"));
+            Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+            Assert.NotEmpty(Common.Serialization.SaveFileSerializer.Deserialize(await after.Content.ReadAsStringAsync()).PlayedActions);
+        }
+
+        [Fact]
+        public async Task AGamePlayedToItsEndIsLoggedAsFinishedAndTheServersStopEndsARunningOne()
+        {
+            using TempFolder folder = new();
+            using Match match = NewMatch();
+            TestUtil.Seed(12);
+            GameState ended = TestUtil.NewGame();
+            List<Common.Actions.Action> played = TestUtil.PlayRandomGame(ended);
+            string first, second;
+            await using (SimulationServer server = await Start(match, Config(), matchLog: folder.Path))
+            {
+                using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+                using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+                first = (string)(await Expect(ada, "joined"))["code"]!;
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+                await Expect(ada, "view");
+                Match game = server.Rooms!.MatchOf(first)!;
+                // A whole game, loaded into the room's match as if played there, then back to the lobby
+                game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(ended), [.. played.Select(a => a.Clone())], []));
+                await WaitFor(() => game.HasEnded);
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "lobby" });
+                await Expect(ada, "room", r => (string?)r["phase"] == "lobby");
+
+                using ClientWebSocket cy = await Connect(server, Guest("Cy", create: true));
+                second = (string)(await Expect(cy, "joined"))["code"]!;
+                await Send(cy, new JsonObject { ["type"] = "room", ["do"] = "start" });
+                await Expect(cy, "view");
+
+                JsonArray matches = (await Matches(http))["matches"]!.AsArray();
+                Assert.Equal([second, first], matches.Select(m => (string?)m!["room"]));
+                Assert.Equal(MatchLog.Finished, (string?)matches[1]!["end"]);
+                Assert.Equal(ended.Turn.PlayerIndex, (int?)matches[1]!["winner"]);
+                Assert.Equal(played.Count, (int?)matches[1]!["moves"]);
+                Assert.False((bool)matches[1]!["live"]!);
+                Assert.Equal(["Ada"], matches[1]!["players"]!.AsArray().Select(p => (string?)p!["name"]));
+                Assert.True((bool)matches[0]!["live"]!);
+            }
+
+            // The server stopped with the second game running: it ended as stopped, and the first is still finished
+            await using MatchLog log = new(folder.Path, TimeSpan.FromDays(30));
+            JsonArray reread = log.List(null, 10, _ => false)["matches"]!.AsArray();
+            Assert.Equal([second, first], reread.Select(m => (string?)m!["room"]));
+            Assert.Equal(MatchLog.Stopped, (string?)reread[0]!["end"]);
+            Assert.Equal(MatchLog.Finished, (string?)reread[1]!["end"]);
         }
         #endregion
 

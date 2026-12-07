@@ -17,6 +17,9 @@ namespace Simulation
         public RoomRules? Rules { get; init; }
         public TimeSpan? TickInterval { get; init; }
         public Func<SeatKind[], Match>? NewMatch { get; init; }
+        // The match log's folder in place of the configuration's, and how often a running game is saved
+        public string? MatchLogDirectory { get; init; }
+        public TimeSpan? CheckpointInterval { get; init; }
     }
 
     /// <summary>
@@ -92,6 +95,10 @@ namespace Simulation
             public readonly List<Page> Pages = [];
             // The Discord activity instances whose users come here: the one that opened the room, and those launched by its link
             public readonly List<string> Instances = [];
+            // The game's record in the match log while it runs, and the record's version and time when it was last saved
+            public string? MatchId;
+            public int SavedVersion = -1;
+            public DateTime SavedAt;
         }
 
         // Tells a page's loop to look at the room again
@@ -127,8 +134,13 @@ namespace Simulation
         private bool _disposed;
         // Saves the server's configuration, where the admins' settings are kept
         private readonly Action? _save;
+        // The record of the games for the admins (null without a folder), how often a running game is saved to it, and when
+        // its player data was last pruned
+        private readonly MatchLog? _log;
+        private readonly TimeSpan _checkpoint;
+        private DateTime _pruned;
 
-        internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options, Action? save = null)
+        internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options, Action? save = null, string? matchLog = null)
         {
             _server = server;
             _config = server.Rooms ?? throw new ArgumentException("The server has no rooms configured.", nameof(server));
@@ -145,6 +157,13 @@ namespace Simulation
                 _discord = new DiscordAuth(discord, options?.DiscordHandler != null ? new HttpClient(options.DiscordHandler) : new HttpClient());
             }
             _newMatch = options?.NewMatch ?? NewMatch;
+            _checkpoint = options?.CheckpointInterval ?? TimeSpan.FromSeconds(30);
+            if ((options?.MatchLogDirectory ?? matchLog) is string folder)
+            {
+                _log = new MatchLog(folder, TimeSpan.FromDays(_config.PlayerDataDays));
+                _log.Prune(DateTime.UtcNow);
+                _pruned = DateTime.UtcNow;
+            }
             TimeSpan tick = options?.TickInterval ?? TimeSpan.FromSeconds(1);
             _timer = new Timer(_ => Tick(), null, tick, tick);
         }
@@ -769,19 +788,64 @@ namespace Simulation
             // The room may have closed meanwhile (an admin, the server stopping, nobody left): then the new game goes too
             Match? old = null;
             bool closed;
+            string? oldId = null;
             lock (_lock)
             {
                 closed = !_rooms.TryGetValue(entry.Room.Code, out Entry? live) || live != entry;
                 if (!closed)
                 {
                     old = entry.Match;
+                    oldId = entry.MatchId;
                     entry.Match = match;
+                    entry.MatchId = null;
                 }
             }
+            if (old != null) Retire(oldId, old, MatchLog.Abandoned);
             old?.Dispose();
-            if (!closed) return null;
+            if (!closed)
+            {
+                BeginRecord(entry, match, seats);
+                return null;
+            }
             match.Dispose();
             return "This game closed.";
+        }
+
+        // The game's record in the match log, from its start: who plays which seat, and its first position
+        private void BeginRecord(Entry entry, Match match, SeatKind[] seats)
+        {
+            if (_log == null) return;
+            DateTime now = DateTime.UtcNow;
+            Room room = entry.Room;
+            List<MatchPlayer> players = [.. room.Members.Where(m => m.Seat != null).Select(m => new MatchPlayer(m.Seat!.Value, m.Name, m.Discord))];
+            string id = _log.Begin(now, room.Code, room.InstanceId != null, room.Bots, seats, players);
+            _log.Record(id, match.Snapshot(), now, null);
+            lock (_lock)
+            {
+                // The game may have gone meanwhile (the room closed): then its record ends here
+                if (entry.Match != match)
+                {
+                    _log.Record(id, match.Snapshot(), now, MatchLog.Abandoned);
+                    return;
+                }
+                entry.MatchId = id;
+                entry.SavedVersion = -1;
+                entry.SavedAt = now;
+            }
+        }
+
+        // The last save of a game that goes: its position and how it ended (finished if it reached its end)
+        private void Retire(string? id, Match match, string end)
+        {
+            if (_log == null || id == null) return;
+            try
+            {
+                _log.Record(id, match.Snapshot(), DateTime.UtcNow, end);
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"Match log: the last save of {id} failed: {e.Message}");
+            }
         }
 
         private string? BackToLobby(Entry entry, RoomMember member)
@@ -791,7 +855,14 @@ namespace Simulation
             if (entry.Room.Phase == RoomPhase.Playing && match == null) return "The game is still starting.";
             string? refusal = entry.Room.BackToLobby(member.Id, match?.HasEnded ?? true);
             if (refusal != null) return refusal;
-            lock (_lock) entry.Match = null;
+            string? id;
+            lock (_lock)
+            {
+                entry.Match = null;
+                id = entry.MatchId;
+                entry.MatchId = null;
+            }
+            if (match != null) Retire(id, match, MatchLog.Abandoned);
             match?.Dispose();
             return null;
         }
@@ -840,6 +911,23 @@ namespace Simulation
         #endregion
 
         #region Timer and admins
+        // A running game's save in the match log, once the checkpoint's time has passed and it changed since the last
+        private void Checkpoint(Entry entry, DateTime now)
+        {
+            if (_log == null) return;
+            Match? match;
+            string? id;
+            lock (_lock)
+            {
+                (match, id) = (entry.Match, entry.MatchId);
+                if (match == null || id == null || now - entry.SavedAt < _checkpoint) return;
+                if (match.Record.Version == entry.SavedVersion) return;
+                entry.SavedVersion = match.Record.Version;
+                entry.SavedAt = now;
+            }
+            _log.Record(id, match.Snapshot(), now, null);
+        }
+
         /// <summary>
         /// Lets members go who are gone, gives each game the seats its room asks for (a bot for a player gone too long, the
         /// player again once back), and closes rooms nobody has been in for the idle time
@@ -868,6 +956,7 @@ namespace Simulation
                                 if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
                         }
                         if (changed) Signal(entry);
+                        Checkpoint(entry, now);
                         // A lobby nobody is in goes after the lobby's grace, a game after the idle time (its players may come
                         // back)
                         TimeSpan idle = entry.Room.Phase == RoomPhase.Lobby ? _rules.LobbyGrace : TimeSpan.FromMinutes(_config.IdleMinutes);
@@ -877,6 +966,12 @@ namespace Simulation
                     {
                         // A room whose tick failed stays as it was, the others go on, and the next tick tries again
                     }
+                }
+                // Who played the games that ended long enough ago goes, once an hour
+                if (_log != null && now - _pruned > TimeSpan.FromHours(1))
+                {
+                    _pruned = now;
+                    _log.Prune(now);
                 }
             }
             finally
@@ -890,9 +985,10 @@ namespace Simulation
         /// been in for that time, checked together with the removal, so a page joining just then isn't sent away. Whether it
         /// removed the room (not if it was gone already or isn't idle)
         /// </summary>
-        private bool Close(Entry entry, string? reason, (DateTime now, TimeSpan idle)? ifIdle = null)
+        private bool Close(Entry entry, string? reason, (DateTime now, TimeSpan idle)? ifIdle = null, string end = MatchLog.Abandoned)
         {
             Match? match;
+            string? id;
             lock (_lock)
             {
                 if (ifIdle is (DateTime now, TimeSpan idle) && !entry.Room.IsIdle(now, idle)) return false;
@@ -900,8 +996,11 @@ namespace Simulation
                 foreach (string instance in entry.Instances) _instances.Remove(instance);
                 match = entry.Match;
                 entry.Match = null;
+                id = entry.MatchId;
+                entry.MatchId = null;
             }
             ClosePages(entry, _ => true, reason ?? "This game closed.");
+            if (match != null) Retire(id, match, end);
             match?.Dispose();
             return true;
         }
@@ -1035,7 +1134,36 @@ namespace Simulation
         {
             List<Entry> entries;
             lock (_lock) entries = [.. _rooms.Values.Where(e => !lobbiesOnly || e.Room.Phase == RoomPhase.Lobby)];
-            return entries.Count(entry => Close(entry, "An admin closed this game."));
+            return entries.Count(entry => Close(entry, "An admin closed this game.", end: MatchLog.ClosedByAdmin));
+        }
+
+        /// <summary>
+        /// The admins' list of the games, newest first, in pages (MatchLog.List); an empty one without a match log
+        /// </summary>
+        public JsonObject Matches(string? before, int limit)
+        {
+            if (_log == null) return new JsonObject { ["matches"] = new JsonArray(), ["more"] = false, ["playerDataDays"] = _config.PlayerDataDays, ["enabled"] = false };
+            JsonObject list = _log.List(before, limit, IsLive);
+            list["enabled"] = true;
+            return list;
+        }
+
+        private bool IsLive(string id)
+        {
+            lock (_lock) return _rooms.Values.Any(e => e.MatchId == id);
+        }
+
+        /// <summary>
+        /// A game's save file for an admin: the position now for a running game, the last save for one that ended; null if
+        /// there is no such game
+        /// </summary>
+        public async Task<string?> SaveTextAsync(string id)
+        {
+            if (_log == null) return null;
+            Match? match;
+            lock (_lock) match = _rooms.Values.FirstOrDefault(e => e.MatchId == id)?.Match;
+            if (match != null) return MatchLog.SaveTextOf(match.Snapshot());
+            return await _log.SaveText(id);
         }
 
         public bool CloseRoom(string code)
@@ -1043,7 +1171,7 @@ namespace Simulation
             Entry? entry;
             lock (_lock) _rooms.TryGetValue(code, out entry);
             if (entry == null) return false;
-            Close(entry, "An admin closed this game.");
+            Close(entry, "An admin closed this game.", end: MatchLog.ClosedByAdmin);
             return true;
         }
         #endregion
@@ -1073,7 +1201,9 @@ namespace Simulation
                 entries = [.. _rooms.Values];
             }
             await _timer.DisposeAsync();
-            foreach (Entry entry in entries) Close(entry, "The server stopped.");
+            foreach (Entry entry in entries) Close(entry, "The server stopped.", end: MatchLog.Stopped);
+            // Every last save on disk before the server goes
+            if (_log != null) await _log.DisposeAsync();
         }
     }
 }

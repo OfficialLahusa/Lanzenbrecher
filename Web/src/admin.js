@@ -1,7 +1,10 @@
 // The admins' page (/admin): every room on the server, polled every two seconds from /api/admin/rooms with an admin token,
 // a button to close a room, and the server's settings to spare the machine: the bot levels players may pick, a pause of
-// new games, and closing all lobbies or all rooms. The token stays in this tab's session storage only. Every name comes
-// from a visitor, so all text is set as text, never as HTML.
+// new games, and closing all lobbies or all rooms. Below them the games of the match log (/api/admin/matches), newest
+// first, each with its save file to open in the C# client and its moves. The token stays in this tab's session storage
+// only. Every name comes from a visitor, so all text is set as text, never as HTML.
+
+import { duration, seatLabels, resultText, endLabel, saveFileName, logRows } from "./adminlogic.js";
 
 const TokenKey = "lanzenbrecher.admin";
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
@@ -54,6 +57,7 @@ function room(r) {
     if (!confirm(`Close game ${r.code}? Everyone in it is sent away.`)) return;
     await call("POST", `/api/admin/rooms/${r.code}/close`);
     refresh();
+    refreshGames();
   });
   const head = el("div", "room-head", null, code,
     el("span", "tag", r.phase === "lobby" ? "Lobby" : "Playing"),
@@ -74,6 +78,105 @@ function room(r) {
   }
   return card;
 }
+
+// The games of the match log: the newest page at first, older ones added below on request
+const games = document.getElementById("games");
+const gameRows = document.getElementById("game-rows");
+const gamesNote = document.getElementById("games-note");
+const gamesMore = document.getElementById("games-more");
+let oldest = null;
+
+function gameRow(g) {
+  const row = el("tr");
+  const started = el("td", null, new Date(g.started).toLocaleString());
+  if (g.live) started.append(el("div", "live", "live now"));
+  const seats = el("td", "seats");
+  for (const s of seatLabels(g)) seats.append(el("span", `seat-${s.seat}`, `${s.color}: ${s.who}${s.discord ? " (Discord)" : ""}`));
+  const save = el("button", "quiet", "Save file");
+  save.title = "The last position with every move, to open in the C# client (Menu, Load game)";
+  save.addEventListener("click", () => download(g.id, save));
+  const moves = el("button", "quiet", "Moves");
+  const detail = el("tr");
+  detail.hidden = true;
+  const box = el("div", "moves", "Loading the moves...");
+  detail.append(Object.assign(el("td", null, null, box), { colSpan: 6 }));
+  moves.addEventListener("click", () => {
+    detail.hidden = !detail.hidden;
+    if (!detail.hidden) showMoves(g.id, box);
+  });
+  const end = el("td", null, endLabel(g));
+  if (g.room) end.append(el("div", "note", `room ${g.room}`));
+  row.append(started, el("td", null, duration(g)), seats, el("td", null, resultText(g)), end, el("td", "actions", null, save, moves));
+  return [row, detail];
+}
+
+async function showMoves(id, box) {
+  try {
+    const { lines } = await call("GET", `/api/admin/matches/${id}/log`);
+    box.replaceChildren(...logRows(lines).map((r) => {
+      const line = el("div", r.heading ? "heading" : null);
+      for (const [text, color] of r.parts) {
+        const part = el("span", null, text);
+        part.style.color = color;
+        line.append(part);
+      }
+      return line;
+    }));
+    if (lines.length === 0) box.textContent = "No moves yet.";
+  } catch (error) {
+    box.className = "moves error";
+    box.textContent = error.message;
+  }
+}
+
+// The save file through the token (a plain link can't send it), handed to the browser as a download
+async function download(id, button) {
+  button.disabled = true;
+  try {
+    const response = await fetch(`/api/admin/matches/${id}/save`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `The server answered ${response.status}.`);
+    const url = URL.createObjectURL(await response.blob());
+    const link = Object.assign(document.createElement("a"), { href: url, download: saveFileName(id) });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (error) {
+    status.className = "sub error";
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshGames(more = false) {
+  try {
+    const query = more && oldest ? `?before=${encodeURIComponent(oldest)}` : "";
+    const list = await call("GET", `/api/admin/matches${query}`);
+    games.hidden = false;
+    if (!list.enabled) {
+      gamesNote.textContent = "The match log is off on this server.";
+      gameRows.replaceChildren();
+      gamesMore.hidden = true;
+      return;
+    }
+    gamesNote.className = "note";
+    gamesNote.textContent = `Names are kept for ${list.playerDataDays} days after a game, then only the game itself. Open a save file in the C# client: Menu, Load game.`;
+    const rows = list.matches.flatMap(gameRow);
+    if (more) gameRows.append(...rows);
+    else gameRows.replaceChildren(...rows);
+    if (list.matches.length > 0) oldest = list.matches[list.matches.length - 1].id;
+    if (!more && list.matches.length === 0) gameRows.replaceChildren(el("tr", null, null, Object.assign(el("td", "note", "No games yet."), { colSpan: 6 })));
+    gamesMore.hidden = !list.more;
+  } catch (error) {
+    games.hidden = false;
+    gamesNote.className = "note error";
+    gamesNote.textContent = error.message;
+  }
+}
+
+document.getElementById("games-refresh").addEventListener("click", () => refreshGames());
+gamesMore.addEventListener("click", () => refreshGames(true));
 
 async function call(method, path, body) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -143,6 +246,7 @@ async function closeRooms(which, question) {
     status.textContent = error.message;
   }
   refresh();
+  refreshGames();
 }
 
 paused.addEventListener("change", () => change({ paused: paused.checked }));
@@ -157,12 +261,14 @@ function signOut() {
   clearInterval(timer);
   login.hidden = false;
   controls.hidden = true;
+  games.hidden = true;
   shownSettings = null;
 }
 
 function start() {
   login.hidden = true;
   refresh();
+  refreshGames();
   clearInterval(timer);
   timer = setInterval(refresh, 2000);
 }
