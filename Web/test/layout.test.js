@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { chooseLayout, uiScaleFor, MinBoardHeight, MinBoardWidth, DesktopMinHeight, dialogScaleFor, DialogMinHeight } from "../src/layout.js";
 import { mobileRows, wideRows, WideColumn } from "../src/mobile.js";
 
+const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
+
 test("the client's sizes keep the client's layout and scale (the parity check's)", () => {
   assert.deepEqual(chooseLayout(1920, 1080), { layout: "desktop", uiScale: 1 });
   assert.deepEqual(chooseLayout(2560, 1369), { layout: "desktop", uiScale: 1.25 });
@@ -145,4 +147,27 @@ test("the layout's scale leaves room for the insets", () => {
   assert.equal(up.layout, "mobile");
   const ur = mobileRows({ x: 1170 / up.uiScale, y: 2532 / up.uiScale }, { top: 141 / up.uiScale, right: 0, bottom: 102 / up.uiScale, left: 0 });
   assert.ok(ur.boardBottom - ur.boardTop >= MinBoardHeight - 1e-9);
+});
+
+test("the board fits its area in either phone layout: its middle on the area's middle, its edges inside", async () => {
+  const { fitBoardIn } = await import("../src/mobile.js");
+  // A board of tiles in a box from (0, 0) to (900, 800), drawn at side 100
+  const tiles = [];
+  for (const x of [100, 450, 800]) for (const y of [100, 400, 700]) tiles.push({ type: "Forest", center: [x, y] });
+  const board = { sideLength: 100, tiles };
+  const flat = (Math.sqrt(3) / 2) * 100;
+  const box = { minX: 100 - flat, maxX: 800 + flat, minY: 0, maxY: 800 };
+  for (const [layout, w, h, dpr, insets] of [["mobile", 1170, 2532, 3, { top: 0, right: 0, bottom: 0, left: 0 }], ["wide", 2532, 1170, 3, { top: 0, right: 40, bottom: 20, left: 40 }]]) {
+    const { uiScale } = chooseLayout(w, h, dpr);
+    const view = fitBoardIn(board, w, h, uiScale, layout, insets);
+    const r = (layout === "wide" ? wideRows : mobileRows)({ x: w / uiScale, y: h / uiScale }, insets);
+    // Board coordinates to the window's device pixels
+    const toScreen = (x, y) => [((x - (view.center[0] - view.size[0] / 2)) / view.size[0]) * w, ((y - (view.center[1] - view.size[1] / 2)) / view.size[1]) * h];
+    const [mx, my] = toScreen((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2);
+    close(mx, ((r.boardLeft + r.boardRight) / 2) * uiScale, 1e-6);
+    close(my, ((r.boardTop + r.boardBottom) / 2) * uiScale, 1e-6);
+    const [left, top] = toScreen(box.minX, box.minY), [right, bottom] = toScreen(box.maxX, box.maxY);
+    assert.ok(left >= r.boardLeft * uiScale - 1e-6 && right <= r.boardRight * uiScale + 1e-6, `${layout}: across`);
+    assert.ok(top >= r.boardTop * uiScale - 1e-6 && bottom <= r.boardBottom * uiScale + 1e-6, `${layout}: down`);
+  }
 });
