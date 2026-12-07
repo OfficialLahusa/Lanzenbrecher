@@ -152,10 +152,22 @@ export function textSize(ctx, font, text) {
 export const TextRender = { supersample: 4, pixelBudget: 16_000_000 };
 const textCache = new Map();
 const TextCacheSize = 2000, TextPad = 3;
-// The canvases text is measured on and drawn on at the larger size, made once; the pixels of all cached bitmaps
-let measuring = null, large = null, cachedPixels = 0;
+// The largest the scratch canvas grows (a phone's browser refuses or blanks canvases past its limits): larger texts are
+// drawn plain. And how long the page asks for no new canvas after the browser refused one (in ms)
+const LargeWidth = 8192, LargeHeight = 1024, RefusedPause = 2000;
+// The canvases text is measured on and drawn on at the larger size, made once; the pixels of all cached bitmaps; when the
+// browser last refused a canvas
+let measuring = null, large = null, cachedPixels = 0, refusedAt = -Infinity;
 // How many new bitmaps the frame may still make, and whether it drew a text as plain text for want of one
 let newLeft = Infinity, behind = false;
+
+// A bitmap leaves the cache: its memory is given back at once, since a phone's browser counts a canvas until it is
+// collected otherwise
+function release(canvas) {
+  cachedPixels -= canvas.width * canvas.height;
+  canvas.width = 0;
+  canvas.height = 0;
+}
 
 // A frame starts: it may make that many new bitmaps (making one costs a few hundred times drawing it, and a resized window
 // needs every text anew), the texts beyond are drawn as plain text and later frames make theirs
@@ -170,13 +182,15 @@ export const textBehind = () => behind;
 export const textCacheStats = () => ({ entries: textCache.size, pixels: cachedPixels });
 
 export function clearTextCache() {
+  for (const canvas of textCache.values()) release(canvas);
   textCache.clear();
   cachedPixels = 0;
   measuring = large = null;
+  refusedAt = -Infinity;
 }
 
 // A text's bitmap at a device scale with its start at a fraction of a pixel (the bitmap goes onto whole pixels), or null
-// where the frame may make no more or the browser gives no canvas
+// where the frame may make no more, the text is too large or the browser gives no canvas (a while after it refused one)
 function textBitmap(font, color, text, k, fx, fy) {
   const s = TextRender.supersample;
   const key = `${font.face}|${font.size}|${k}|${UI.scale}|${color.r},${color.g},${color.b},${color.a}|${fx}|${fy}|${text}`;
@@ -187,17 +201,24 @@ function textBitmap(font, color, text, k, fx, fy) {
     textCache.set(key, hit);
     return hit;
   }
+  // After a refusal the browser is out of canvas memory: plain text a while, which no later frame waits for
+  if (performance.now() - refusedAt < RefusedPause) return null;
   if (newLeft <= 0) {
     behind = true;
     return null;
   }
+  const refused = () => {
+    refusedAt = performance.now();
+    return null;
+  };
   measuring ??= document.createElement("canvas");
   large ??= document.createElement("canvas");
   const measure = measuring.getContext("2d"), g = large.getContext("2d");
-  if (!measure || !g) return null;
+  if (!measure || !g) return refused();
   setFont(measure, font);
   const width = Math.ceil(measure.measureText(text).width * k) + 2 * TextPad + 1;
   const height = Math.ceil(font.size * 1.5 * k) + 2 * TextPad + 1;
+  if (width * s > LargeWidth || height * s > LargeHeight) return null;
   // Drawn at s times the size into the large canvas's corner, cleared first, the start at the same fraction of a pixel.
   // The large canvas only grows (a new size clears it and resets its state)
   if (large.width < width * s) large.width = width * s;
@@ -212,7 +233,7 @@ function textBitmap(font, color, text, k, fx, fy) {
   bitmap.width = width;
   bitmap.height = height;
   const b = bitmap.getContext("2d");
-  if (!b) return null;
+  if (!b) return refused();
   b.imageSmoothingEnabled = true;
   b.imageSmoothingQuality = "high";
   b.drawImage(large, 0, 0, width * s, height * s, 0, 0, width, height);
@@ -222,7 +243,7 @@ function textBitmap(font, color, text, k, fx, fy) {
   for (const [old, canvas] of textCache) {
     if (textCache.size < TextCacheSize && cachedPixels + area <= TextRender.pixelBudget) break;
     textCache.delete(old);
-    cachedPixels -= canvas.width * canvas.height;
+    release(canvas);
   }
   textCache.set(key, bitmap);
   cachedPixels += area;

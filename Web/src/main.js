@@ -151,8 +151,11 @@ async function drawOnce(canvas, url) {
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = `${view.display[0] / (mobile ? dpr : 1)}px`;
   canvas.style.height = `${view.display[1] / (mobile ? dpr : 1)}px`;
-  // The client's own input of that frame: its dialog with the choices in it, its build mode, its ghosts at their pulse
-  const ui = view.ui ?? {};
+  // The client's own input of that frame: its dialog with the choices in it, its build mode, its ghosts at their pulse. Its
+  // fixed mouse counts inside its window only (HoveredTarget), and not in another layout, where it would point elsewhere
+  const exported = view.ui ?? {};
+  const inside = (m) => m && !mobile && m[0] >= 0 && m[1] >= 0 && m[0] < view.display[0] && m[1] < view.display[1];
+  const ui = { ...exported, mouse: inside(exported.mouse) ? exported.mouse : null, stackHover: mobile ? null : exported.stackHover };
   Object.assign(UIState, {
     buildMode: ui.buildMode ?? null, dialog: ui.dialog ?? null, discard: { ...UIState.discard, ...(ui.discard ?? {}) }, victimTile: ui.victimTile ?? -1,
     tradeGive: ui.tradeGive ?? null, tradeGet: ui.tradeGet ?? null, plentyFirst: ui.plentyFirst ?? null, plentySecond: ui.plentySecond ?? null,
