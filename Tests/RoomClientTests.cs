@@ -155,7 +155,7 @@ namespace Tests
 
         [Theory]
         [InlineData("games.example")]
-        [InlineData("play.lanzenbrecher.de:8443")]
+        [InlineData("https://play.lanzenbrecher.de:8443")]
         [InlineData("http://play.lanzenbrecher.de")]
         [InlineData("lanzenbrecher.de")]
         public void AnotherServerGetsASecretOfItsOwn(string other)
