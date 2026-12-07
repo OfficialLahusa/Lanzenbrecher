@@ -69,6 +69,11 @@ namespace Simulation
         // A client's command for the match (the protocol's JSON), checked on the client's loop
         private sealed record ClientCommand(string Text);
 
+        // The longest move message a client may send: a real one has a few hundred characters (an offer with every resource on
+        // both sides about 300). A longer one isn't read, since reading crafted YAML takes time that grows with its length
+        // (about 5 ms at this length, 2 s at the 64 KB a message may have)
+        internal const int MaxClientMoveLength = 1024;
+
         // What a page may cost: answers waiting to be sent (a client's are events, which come in bursts), pages of one
         // member, and its messages (a burst, then so many a second); a page that floods the server is closed
         private const int MaxOutgoing = 256, MaxClientOutgoing = 4096, MaxPagesPerMember = 3, MessageBurst = 60;
@@ -295,12 +300,14 @@ namespace Simulation
                         break;
                     }
                     // Only moves, the room's commands and the word that a view was taken; from a client the room's commands and
-                    // the match's moves. A client's other commands for the match aren't read at all (none of the protocol's
-                    // larger texts, a position or an edit, is parsed from the internet). Anything else is refused without closing
+                    // the match's moves, none longer than a real one. A client's other commands for the match aren't read at
+                    // all (none of the protocol's larger texts, a position or an edit, is parsed from the internet). Anything
+                    // else is refused without closing
                     JsonObject? json = Parse(message);
                     string? kind = Text(json?["type"]);
                     if (kind == "room") page.Work.Writer.TryWrite(json!);
-                    else if (client && kind == nameof(PlayMove)) page.Work.Writer.TryWrite(new ClientCommand(message));
+                    else if (client && kind == nameof(PlayMove) && message.Length <= MaxClientMoveLength) page.Work.Writer.TryWrite(new ClientCommand(message));
+                    else if (client && kind == nameof(PlayMove)) Post(page, Error("Invalid message."));
                     else if (client && kind != null && char.IsUpper(kind[0])) Post(page, Error("Only moves of your seat."));
                     else if (!client && kind == "seen") page.Work.Writer.TryWrite(SimulationServer.Seen.Signal);
                     else if (!client && kind == "move") page.Work.Writer.TryWrite(json!);

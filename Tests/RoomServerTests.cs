@@ -1167,6 +1167,22 @@ namespace Tests
             throw new Xunit.Sdk.XunitException($"No {typeof(T).Name} came.");
         }
 
+        [Fact]
+        public void AClientsMoveCapHoldsTheLongestRealMovesWithRoomToSpare()
+        {
+            // An offer with every resource on both sides, two-digit counts, every seat asked: the longest move there is, and
+            // a counteroffer alike
+            CardSet<ResourceCardType> Full()
+            {
+                CardSet<ResourceCardType> cards = new();
+                foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes) cards.Add(type, 19);
+                return cards;
+            }
+            foreach (Common.Actions.Action move in new Common.Actions.Action[] { new Common.Actions.OfferTradeAction(3, Full(), Full(), 0b1111),
+                new Common.Actions.CounterTradeAction(3, Full(), Full()) })
+                Assert.InRange(Protocol.Serialize(new PlayMove(move)).Length, 200, RoomHost.MaxClientMoveLength / 3);
+        }
+
         private static Task SendCommand(ClientWebSocket socket, Command command) =>
             socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(command)), WebSocketMessageType.Text, true, CancellationToken.None);
 
@@ -1222,6 +1238,12 @@ namespace Tests
                 Assert.Equal("Only moves of your seat.", (string?)(await ExpectClient(cli, "error"))["message"]);
             }
             await Send(cli, JsonNode.Parse("""{"type": "PlayMove", "action": "[[["}""")!.AsObject());
+            Assert.Equal("Invalid message.", (string?)(await ExpectClient(cli, "error"))["message"]);
+            // Nor a move's text longer than any real one, even one that would read as this legal move (reading crafted YAML
+            // takes time that grows with its length)
+            JsonObject padded = JsonNode.Parse(Protocol.Serialize(new PlayMove(settlement)))!.AsObject();
+            padded["action"] = (string)padded["action"]! + "  Junk: " + new string('x', RoomHost.MaxClientMoveLength) + "\n";
+            await Send(cli, padded);
             Assert.Equal("Invalid message.", (string?)(await ExpectClient(cli, "error"))["message"]);
             Assert.Empty(live.Record.History);
             Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], live.Seats);
