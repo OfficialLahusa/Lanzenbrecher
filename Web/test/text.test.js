@@ -16,14 +16,16 @@ function fakeContext(canvas) {
     getTransform: () => transform,
     setTransform(a, b, c, d, e, f) { transform = { a, b, c, d, e, f }; calls.push(["setTransform", a, b, c, d, e, f]); },
     save() {}, restore() {},
-    clearRect: (...args) => calls.push(["clearRect", ...args]),
-    fillText: (text, x, y) => calls.push(["fillText", text, x, y]),
+    // With the transform it clears under, and the canvas's size at the time of each text
+    clearRect: (...args) => calls.push(["clearRect", ...args, { ...transform }]),
+    fillText: (text, x, y) => calls.push(["fillText", text, x, y, canvas.width, canvas.height]),
     drawImage: (...args) => calls.push(["drawImage", ...args]),
   };
 }
 
-// A document whose canvases are recorded in the order made; refuse: getContext gives null, as a browser out of canvas memory
-function fakeDocument({ refuse = false } = {}) {
+// A document whose canvases are recorded in the order made. refuse: getContext gives null, as a browser out of canvas
+// memory; refuseAfter: so for every canvas after the first that many
+function fakeDocument({ refuse = false, refuseAfter = Infinity } = {}) {
   const canvases = [];
   return {
     canvases,
@@ -31,7 +33,8 @@ function fakeDocument({ refuse = false } = {}) {
       assert.equal(kind, "canvas");
       const canvas = { width: 300, height: 150 };
       const ctx = fakeContext(canvas);
-      canvas.getContext = () => (refuse ? null : ctx);
+      const refused = refuse || canvases.length >= refuseAfter;
+      canvas.getContext = () => (refused ? null : ctx);
       canvas.ctx = ctx;
       canvases.push(canvas);
       return canvas;
@@ -108,6 +111,9 @@ test("the cache stays under its budget of pixels, the least recently used going 
   TextRender.pixelBudget = 3 * area + 10;
   for (const text of ["bbbb", "cccc", "dddd", "eeee"]) drawText(screen, Fonts.Regular15, 10, 10, White, text);
   assert.deepEqual(textCacheStats(), { entries: 3, pixels: 3 * area });
+  // An evicted bitmap gives its memory back at once (a phone's browser counts it until it is collected otherwise)
+  assert.deepEqual([bitmaps(doc)[0].width, bitmaps(doc)[0].height], [0, 0]);
+  assert.ok(bitmaps(doc).slice(2).every((b) => b.width * b.height === area), "the cached ones keep theirs");
   // The oldest went: aaaa is made again (and pushes out bbbb), eeee is still there
   const made = bitmaps(doc).length;
   drawText(screen, Fonts.Regular15, 10, 10, White, "eeee");
@@ -126,6 +132,27 @@ test("the cache stays under its budget of pixels, the least recently used going 
   assert.equal(bitmaps(doc).length, before + 1, "eeee went first");
   clearTextCache();
   assert.deepEqual(textCacheStats(), { entries: 0, pixels: 0 });
+  assert.ok(bitmaps(doc).every((b) => b.width === 0 && b.height === 0), "clearing gives every bitmap's memory back");
+});
+
+test("a text at another fraction of a pixel or another scale gets a bitmap of its own", () => {
+  const made = () => bitmaps(doc).length;
+  drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+  // Half a pixel to the right, a quarter down, a quarter larger: each a new bitmap, each found again after
+  for (const [a, e, f] of [[1, 0.5, 0], [1, 0, 0.25], [1.25, 0, 0]]) {
+    const before = made();
+    screen.setTransform(a, 0, 0, a, e, f);
+    drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+    assert.equal(made(), before + 1, `a new bitmap at scale ${a}, offset ${e}, ${f}`);
+    drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+    assert.equal(made(), before + 1, "and the same one again");
+  }
+  // Another font, size or color is another bitmap too
+  for (const [font, color] of [[Fonts.SemiBold15, White], [Fonts.Regular17, White], [Fonts.Regular15, rgba(255, 0, 0)]]) {
+    const before = made();
+    drawText(screen, font, 10, 10, color, "Blue");
+    assert.equal(made(), before + 1);
+  }
 });
 
 test("the large drawing reuses one scratch canvas, cleared where it draws, so each new text makes only its bitmap", () => {
@@ -139,9 +166,12 @@ test("the large drawing reuses one scratch canvas, cleared where it draws, so ea
   const calls = large[0].ctx.calls;
   const texts = calls.map((c, i) => [c, i]).filter(([c]) => c[0] === "fillText");
   assert.equal(texts.length, 4);
-  for (const [, i] of texts) {
+  for (const [text, i] of texts) {
     const clear = calls.slice(0, i).reverse().find((c) => c[0] === "clearRect" || c[0] === "fillText");
     assert.ok(clear && clear[0] === "clearRect", "cleared before each text");
+    // In canvas pixels (not under the text's scale), and the canvas grown to hold what is cleared and drawn
+    assert.deepEqual(clear[5], { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+    assert.ok(text[4] >= clear[3] && text[5] >= clear[4], `the scratch canvas ${text[4]}x${text[5]} holds ${clear[3]}x${clear[4]}`);
   }
   // Each bitmap is scaled down from the part of the scratch canvas its text was drawn in: four times its own size
   for (const bitmap of bitmaps(doc)) {
@@ -158,4 +188,36 @@ test("where the browser refuses a canvas the text is drawn as plain text, withou
   assert.doesNotThrow(() => drawText(screen, Fonts.Regular15, 10, 10, White, "Blue"));
   assert.deepEqual(screen.calls.filter((c) => c[0] === "fillText").map((c) => c[1]), ["Blue"]);
   assert.deepEqual(textCacheStats(), { entries: 0, pixels: 0 });
+});
+
+test("after a refused bitmap the page stops asking for canvases a while, draws plain text, and keeps no frame going for it", () => {
+  // The measuring and the scratch canvas come, every bitmap's is refused
+  doc = fakeDocument({ refuseAfter: 2 });
+  globalThis.document = doc;
+  clearTextCache();
+  beginTextFrame(24);
+  const texts = ["Blue", "Red", "Green", "Orange", "Bank"];
+  for (const text of texts) drawText(screen, Fonts.Regular15, 10, 10, White, text);
+  assert.deepEqual(screen.calls.filter((c) => c[0] === "fillText").map((c) => c[1]), texts);
+  assert.equal(doc.canvases.length, 3, "one refused bitmap, then no more tries");
+  assert.equal(textBehind(), false);
+  beginTextFrame(24);
+  for (const text of texts) drawText(screen, Fonts.Regular15, 10, 10, White, text);
+  assert.equal(doc.canvases.length, 3, "nor in the next frame");
+  assert.deepEqual(textCacheStats(), { entries: 0, pixels: 0 });
+});
+
+test("a text too large for the scratch canvas's limit is drawn plain, and the scratch canvas never grows past it", () => {
+  const long = "x".repeat(2000);
+  drawText(screen, Fonts.Regular15, 10, 10, White, long);
+  assert.deepEqual(screen.calls.filter((c) => c[0] === "fillText").map((c) => c[1]), [long]);
+  assert.ok(doc.canvases.every((c) => c.width <= 8192 && c.height <= 1024), "no canvas past 8192x1024");
+  // Text that fits still becomes a bitmap
+  drawText(screen, Fonts.Regular15, 10, 10, White, "Blue");
+  assert.equal(count(screen, "drawImage"), 1);
+  // A short text at a scale where four times its height passes the limit is plain too
+  screen.setTransform(12, 0, 0, 12, 0, 0);
+  drawText(screen, Fonts.Regular15, 10, 10, White, "Tall");
+  assert.deepEqual(screen.calls.filter((c) => c[0] === "fillText").map((c) => c[1]), [long, "Tall"]);
+  assert.ok(doc.canvases.every((c) => c.width <= 8192 && c.height <= 1024));
 });
