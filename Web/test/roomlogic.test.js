@@ -168,3 +168,19 @@ test("the network chip hides a room's code behind as many stars, and shows other
   assert.equal(chipText("Game #AB2", true), "Game #***");
   assert.equal(chipText("Local game", true), "Local game");
 });
+
+test("the end screen's way on: in a room the host's back to the lobby, the others wait for it, elsewhere the admin's rematch", async () => {
+  const { endChoice } = await import("../src/roomlogic.js");
+  assert.deepEqual(endChoice(room({ phase: "playing" })), { label: "Back to the lobby", enabled: true, note: null });
+  assert.deepEqual(endChoice(room({ phase: "playing", you: "b" })),
+    { label: "Back to the lobby", enabled: false, note: "The host takes everyone back to the lobby." });
+  assert.deepEqual(endChoice(null), { label: "Rematch (new map)", enabled: false, note: null });
+});
+
+test("the room's button under the board shows once the end screen is closed, and only after a game", async () => {
+  const { endBar } = await import("../src/roomlogic.js");
+  assert.equal(endBar(true, true), true);
+  assert.equal(endBar(true, false), false);
+  assert.equal(endBar(false, true), false);
+  assert.equal(endBar(false, false), false);
+});

@@ -104,6 +104,36 @@ namespace Tests
         }
 
         [Fact]
+        public void ARoomsMembersAreNamedOnTheirSeatsAndAsTheWinner()
+        {
+            // A room's view names the members who play the human seats; the viewer's own seat and the bots' read as before
+            ClientGame game = SceneGame();
+            string?[] names = [null, null, null, "Ola"];
+            JsonArray seats = WebView.Build(game, new WebViewer(Viewer: 1, HumanSeat: 1, SeatNames: names))["seats"]!.AsArray();
+            Assert.Equal("Ola", (string)seats[3]!["who"]!);
+            Assert.Equal(Seats.Name(game.Seats[0]), (string)seats[0]!["who"]!);
+            seats = WebView.Build(game, new WebViewer(Viewer: 3, HumanSeat: 3, SeatNames: names))["seats"]!.AsArray();
+            Assert.Equal("Orange, human", (string)seats[3]!["who"]!);
+            // A seat a bot took over from its member reads as the bot
+            SeatKind[] standIn = (SeatKind[])game.Seats.Clone();
+            standIn[3] = SeatKind.PIMCEasy;
+            game.Apply(new SeatsEvent(standIn));
+            seats = WebView.Build(game, new WebViewer(Viewer: 1, HumanSeat: 1, SeatNames: names))["seats"]!.AsArray();
+            Assert.Equal(Seats.Name(SeatKind.PIMCEasy), (string)seats[3]!["who"]!);
+
+            // The winner as played by its member, and by "a human" where no name is known (a local game, the server's match)
+            ClientGame end = SceneGame("endgame");
+            int winner = end.Record.State.Turn.PlayerIndex;
+            SeatKind[] kinds = (SeatKind[])end.Seats.Clone();
+            kinds[winner] = SeatKind.Human;
+            end.Apply(new SeatsEvent(kinds));
+            string?[] endNames = new string?[4];
+            endNames[winner] = "Ola";
+            Assert.Equal("Ola", (string)WebView.Build(end, new WebViewer(Viewer: null, SeatNames: endNames))["end"]!["playedBy"]!);
+            Assert.Equal("a human", (string)WebView.Build(end, new WebViewer(Viewer: null))["end"]!["playedBy"]!);
+        }
+
+        [Fact]
         public void TheViewCountsThePositionsItWasBuiltFrom()
         {
             // A new number with every change of position, which is when the page drops the human's input as the client does

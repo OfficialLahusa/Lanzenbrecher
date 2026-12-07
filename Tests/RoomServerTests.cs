@@ -297,6 +297,10 @@ namespace Tests
             Assert.NotNull(adaView["legal"]);
             Assert.Null(boView["legal"]);
             Assert.Equal($"Game #{code}", (string?)adaView["topBar"]!["network"]);
+            // The seats are named by their members, for players and watchers alike; one's own seat reads as before
+            Assert.Equal("Bo", (string?)adaView["seats"]![2]!["who"]);
+            Assert.Equal("Blue, human", (string?)adaView["seats"]![0]!["who"]);
+            Assert.Equal(["Ada", Seats.Name(SeatKind.PIMCEasy), "Bo", Seats.Name(SeatKind.PIMCEasy)], cyView["seats"]!.AsArray().Select(s => (string?)s!["who"]));
             Match game = server.Rooms!.MatchOf(code)!;
             Assert.NotSame(match, game);
             Assert.Equal([SeatKind.Human, SeatKind.PIMCEasy, SeatKind.Human, SeatKind.PIMCEasy], game.Seats);
