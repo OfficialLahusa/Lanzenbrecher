@@ -182,7 +182,6 @@ namespace Client
             {
                 _menuPage = MenuPage.Online;
                 _networkError = null;
-                if (_settings.OnlineName.Length == 0) _settings.OnlineName = Environment.UserName;
             }
             if (Item("menuhost", "Host a game")) _menuPage = MenuPage.Host;
             if (Item("menujoin", "Join a game")) _menuPage = MenuPage.Join;

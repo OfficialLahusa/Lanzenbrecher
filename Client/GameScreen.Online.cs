@@ -24,6 +24,9 @@ namespace Client
         private string _onlineCode = "";
         // When the invite link was last copied, for the button's "Copied"
         private DateTime _linkCopiedAt = DateTime.MinValue;
+        // The room's refusals the lobby has shown, and the last one with when it came (shown a few seconds in place of the status)
+        private int _lobbyErrorsSeen;
+        private (string Text, DateTime At)? _lobbyError;
 
         private const float LobbyWidth = 560, LobbyRow = 46;
 
@@ -39,9 +42,10 @@ namespace Client
 
         #region Connecting
         /// <summary>
-        /// Opens a new game in the rooms, or joins the game of the code or invite link typed in
+        /// Opens a new game in the rooms, or joins the game of the code or invite link typed in. The server, the name and the
+        /// secret are kept in the settings, except for a join from the command line (a scripted run leaves them as they were)
         /// </summary>
-        private void ConnectOnline(bool create)
+        private void ConnectOnline(bool create, bool save = true)
         {
             if (_roomConnecting != null) return;
             string name = _settings.OnlineName.Trim();
@@ -62,7 +66,7 @@ namespace Client
                 return;
             }
             _settings.OnlineSecret ??= RoomSimulation.NewSecret();
-            _settingsError = _settings.Save();
+            if (save) _settingsError = _settings.Save();
             _roomUri = uri;
             _roomHello = new RoomHello(name, _settings.OnlineSecret, create ? null : code);
             _networkError = null;
@@ -91,6 +95,8 @@ namespace Client
                 return;
             }
             RoomSimulation room = joining.Result;
+            _lobbyErrorsSeen = 0;
+            _lobbyError = null;
             // A reconnect joins this room, also when this connection opened it
             _roomHello = _roomHello! with { Code = room.Code };
             StopHosting();
@@ -125,9 +131,9 @@ namespace Client
         {
             _settings.OnlineServer = server;
             if (name != null) _settings.OnlineName = name;
-            else if (_settings.OnlineName.Length == 0) _settings.OnlineName = Environment.UserName;
+            else if (_settings.OnlineName.Length == 0) _settings.OnlineName = "Guest";
             _onlineCode = code ?? "";
-            ConnectOnline(create: code == null);
+            ConnectOnline(create: code == null, save: false);
         }
         #endregion
 
@@ -136,17 +142,22 @@ namespace Client
         {
             MenuHeader(dl, min, "Play online", "With friends in the browser, in Discord or in their client.");
 
-            string Field(string label, float y, string id, string value, uint length)
+            // A field with a hint while empty; whether Enter was pressed in it
+            bool Field(string label, float y, string id, string hint, ref string value, uint length)
             {
                 MenuLabel(dl, min, y + 4, label);
                 ImGui.SetCursorScreenPos(min + new Vector2(MenuFieldX, y));
                 ImGui.SetNextItemWidth(MenuFieldWidth);
-                ImGui.InputText(id, ref value, length);
-                return value;
+                bool entered = ImGui.InputText(id, ref value, length, ImGuiInputTextFlags.EnterReturnsTrue);
+                if (value.Length == 0 && !ImGui.IsItemActive())
+                    dl.AddText(ImGui.GetItemRectMin() + ImGui.GetStyle().FramePadding, Theme.U32(Theme.TextFaint), hint);
+                return entered;
             }
-            _settings.OnlineServer = Field("Server", 96, "##onlineserver", _settings.OnlineServer, 120);
-            _settings.OnlineName = Field("Your name", 136, "##onlinename", _settings.OnlineName, 24);
-            _onlineCode = Field("Code or link", 176, "##onlinecode", _onlineCode, 200);
+            string server = _settings.OnlineServer, name = _settings.OnlineName;
+            Field("Server", 96, "##onlineserver", "play.lanzenbrecher.de", ref server, 120);
+            Field("Your name", 136, "##onlinename", "The others see it at your seat", ref name, 24);
+            bool enter = Field("Code or link", 176, "##onlinecode", "K7QX4, or the invite link", ref _onlineCode, 200);
+            (_settings.OnlineServer, _settings.OnlineName) = (server, name);
 
             if (_networkError != null)
                 WrapCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 226), MenuWidth - 56, new Color(255, 120, 120), _networkError);
@@ -161,7 +172,7 @@ namespace Client
             if (DrawButton(dl, "onlinenew", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 150, y), new Vector2(150, 46), "New game", idle, Theme.PanelRaised, Theme.BorderLight, Theme.Bold17))
                 ConnectOnline(create: true);
             if (DrawButton(dl, "onlinejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Join" : "Joining...",
-                idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17))
+                idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17) || enter && idle && _onlineCode.Trim().Length > 0)
                 ConnectOnline(create: false);
         }
         #endregion
@@ -193,7 +204,15 @@ namespace Client
                 ImGui.End();
                 return;
             }
-            Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info.Status);
+            // A refusal of the room (a seat taken meanwhile) shows a few seconds in place of the status
+            if (room.Errors.Count > _lobbyErrorsSeen)
+            {
+                _lobbyErrorsSeen = room.Errors.Count;
+                _lobbyError = (room.Errors[^1], DateTime.UtcNow);
+            }
+            if (_lobbyError is (string error, DateTime at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(5))
+                Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), new Color(255, 120, 120), error);
+            else Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info.Status);
 
             // The invite: the link to share and its copy
             float y = 96;
@@ -223,7 +242,7 @@ namespace Client
                 if (seat > 0) dl.AddLine(row + new Vector2(0, -3), row + new Vector2(LobbyWidth - 56, -3), Theme.U32(Theme.Border));
                 dl.AddCircleFilled(row + new Vector2(14, 20), 13, Theme.U32(Theme.PlayerColor(seat)), 24);
                 Theme.TextCentered(dl, Theme.Bold15, row + new Vector2(14, 20), Theme.TextOnPlayer(seat), (seat + 1).ToString());
-                Theme.DrawText(dl, Theme.SemiBold15, row + new Vector2(38, 10), Theme.PlayerColor(seat), Theme.PlayerName(seat));
+                Theme.DrawText(dl, Theme.SemiBold15, row + new Vector2(38, 10), Theme.PlayerTextColor(seat), Theme.PlayerName(seat));
                 RoomPerson? person = info.Seats[seat];
                 if (person != null) DrawLobbyPerson(dl, row + new Vector2(118, 0), info, person);
                 else Theme.DrawText(dl, Theme.Regular15, row + new Vector2(118, 10), Theme.TextMuted, "Open: a bot plays it");
@@ -274,16 +293,18 @@ namespace Client
             if (info.IsHost && levels.Length > 0)
             {
                 int selected = Math.Max(0, Array.IndexOf(levels, info.Bots));
-                if (DrawSegments(dl, "lobbybots", min + new Vector2(80, y), 90 * levels.Length, labels, ref selected)) room.SendRoom("bots", level: levels[selected]);
+                if (DrawSegments(dl, "lobbybots", min + new Vector2(80, y), 80 * levels.Length, labels, ref selected)) room.SendRoom("bots", level: levels[selected]);
+                // The lock at the right edge, as wide as its label
+                const string lockLabel = "Nobody new can join";
                 bool locked = info.Locked;
-                DrawToggle(dl, "lobbylock", min + new Vector2(LobbyWidth - 28 - 200, y + 4), "Nobody new can join", ref locked);
+                DrawToggle(dl, "lobbylock", min + new Vector2(LobbyWidth - 28 - 54 - Theme.TextSize(Theme.Regular15, lockLabel).X, y + 3), lockLabel, ref locked);
                 if (locked != info.Locked) room.SendRoom(locked ? "lock" : "unlock");
             }
             else
             {
                 string level = info.Bots.Length > 0 ? char.ToUpperInvariant(info.Bots[0]) + info.Bots[1..] : "";
                 Theme.DrawText(dl, Theme.Bold15, min + new Vector2(80, y + 9), Theme.Text, level);
-                if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - 200, y + 9), Theme.TextMuted, "Nobody new can join");
+                if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - Theme.TextSize(Theme.Regular15, "Nobody new can join").X, y + 9), Theme.TextMuted, "Nobody new can join");
             }
             y += 62;
 
@@ -305,12 +326,14 @@ namespace Client
             dl.AddCircleFilled(row + new Vector2(5, 20), 4.5f, Theme.U32(person.Connected ? new Color(80, 220, 120) : Theme.TextFaint), 12);
             Theme.DrawText(dl, Theme.Bold15, row + new Vector2(16, 10), person.Connected ? Theme.Text : Theme.TextMuted, person.Name);
             float x = 16 + Theme.TextSize(Theme.Bold15, person.Name).X + 10;
+            // A small tag after the name, as the page's
             void Chip(string text)
             {
-                float width = Theme.TextSize(Theme.SemiBold15, text).X + 16;
-                Vector2 a = row + new Vector2(x, 9), b = a + new Vector2(width, 22);
-                dl.RoundRectFilled(a, b, Theme.U32(Theme.PanelActive), 11);
-                Theme.TextCentered(dl, Theme.SemiBold15, (a + b) / 2, Theme.TextSoft, text);
+                float width = Theme.TextSize(Theme.Regular13, text).X + 16;
+                Vector2 a = row + new Vector2(x, 10), b = a + new Vector2(width, 20);
+                dl.RoundRectFilled(a, b, Theme.U32(Theme.PanelRaised), 10);
+                dl.RoundRect(a, b, Theme.U32(Theme.Border), 10);
+                Theme.TextCentered(dl, Theme.Regular13, (a + b) / 2, Theme.TextSoft, text);
                 x += width + 6;
             }
             if (person.Member == info.You) Chip("you");
