@@ -46,6 +46,24 @@ namespace Simulation
             public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
             public CancellationTokenSource Closing { get; } = new();
             public int MaxOutgoing => Client ? MaxClientOutgoing : RoomHost.MaxOutgoing;
+
+            // The page's messages and their end one at a time: a close notice is its last message, nothing slips in after it
+            // (a room view of the page's own loop did, between the notice and the end)
+            private readonly object _sending = new();
+
+            public bool Send(string message)
+            {
+                lock (_sending) return Outgoing.Writer.TryWrite(message);
+            }
+
+            public void End(string? last = null)
+            {
+                lock (_sending)
+                {
+                    if (last != null) Outgoing.Writer.TryWrite(last);
+                    Outgoing.Writer.TryComplete();
+                }
+            }
         }
 
         // A client's command for the match (the protocol's JSON), checked on the client's loop
@@ -273,7 +291,7 @@ namespace Simulation
                     last = now;
                     if (--allowance < 0)
                     {
-                        page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ClosedEvent("Too many messages.")));
+                        page.Send(Protocol.Serialize(new ClosedEvent("Too many messages.")));
                         break;
                     }
                     // Only moves, the room's commands and the word that a view was taken; from a client the room's commands and
@@ -297,7 +315,7 @@ namespace Simulation
                 lock (_lock) entry.Pages.Remove(page);
                 page.Work.Writer.TryComplete();
                 await viewing;
-                page.Outgoing.Writer.TryComplete();
+                page.End();
                 await sending;
                 entry.Room.Disconnected(member, DateTime.UtcNow);
                 Signal(entry);
@@ -523,7 +541,7 @@ namespace Simulation
             catch (Exception e)
             {
                 Console.WriteLine($"Room {room.Code}: a client's loop failed: {e}");
-                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent("Something went wrong with this connection. Connect again to come back.")));
+                page.Send(Protocol.Serialize(new ErrorEvent("Something went wrong with this connection. Connect again to come back.")));
                 page.Closing.Cancel();
             }
             finally
@@ -578,14 +596,14 @@ namespace Simulation
                         int version = room.Version, settings = Volatile.Read(ref _settings);
                         if (version != sentRoom || settings != sentSettings)
                         {
-                            page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "room", ["room"] = RoomView(entry, member, link) }.ToJsonString());
+                            page.Send(new JsonObject { ["type"] = "room", ["room"] = RoomView(entry, member, link) }.ToJsonString());
                             sentRoom = version;
                             sentSettings = settings;
                             unseen = true;
                         }
                         else if (changed && game != null && who != null)
                         {
-                            page.Outgoing.Writer.TryWrite(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
+                            page.Send(new JsonObject { ["type"] = "view", ["view"] = WebView.Build(game, who) }.ToJsonString());
                             changed = false;
                             unseen = true;
                         }
@@ -625,7 +643,7 @@ namespace Simulation
             catch (Exception e)
             {
                 Console.WriteLine($"Room {room.Code}: a page's view failed: {e}");
-                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent("Something went wrong with this page. Reload it to come back.")));
+                page.Send(Protocol.Serialize(new ErrorEvent("Something went wrong with this page. Reload it to come back.")));
                 page.Closing.Cancel();
             }
             finally
@@ -655,7 +673,7 @@ namespace Simulation
         /// </summary>
         private static void Post(Page page, string message)
         {
-            page.Outgoing.Writer.TryWrite(message);
+            page.Send(message);
             if (page.Outgoing.Reader.Count > page.MaxOutgoing) page.Closing.Cancel();
         }
 
@@ -873,8 +891,7 @@ namespace Simulation
             lock (_lock) pages = entry.Pages.Where(which).ToList();
             foreach (Page page in pages)
             {
-                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ClosedEvent(reason)));
-                page.Outgoing.Writer.TryComplete();
+                page.End(Protocol.Serialize(new ClosedEvent(reason)));
                 page.Closing.CancelAfter(TimeSpan.FromSeconds(2));
             }
         }
