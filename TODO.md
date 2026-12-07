@@ -2,7 +2,7 @@
 - Projekt in Lanzenbrecher umbenannt (2026-11-09; vorher Hexfarer, davor CatanSim; CATAN ist Marke der CATAN GmbH), überall umgestellt, alte Namen werden nicht mehr gelesen (nur Auswertungen erkennen alte Ergebnisse als Hexfarer)
 	- Cloudflare eingerichtet (2026-12-06): lanzenbrecher.de mit DNSSEC, hexfarer.dev und hexfarer.com per 301 auf lanzenbrecher.de, Email Routing für contact@lanzenbrecher.de (Senden offen)
 	- Website/ als Worker-Assets (wrangler.jsonc) auf lanzenbrecher.de, das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel, Access vor /admin. Dienst, Konfiguration und Schritte in Server/deploy
-	- Dringend: Impressum und Datenschutzerklärung live schalten. Seiten und Links stehen (Website/impressum.html, datenschutz.html, tools/build-website.mjs füllt die Angaben aus Build-Variablen). Offen: in Cloudflare Build-Befehl `node tools/build-website.mjs` und LEGAL_NAME, LEGAL_STREET, LEGAL_CITY setzen, Text vor dem Livegang mit einem Generator oder fachlich prüfen
+	- Dringend: Text von Impressum und Datenschutzerklärung mit einem Generator oder fachlich prüfen. Beide live seit 2026-12-07, die Angaben kommen aus den Build-Variablen der Cloudflare-Builds
 	- Dringend: Discord-Artwork und App-Icon im Developer Portal hochladen. Icon A gewählt (der Ritter ganz im Hex), Favicons auf lanzenbrecher.de und play.lanzenbrecher.de und der Credit im README stehen, `python tools/make_icons.py --art DIR` schreibt App-Icon und Artwork. Offen: Icon auf Hugging Face
 - README deutlich kürzen, Zusatzinfos ggf. anderswohin auslagern
 - Save Files auch mit Handel vollständig, alte Dateien laden richtig => keine neue Version nötig
