@@ -222,6 +222,9 @@ namespace Client
 
             io.DeltaTime = dt.AsSeconds();
 
+            // A fixed mouse counts whether or not the window has the focus (a scripted screenshot's window may not get it)
+            if (MouseOverride != null) io.MousePos = new Vector2(mousePos.X, mousePos.Y) / UIScale;
+
             if (_windowHasFocus)
             {
                 if (io.WantSetMousePos)
