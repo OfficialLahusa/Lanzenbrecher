@@ -44,10 +44,6 @@ export function chatPlacement(view, dpr = 1) {
     sheet: { left: px(Margin), top: px(handTop - Gap - sheetHeight), width: px(ColumnWidth), height: px(sheetHeight) } };
 }
 
-// Whether a line came just now (by the server's clock, within the 15 seconds an announcement shows), not with the recent
-// lines a page gets when it comes in
-export const isFresh = (line, now = Date.now()) => now - Date.parse(line.at) < 15000;
-
 // Whether a key opens the chat: Enter, not held, when nothing else takes the keys (typing elsewhere, the menu, a dialog)
 export function opensChat(event, state) {
   return event.key === "Enter" && !event.repeat && !state.typing && !state.menu && !state.dialog;
@@ -100,7 +96,7 @@ export function createChat(send) {
   const style = el("style");
   style.textContent = Style;
   document.head.append(style);
-  let lines = [], unread = 0, mode = "hidden", open = false, readOnly = false, placement = null;
+  let lines = [], unread = 0, mode = "hidden", open = false, readOnly = false, placement = null, covered = false;
   const box = el("div", "chat");
   const head = el("div", "chat-head");
   const close = el("button", "chat-close", "Close");
@@ -159,8 +155,10 @@ export function createChat(send) {
     }
     if (!placement) return;
     box.style.setProperty("--s", placement.scale);
-    const rect = placement.mode === "panel" ? placement : open ? placement.sheet : null;
-    button.hidden = placement.mode === "panel";
+    const wasHidden = box.hidden;
+    // On a phone a dialog or the end screen over the game takes the taps: the button and its sheet step aside
+    const rect = placement.mode === "panel" ? placement : open && !covered ? placement.sheet : null;
+    button.hidden = placement.mode === "panel" || covered;
     if (!button.hidden) {
       button.style.left = `${placement.left}px`;
       button.style.top = `${placement.top}px`;
@@ -170,6 +168,8 @@ export function createChat(send) {
     box.hidden = !rect;
     if (rect) Object.assign(box.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
     if (!box.hidden && placement.mode === "panel") unread = 0;
+    // Shown again: the newest lines in sight (a hidden list doesn't scroll)
+    if (wasHidden && !box.hidden) list.scrollTop = list.scrollHeight;
   };
 
   form.addEventListener("submit", (event) => {
@@ -205,13 +205,14 @@ export function createChat(send) {
   return {
     element: box,
     // New lines (the server's message); an announcement also shows over the screen for a while
-    add(messages) {
+    add(messages, backlog = false) {
       lines = mergeLines(lines, messages);
-      if (mode === "floating" && (box.hidden || placement?.mode !== "panel")) unread += messages.length;
+      // Lines not in sight count as unread: the compact chat's button shows how many
+      if (mode === "floating" && box.hidden) unread += messages.length;
       draw();
       if (mode === "floating" && !button.hidden) drawButton();
-      // Only a fresh announcement over the screen, not one among the recent lines a page gets when it comes in
-      const announcement = [...messages].reverse().find((m) => m.kind === "announcement" && isFresh(m));
+      // Only an announcement that comes now over the screen, not one among the recent lines a page gets when it comes in
+      const announcement = backlog ? null : [...messages].reverse().find((m) => m.kind === "announcement");
       if (announcement) {
         toast.textContent = `${announcement.name}: ${announcement.text}`;
         toast.hidden = false;
@@ -231,51 +232,49 @@ export function createChat(send) {
       note.hidden = !on;
       note.textContent = why;
     },
-    // Whether the field has the keys, and where its cursor is: the lobby's panel is drawn anew with every change of the
-    // room, which takes the chat out and back in, and the field keeps them through it
-    saveFocus() {
-      const focused = document.activeElement === input, start = input.selectionStart, end = input.selectionEnd;
-      return () => {
-        if (!focused) return;
-        input.focus();
-        input.setSelectionRange(start, end);
-      };
-    },
     // In the lobby's panel, under the given parent
     dock(parent) {
       mode = "docked";
-      parent.append(box);
+      placement = null;
+      if (box.parentNode !== parent) parent.append(box);
       layout();
       list.scrollTop = list.scrollHeight;
     },
     // Over the game, where the frame's layout puts it
-    float(view, dpr) {
+    // Over the game, where the frame's layout puts it; covered while a dialog or the end screen lies over the game
+    float(view, dpr, isCovered = false) {
+      let changed = isCovered !== covered;
+      covered = isCovered;
       if (mode !== "floating") {
         const focused = document.activeElement === input;
         mode = "floating";
         document.body.append(box);
         if (focused) input.focus();
+        changed = true;
       }
       const next = chatPlacement(view, dpr);
       if (JSON.stringify(next) !== JSON.stringify(placement)) {
         placement = next;
-        layout();
+        changed = true;
       }
+      if (changed) layout();
     },
     hide() {
       mode = "hidden";
       open = false;
+      placement = null;
       layout();
     },
     // Enter: into the field (opening the sheet if the chat is a button)
     focus() {
-      if (mode === "hidden" || readOnly) return;
+      if (mode === "hidden" || readOnly || (mode === "floating" && covered)) return false;
       if (mode === "floating" && placement?.mode === "button" && !open) {
         open = true;
         unread = 0;
         layout();
       }
       input.focus();
+      return true;
     },
     get typing() {
       return document.activeElement === input;

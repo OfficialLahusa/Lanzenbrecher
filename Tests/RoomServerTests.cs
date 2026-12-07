@@ -687,6 +687,12 @@ namespace Tests
             Assert.Equal(0, (int?)playing["game"]!["round"]);
             Assert.Equal(4, playing["game"]!["points"]!.AsArray().Count);
             Assert.Equal(["Human", "MCTS Easy", "MCTS Easy", "MCTS Easy"], playing["game"]!["seats"]!.AsArray().Select(s => (string?)s));
+            // How the server process fares: its memory, the GC's heap and what it holds, how long it runs
+            JsonNode stats = JsonNode.Parse(await answer.Content.ReadAsStringAsync())!["server"]!;
+            Assert.True((double)stats["memoryMB"]! > 0);
+            Assert.True((double)stats["gcCommittedMB"]! >= (double)stats["gcHeapMB"]! * 0.5);
+            Assert.True((double)stats["uptimeMinutes"]! >= 0);
+            Assert.NotNull(stats["serverGC"]);
 
             // An admin closes a room: its pages are told, and it is gone
             Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(AdminRequest(HttpMethod.Post, $"/api/admin/rooms/{second}/close", "admin-secret"))).StatusCode);
@@ -1474,10 +1480,12 @@ namespace Tests
             await Send(bo, Chat("Hi Ada"));
             Assert.Equal("Hi Ada", (string?)(await ChatLines(ada))[0]!["text"]);
 
-            // Someone who comes later gets the recent lines right after joining, oldest first
+            // Someone who comes later gets the recent lines right after joining, oldest first, marked as such
             using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
             await Expect(cy, "joined");
-            Assert.Equal(["Hello there", "Hi Ada"], (await ChatLines(cy)).Select(l => (string?)l!["text"]));
+            JsonNode backlog = await Expect(cy, "chat");
+            Assert.True((bool)backlog["backlog"]!);
+            Assert.Equal(["Hello there", "Hi Ada"], backlog["messages"]!.AsArray().Select(l => (string?)l!["text"]));
 
             // During the game too (Cy took the third seat)
             await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
@@ -1543,6 +1551,42 @@ namespace Tests
             Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = new string('x', RoomChat.MaxAnnouncementLength + 1) })).status);
             Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(AdminRequest(HttpMethod.Post, "/api/admin/announce", null))).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(AdminRequest(HttpMethod.Post, "/api/admin/announce", "seat-secret"))).StatusCode);
+        }
+        #endregion
+
+        #region Memory
+        [Fact]
+        public async Task OnceAGameWentAndNoneRunsTheServerGivesMemoryBack()
+        {
+            using Match match = NewMatch();
+            int trims = 0;
+            await using SimulationServer server = await SimulationServer.StartAsync(match, Config(), null, new RoomHostOptions
+            {
+                TickInterval = TimeSpan.FromMilliseconds(50),
+                Trim = () => Interlocked.Increment(ref trims),
+                TrimInterval = TimeSpan.Zero,
+            });
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string first = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", create: true));
+            string second = (string)(await Expect(bo, "joined"))["code"]!;
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(bo, "view");
+            // Lobbies and running games: nothing to give back
+            await Task.Delay(300);
+            Assert.Equal(0, Volatile.Read(ref trims));
+            // One game goes, the other still runs: still nothing
+            await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{first}/close");
+            await Task.Delay(300);
+            Assert.Equal(0, Volatile.Read(ref trims));
+            // The last one goes: the memory goes back, once
+            await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{second}/close");
+            await WaitFor(() => Volatile.Read(ref trims) == 1);
+            await Task.Delay(300);
+            Assert.Equal(1, Volatile.Read(ref trims));
         }
         #endregion
 

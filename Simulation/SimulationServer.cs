@@ -377,7 +377,7 @@ namespace Simulation
             }
             else if (HttpMethods.IsGet(context.Request.Method) && path == "/api/admin/rooms")
             {
-                answer = new JsonObject { ["rooms"] = _rooms!.Overview(), ["settings"] = _rooms.Settings() };
+                answer = new JsonObject { ["rooms"] = _rooms!.Overview(), ["settings"] = _rooms.Settings(), ["server"] = ServerStats() };
             }
             else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/rooms/settings")
             {
@@ -470,6 +470,27 @@ namespace Simulation
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(answer.ToJsonString());
+        }
+
+        private static readonly DateTime StartedAt = DateTime.UtcNow;
+
+        /// <summary>
+        /// How the server process fares, for the admins: its memory in use, the GC's heap and what it holds committed, and
+        /// how long it runs
+        /// </summary>
+        internal static JsonObject ServerStats()
+        {
+            using System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess();
+            GCMemoryInfo gc = GC.GetGCMemoryInfo();
+            const double MB = 1024 * 1024;
+            return new JsonObject
+            {
+                ["memoryMB"] = Math.Round(self.WorkingSet64 / MB),
+                ["gcHeapMB"] = Math.Round(gc.HeapSizeBytes / MB),
+                ["gcCommittedMB"] = Math.Round(gc.TotalCommittedBytes / MB),
+                ["serverGC"] = System.Runtime.GCSettings.IsServerGC,
+                ["uptimeMinutes"] = Math.Round((DateTime.UtcNow - StartedAt).TotalMinutes),
+            };
         }
 
         /// <summary>

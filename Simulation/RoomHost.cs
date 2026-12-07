@@ -18,6 +18,9 @@ namespace Simulation
         public RoomRules? Rules { get; init; }
         public TimeSpan? TickInterval { get; init; }
         public Func<SeatKind[], Match>? NewMatch { get; init; }
+        // What gives memory back once no game runs (the GC's aggressive collection by default), and how often at most
+        public Action? Trim { get; init; }
+        public TimeSpan? TrimInterval { get; init; }
         // The match log's folder in place of the configuration's, and how often a running game is saved
         public string? MatchLogDirectory { get; init; }
         public TimeSpan? CheckpointInterval { get; init; }
@@ -146,6 +149,12 @@ namespace Simulation
         private readonly Func<SeatKind[], (uint seed, bool centerDesert), Match> _newMatch;
         private readonly Timer _timer;
         private int _ticking, _pending, _sessions;
+        // The bots' search trees take gigabytes during a game, which the server GC keeps once the games are gone: when a game
+        // went and none runs any more, the memory goes back to the system (at most so often)
+        private readonly Action _trim;
+        private readonly TimeSpan _trimInterval;
+        private bool _trimDue;
+        private DateTime _trimmed = DateTime.MinValue;
         // Counts the admins' changes of the settings (bot levels, pause), which every lobby view shows
         private int _settings;
         private bool _disposed;
@@ -175,6 +184,8 @@ namespace Simulation
             }
             _newMatch = options?.NewMatch is Func<SeatKind[], Match> make ? (seats, _) => make(seats) : NewMatch;
             _checkpoint = options?.CheckpointInterval ?? TimeSpan.FromSeconds(30);
+            _trim = options?.Trim ?? (() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
+            _trimInterval = options?.TrimInterval ?? TimeSpan.FromMinutes(5);
             if ((options?.MatchLogDirectory ?? matchLog) is string folder)
             {
                 _log = new MatchLog(folder, TimeSpan.FromDays(_config.PlayerDataDays));
@@ -316,7 +327,7 @@ namespace Simulation
             string link = Link(context.Request, entry.Room.Code);
             Post(page, new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
             // The chat's recent lines, for someone who comes in now
-            if (page.Chat && entry.Chat.Recent is { Count: > 0 } recent) Post(page, ChatLine.Message(recent));
+            if (page.Chat && entry.Chat.Recent is { Count: > 0 } recent) Post(page, ChatLine.Message(recent, backlog: true));
             Task viewing = Task.Run(() => client ? FollowAsClientAsync(entry, page, link) : ViewAsync(entry, page, link));
             Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing, waitForPeer: true);
             double allowance = MessageBurst;
@@ -582,6 +593,9 @@ namespace Simulation
             catch (Exception e)
             {
                 Console.WriteLine($"Room {entry.Room.Code}: the save file couldn't be made: {e.Message}");
+                // The next ask makes it anew
+                lock (_lock)
+                    if (entry.EndSave is (Match, Task<string> failed) && failed == making) entry.EndSave = null;
                 Post(page, Error("The game couldn't be saved. Try again in a moment."));
             }
         }
@@ -977,18 +991,20 @@ namespace Simulation
             List<MatchPlayer> players = [.. room.Members.Where(m => m.Seat != null).Select(m => new MatchPlayer(m.Seat!.Value, m.Name, m.Discord))];
             string id = _log.Begin(now, room.Code, room.InstanceId != null, room.Bots, seats, players, (room.MapSeed, room.CenterDesert));
             _log.Record(id, match.Snapshot(), now, null);
+            bool gone;
             lock (_lock)
             {
-                // The game may have gone meanwhile (the room closed): then its record ends here
-                if (entry.Match != match)
+                // The game may have gone meanwhile (the room closed): then its record ends here, outside the lock (the match
+                // log's list asks this host which games run, under its own lock)
+                gone = entry.Match != match;
+                if (!gone)
                 {
-                    _log.Record(id, match.Snapshot(), now, MatchLog.Abandoned);
-                    return;
+                    entry.MatchId = id;
+                    entry.SavedVersion = -1;
+                    entry.SavedAt = now;
                 }
-                entry.MatchId = id;
-                entry.SavedVersion = -1;
-                entry.SavedAt = now;
             }
+            if (gone) _log.Record(id, match.Snapshot(), now, MatchLog.Abandoned);
         }
 
         // The last save of a game that goes: its position and how it ended (finished if it reached its end)
@@ -1017,11 +1033,13 @@ namespace Simulation
             {
                 entry.Match = null;
                 entry.EndSave = null;
+                entry.ClockMatch = null;
                 id = entry.MatchId;
                 entry.MatchId = null;
             }
             if (match != null) Retire(id, match, MatchLog.Abandoned);
             match?.Dispose();
+            if (match != null) Volatile.Write(ref _trimDue, true);
             return null;
         }
 
@@ -1087,7 +1105,7 @@ namespace Simulation
                 entry.Deciding.Clear();
                 entry.OutOfTime.Clear();
             }
-            int version = match.Record.Version;
+            (int version, int mover) = match.LastMove();
             foreach (int seat in entry.Deciding.Keys.Where(s => !waiting.Contains(s)).ToList())
             {
                 entry.Deciding.Remove(seat);
@@ -1096,7 +1114,9 @@ namespace Simulation
             TimeSpan limit = entry.Room.DecisionSeconds * _rules.DecisionUnit;
             foreach (int seat in waiting)
             {
-                if (!entry.Deciding.TryGetValue(seat, out var clock) || clock.version != version) entry.Deciding[seat] = clock = (now, version);
+                // A seat's clock starts when the game begins to wait on it and again with each of its own moves (another
+                // seat's move, an answer to a trade or a discard, doesn't give it more time)
+                if (!entry.Deciding.TryGetValue(seat, out var clock) || clock.version != version && mover == seat) entry.Deciding[seat] = clock = (now, version);
                 if (limit > TimeSpan.Zero && desired[seat] == SeatKind.Human && now - clock.since > limit) entry.OutOfTime.Add(seat);
             }
             foreach (int seat in entry.OutOfTime) desired[seat] = entry.Room.Bots;
@@ -1111,7 +1131,8 @@ namespace Simulation
             lock (_lock)
             {
                 (match, id) = (entry.Match, entry.MatchId);
-                if (match == null || id == null || now - entry.SavedAt < _checkpoint) return;
+                // A game that has ended is saved at once, a running one every checkpoint's time
+                if (match == null || id == null || now - entry.SavedAt < _checkpoint && !match.HasEnded) return;
                 if (match.Record.Version == entry.SavedVersion) return;
                 entry.SavedVersion = match.Record.Version;
                 entry.SavedAt = now;
@@ -1167,6 +1188,18 @@ namespace Simulation
                         // A room whose tick failed stays as it was, the others go on, and the next tick tries again
                     }
                 }
+                // Memory back to the system once no game runs any more (after one went), at most every few minutes
+                if (Volatile.Read(ref _trimDue) && now - _trimmed >= _trimInterval)
+                {
+                    bool running;
+                    lock (_lock) running = _rooms.Values.Any(e => e.Match is Match m && !m.HasEnded);
+                    if (!running)
+                    {
+                        Volatile.Write(ref _trimDue, false);
+                        _trimmed = now;
+                        _trim();
+                    }
+                }
                 // Who played the games that ended long enough ago goes, once an hour
                 if (_log != null && now - _pruned > TimeSpan.FromHours(1))
                 {
@@ -1202,6 +1235,7 @@ namespace Simulation
             ClosePages(entry, _ => true, reason ?? "This game closed.");
             if (match != null) Retire(id, match, end);
             match?.Dispose();
+            if (match != null) Volatile.Write(ref _trimDue, true);
             return true;
         }
 
@@ -1343,14 +1377,12 @@ namespace Simulation
         public JsonObject Matches(string? before, int limit)
         {
             if (_log == null) return new JsonObject { ["matches"] = new JsonArray(), ["more"] = false, ["playerDataDays"] = _config.PlayerDataDays, ["enabled"] = false };
-            JsonObject list = _log.List(before, limit, IsLive);
+            // The running games first, then the list: the log's lock is never taken inside this host's or the other way round
+            HashSet<string> live;
+            lock (_lock) live = [.. _rooms.Values.Select(e => e.MatchId).OfType<string>()];
+            JsonObject list = _log.List(before, limit, live.Contains);
             list["enabled"] = true;
             return list;
-        }
-
-        private bool IsLive(string id)
-        {
-            lock (_lock) return _rooms.Values.Any(e => e.MatchId == id);
         }
 
         /// <summary>

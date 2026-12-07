@@ -30,8 +30,13 @@ namespace Simulation
         /// <summary>
         /// The message a page or client gets: {"type": "chat", "messages": [...]}, oldest first
         /// </summary>
-        public static string Message(IEnumerable<ChatLine> lines) =>
-            new JsonObject { ["type"] = "chat", ["messages"] = new JsonArray([.. lines.Select(l => (JsonNode)l.ToJson())]) }.ToJsonString();
+        public static string Message(IEnumerable<ChatLine> lines, bool backlog = false)
+        {
+            JsonObject message = new() { ["type"] = "chat", ["messages"] = new JsonArray([.. lines.Select(l => (JsonNode)l.ToJson())]) };
+            // The recent lines a newcomer gets, which came before (an announcement among them isn't news any more)
+            if (backlog) message["backlog"] = true;
+            return message.ToJsonString();
+        }
     }
 
     /// <summary>

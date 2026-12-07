@@ -65,3 +65,11 @@ export function logRows(lines) {
   }
   return rows;
 }
+
+// The server process in a line: its memory in use, the GC's heap and what it holds, how long it runs
+export function serverText(server) {
+  const size = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+  const minutes = Math.round(server.uptimeMinutes);
+  const up = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+  return `${size(server.memoryMB)} in use (GC heap ${size(server.gcHeapMB)}, ${size(server.gcCommittedMB)} committed), up ${up}`;
+}

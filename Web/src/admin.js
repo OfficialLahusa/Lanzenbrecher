@@ -4,7 +4,7 @@
 // first, each with its save file to open in the C# client and its moves. The token stays in this tab's session storage
 // only. Every name comes from a visitor, so all text is set as text, never as HTML.
 
-import { duration, seatLabels, resultText, endLabel, saveFileName, logRows } from "./adminlogic.js";
+import { duration, seatLabels, resultText, endLabel, saveFileName, logRows, serverText } from "./adminlogic.js";
 
 const TokenKey = "lanzenbrecher.admin";
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
@@ -14,6 +14,7 @@ const login = document.getElementById("login");
 const controls = document.getElementById("controls");
 const levels = document.getElementById("levels");
 const paused = document.getElementById("paused");
+const machine = document.getElementById("machine");
 const LevelLabels = { easy: "Easy", medium: "Medium", hard: "Hard" };
 // The settings last shown, so the checkboxes are only rebuilt when they changed
 let shownSettings = null;
@@ -62,10 +63,18 @@ function room(r) {
   // Ways in for the admin: join as anyone does (a free seat in the lobby), watch, or watch unseen (a ticket for once), and
   // the links to hand to others
   const open = (path) => window.open(path, "_blank", "noopener");
-  const copy = (button, text) => navigator.clipboard.writeText(text).then(() => {
-    button.textContent = "Copied";
-    setTimeout(() => (button.textContent = button.dataset.label), 1500);
-  });
+  // The clipboard needs a secure page (https or this computer); elsewhere the link to copy by hand
+  const copy = (button, text) => {
+    const shown = () => setTimeout(() => (button.textContent = button.dataset.label), 1500);
+    if (!navigator.clipboard) {
+      prompt("Copy the link:", text);
+      return;
+    }
+    navigator.clipboard.writeText(text).then(() => {
+      button.textContent = "Copied";
+      shown();
+    }, () => prompt("Copy the link:", text));
+  };
   const action = (label, onClick) => {
     const b = el("button", "quiet", label);
     b.dataset.label = label;
@@ -73,10 +82,14 @@ function room(r) {
     return b;
   };
   const unseen = action("Watch unseen", async () => {
+    // The tab opens with the click (a browser may block one opened after waiting for the server), the link follows
+    const tab = window.open("about:blank", "_blank");
     try {
       const { link } = await call("POST", `/api/admin/rooms/${r.code}/watch`);
-      open(link);
+      if (tab) tab.location.href = link;
+      else open(link);
     } catch (error) {
+      tab?.close();
       status.className = "sub error";
       status.textContent = error.message;
     }
@@ -173,7 +186,12 @@ async function download(id, button) {
   }
 }
 
+let loadingGames = false;
 async function refreshGames(more = false) {
+  // One list at a time: a second click while the first loads would add its rows twice
+  if (loadingGames) return;
+  loadingGames = true;
+  gamesMore.disabled = true;
   try {
     const query = more && oldest ? `?before=${encodeURIComponent(oldest)}` : "";
     const list = await call("GET", `/api/admin/matches${query}`);
@@ -196,6 +214,9 @@ async function refreshGames(more = false) {
     games.hidden = false;
     gamesNote.className = "note error";
     gamesNote.textContent = error.message;
+  } finally {
+    loadingGames = false;
+    gamesMore.disabled = false;
   }
 }
 
@@ -213,10 +234,11 @@ async function call(method, path, body) {
 
 async function refresh() {
   try {
-    const { rooms, settings } = await call("GET", "/api/admin/rooms");
+    const { rooms, settings, server } = await call("GET", "/api/admin/rooms");
     status.className = "sub";
     status.textContent = (rooms.length === 0 ? "No rooms are open." : `${rooms.length} room${rooms.length === 1 ? "" : "s"} open, updated ${new Date().toLocaleTimeString()}.`)
       + (settings.paused ? " Maintenance mode is on." : "");
+    if (server) machine.textContent = serverText(server);
     showSettings(settings);
     list.replaceChildren(...rooms.map(room));
   } catch (error) {

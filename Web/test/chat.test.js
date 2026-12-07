@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeLines, chatRow, chatPlacement, MaxLines, opensChat, isFresh } from "../src/chat.js";
+import { mergeLines, chatRow, chatPlacement, MaxLines, opensChat } from "../src/chat.js";
 
 const line = (text, extra = {}) => ({ kind: "player", member: "m1", name: "Ada", seat: 0, text, at: "2026-12-08T01:00:00Z", ...extra });
 
@@ -56,10 +56,4 @@ test("Enter opens the chat unless something else takes the keys", () => {
   assert.equal(opensChat({ key: "Enter" }, { typing: false, menu: false, dialog: true }), false);
   assert.equal(opensChat({ key: "Enter", repeat: true }, { typing: false, menu: false, dialog: false }), false);
   assert.equal(opensChat({ key: "a" }, { typing: false, menu: false, dialog: false }), false);
-});
-
-test("only a fresh announcement shows over the screen, not one among the recent lines of a page that comes in", () => {
-  const now = Date.parse("2026-12-08T02:00:00Z");
-  assert.equal(isFresh({ at: "2026-12-08T01:59:50Z" }, now), true);
-  assert.equal(isFresh({ at: "2026-12-08T01:59:40Z" }, now), false);
 });

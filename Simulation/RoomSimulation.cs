@@ -121,6 +121,8 @@ namespace Simulation
         /// announcement (shown over the screen for a while)
         /// </summary>
         public List<ChatLine> Chat { get; } = [];
+        // Every line that came, also those the list no longer keeps
+        public int ChatReceived { get; private set; }
 
         /// <summary>
         /// The ended game's save file the server sent last (its file name and text), after RequestSave, and how many came
@@ -129,6 +131,7 @@ namespace Simulation
         public int SaveVersion { get; private set; }
 
         private sealed record SaveMessage(string Name, string Text);
+        private sealed record ChatMessage(ChatLine[] Lines, bool Backlog);
         public int ChatVersion { get; private set; }
         public ChatLine? LastAnnouncement { get; private set; }
         // When it came, by this computer's clock
@@ -308,11 +311,12 @@ namespace Simulation
                         ReceivedSave = (save.Name, save.Text);
                         SaveVersion++;
                         continue;
-                    case ChatLine[] lines:
+                    case ChatMessage(ChatLine[] lines, bool backlog):
                         Chat.AddRange(lines);
+                        ChatReceived += lines.Length;
                         if (Chat.Count > MaxChatLines) Chat.RemoveRange(0, Chat.Count - MaxChatLines);
-                        // Only a fresh announcement (by the server's clock), not one among the recent lines after joining
-                        if (lines.LastOrDefault(l => l.Kind == ChatLine.Announcement && DateTime.UtcNow - l.At < TimeSpan.FromSeconds(15)) is ChatLine announcement)
+                        // Only an announcement that comes now, not one among the recent lines after joining
+                        if (!backlog && lines.LastOrDefault(l => l.Kind == ChatLine.Announcement) is ChatLine announcement)
                         {
                             LastAnnouncement = announcement;
                             AnnouncementCameAt = DateTime.UtcNow;
@@ -359,7 +363,9 @@ namespace Simulation
                             case "room": _incoming.Enqueue(RoomInfo.Parse(json!["room"]!)); break;
                             case "error": _incoming.Enqueue(new RoomRefusal((string?)json!["message"] ?? "Refused.")); break;
                             case "joined": break;
-                            case "chat": _incoming.Enqueue(json!["messages"]!.AsArray().Select(l => ChatLine.Parse(l!)).ToArray()); break;
+                            case "chat":
+                                _incoming.Enqueue(new ChatMessage([.. json!["messages"]!.AsArray().Select(l => ChatLine.Parse(l!))], (bool?)json["backlog"] ?? false));
+                                break;
                             case "save": _incoming.Enqueue(new SaveMessage(Path.GetFileName((string?)json!["name"] ?? "lanzenbrecher.yaml"), (string?)json["text"] ?? "")); break;
                             default: _incoming.Enqueue(Protocol.DeserializeEvent(text)); break;
                         }

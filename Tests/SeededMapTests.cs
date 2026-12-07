@@ -32,6 +32,25 @@ namespace Tests
             string.Join(";", board.Map.Values.Select(t => $"{t.X},{t.Y},{t.Type},{t.Number}")) + "|" + string.Join(";", board.Ports.Select(p => $"{p.AnchorTileX},{p.AnchorTileY},{p.Type}"));
 
         [Fact]
+        public void TheRandomMapsOfASeededGameStayTheOnesTheyWere()
+        {
+            // The maps GenerateRandomClassic made from the thread's seeded numbers before the seeded maps came (600 of them,
+            // with the next number after each): data sets and games rebuild their maps from these seeds
+            System.Text.StringBuilder dump = new();
+            for (int seed = 1; seed <= 300; seed++)
+                foreach (bool center in new[] { false, true })
+                {
+                    TestUtil.Seed(seed);
+                    Board b = MapGenerator.GenerateRandomClassic(center);
+                    dump.Append(string.Join(";", b.Map.Values.Select(t => $"{t.X},{t.Y},{t.Type},{t.Number}")) + "|"
+                        + string.Join(";", b.Ports.Select(p => $"{p.AnchorTileX},{p.AnchorTileY},{p.AnchorDirection},{p.Type}")) + "|" + b.Robber?.X + "," + b.Robber?.Y
+                        + "|" + Utils.Random.Next(1000000) + "\n");
+                }
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dump.ToString()))).ToLowerInvariant();
+            Assert.Equal("363094d16458f0fb94456ab09d6a129beb0bc215828cc95280180f5fb0d964ef", hash);
+        }
+
+        [Fact]
         public void TheSameSeedGivesTheSameMapAndTheDesertGoesToTheCenterOnRequest()
         {
             Assert.Equal(Fingerprint(MapGenerator.GenerateSeededClassic(1234)), Fingerprint(MapGenerator.GenerateSeededClassic(1234)));

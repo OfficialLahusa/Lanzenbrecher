@@ -245,6 +245,41 @@ namespace Tests
         }
 
         [Fact]
+        public async Task AFinishedGameKeepsItsEndWhenItsRoomSavesItAgainLater()
+        {
+            (SnapshotEvent game, _) = Game(5);
+            await using MatchLog log = new(_dir, Month);
+            string id = log.Begin(T0, "K7QX4", discord: false, SeatKind.PIMCEasy, Seats, Players);
+            log.Record(id, game, T0.AddMinutes(20), null);
+            // Its room goes back to the lobby half an hour later, which saves it once more
+            log.Record(id, game, T0.AddMinutes(50), MatchLog.Abandoned);
+            await log.FlushAsync();
+            JsonNode match = log.List(null, 10, _ => false)["matches"]![0]!;
+            Assert.Equal(MatchLog.Finished, (string?)match["end"]);
+            Assert.Equal(T0.AddMinutes(20), DateTime.Parse((string)match["ended"]!).ToUniversalTime());
+        }
+
+        [Fact]
+        public async Task FilesOfNoKnownGameGoOnceTheyAreAsOldAsThePlayerData()
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, "2026-11"));
+            string orphan = Path.Combine(_dir, "2026-11", "20261101-101010-1234.players.json");
+            string half = Path.Combine(_dir, "2026-11", "20261101-101010-5678.json.tmp");
+            string recent = Path.Combine(_dir, "2026-11", "20261130-101010-1234.players.json");
+            foreach (string file in new[] { orphan, half, recent }) await File.WriteAllTextAsync(file, "{\"room\": \"K7QX4\", \"players\": []}");
+            File.SetLastWriteTimeUtc(orphan, T0 - Month - TimeSpan.FromDays(1));
+            File.SetLastWriteTimeUtc(half, T0 - Month - TimeSpan.FromDays(1));
+            File.SetLastWriteTimeUtc(recent, T0 - TimeSpan.FromDays(3));
+            await using MatchLog log = new(_dir, Month);
+            log.Prune(T0);
+            await log.FlushAsync();
+            Assert.False(File.Exists(orphan));
+            Assert.False(File.Exists(half));
+            // Younger than the player data's time it stays (its summary may still be on its way)
+            Assert.True(File.Exists(recent));
+        }
+
+        [Fact]
         public async Task NamesThatArentTheLogsOwnRecordsFindNothing()
         {
             await using MatchLog log = new(_dir, Month);

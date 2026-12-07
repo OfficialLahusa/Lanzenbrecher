@@ -346,7 +346,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       shownDismissed = UIState.endDismissed;
       onEndScreen?.();
     }
-    onFrame?.(view, window.devicePixelRatio || 1, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog) });
+    onFrame?.(view, window.devicePixelRatio || 1, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog), end: Boolean(view.end) && !UIState.endDismissed });
   };
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves

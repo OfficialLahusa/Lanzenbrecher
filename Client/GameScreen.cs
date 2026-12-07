@@ -1108,7 +1108,7 @@ namespace Client
         // save dialog says
         private bool _awaitingSave;
         private (string Name, string Text)? _pendingSave;
-        private int _saveSeen;
+        private int _saveSeen, _saveErrors;
 
         /// <summary>
         /// Saves the game: in a room the server's file of the ended game (asked for here, written once it comes), otherwise
@@ -1119,6 +1119,7 @@ namespace Client
             if (_sim is RoomSimulation room)
             {
                 _saveSeen = room.SaveVersion;
+                _saveErrors = room.Errors.Count;
                 _awaitingSave = true;
                 room.RequestSave();
                 return;
@@ -1137,7 +1138,8 @@ namespace Client
                 _pendingSave = save;
                 _openSaveModal = true;
             }
-            else if (!room.IsConnected) _awaitingSave = false;
+            // A refusal (asked again too soon, the file couldn't be made) or a lost connection ends the wait
+            else if (!room.IsConnected || room.Errors.Count > _saveErrors) _awaitingSave = false;
         }
 
         public void WriteSaveFile(string filepath)

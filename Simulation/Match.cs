@@ -161,6 +161,14 @@ namespace Simulation
         public bool IsAgentThinking => _runner?.IsThinking ?? false;
 
         /// <summary>
+        /// The record's version and the seat that made its last move (-1 for none or an edit), read together under the lock
+        /// </summary>
+        public (int version, int seat) LastMove()
+        {
+            lock (_lock) return (Record.Version, Record.History.Count > 0 && Record.History[^1].Action is Common.Actions.Action last ? last.PlayerIndex : -1);
+        }
+
+        /// <summary>
         /// Whether the game has ended, read under the match's lock (the agents move on their own thread)
         /// </summary>
         public bool HasEnded

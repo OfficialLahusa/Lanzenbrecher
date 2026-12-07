@@ -19,6 +19,7 @@ namespace Client
         // Enter asked for the field; the compact chat is open; the chat lines seen (for the unread count and the scroll)
         private bool _chatFocus, _chatOpen, _chatActive;
         private int _chatSeen = -1, _chatUnread;
+        private RoomSimulation? _chatRoom;
         private const float ChatMinHeight = 120, ChatInputHeight = 36;
         private static readonly Color ChatGold = new(255, 226, 122);
 
@@ -66,10 +67,16 @@ namespace Client
         // Lines that came while the chat wasn't shown count as unread, for the compact button
         private void CountUnread(RoomSimulation room, bool shown)
         {
-            if (_chatSeen < 0) _chatSeen = room.Chat.Count;
+            // A new room starts the count over, from the lines it brought already
+            if (_chatRoom != room)
+            {
+                _chatRoom = room;
+                _chatSeen = room.ChatReceived;
+                _chatUnread = 0;
+            }
             if (shown) _chatUnread = 0;
-            else if (room.ChatVersion != _chatSeen) _chatUnread += Math.Max(1, room.ChatVersion - _chatSeen);
-            _chatSeen = room.ChatVersion;
+            else _chatUnread += room.ChatReceived - _chatSeen;
+            _chatSeen = room.ChatReceived;
         }
 
         /// <summary>

@@ -225,11 +225,13 @@ export function startRooms(canvas, config, discord) {
   ctx.lobbyMap = null;
   ctx.ui = { menu: false, dialog: false };
   window.addEventListener("keydown", (event) => {
-    const typing = event.target instanceof Element && Boolean(event.target.closest("input, textarea, [contenteditable]"));
-    if (ctx.room && opensChat(event, { typing, ...(ctx.game?.latest && ctx.room.phase === "playing" ? ctx.ui : { menu: false, dialog: false }) })) {
+    // From the page itself or the game's canvas only: Enter on a button, a link or a field is theirs
+    const target = event.target;
+    const free = target === document.body || target === document.documentElement || target instanceof HTMLCanvasElement;
+    const typing = target instanceof Element && Boolean(target.closest("input, textarea, [contenteditable]"));
+    if (free && ctx.room && opensChat(event, { typing, ...(ctx.game?.latest && ctx.room.phase === "playing" ? ctx.ui : { menu: false, dialog: false }) })
+      && ctx.chat.focus())
       event.preventDefault();
-      ctx.chat.focus();
-    }
   });
   root.style.setProperty("--board", `url("${ctx.art.board}")`);
   window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
@@ -237,7 +239,9 @@ export function startRooms(canvas, config, discord) {
   if (discord) startDiscord(ctx);
   // A room's link with a name known from before goes straight in (a reload, or the next game with the same friends)
   // An admin's link to watch unseen (its ticket, good once) goes straight in, without a name
-  else if (config.room && ctx.ticket) openRoom(ctx, { type: "hello", room: config.room, ticket: ctx.ticket }, (m) => showFailure(ctx, m));
+  else if (config.room && ctx.ticket) openRoom(ctx, { type: "hello", room: config.room, ticket: ctx.ticket }, (m) => showUnseenOver(ctx, config.room, m));
+  // A page that watched unseen (reloaded, or its connection gone): a watch link works once, so it doesn't go in as anyone
+  else if (config.room && query.has("unseen")) showUnseenOver(ctx, config.room);
   else if (config.room && name) openRoom(ctx, { type: "hello", room: config.room, name, secret: guestSecret(), watch: ctx.watch }, (m) => showJoin(ctx, config.room, m));
   else if (config.room) showJoin(ctx, config.room);
   else showStart(ctx);
@@ -384,7 +388,8 @@ function openRoom(ctx, hello, back) {
         ctx.link = data.link;
         // The link of the room in the address bar, to share and to come back to (Discord's frame keeps its own); an admin's
         // ticket is used up, so it leaves the address
-        if (!ctx.discord && (location.pathname !== `/${data.code}` || ctx.ticket)) history.replaceState(null, "", `/${data.code}${ctx.watch ? "?watch" : ""}`);
+        if (!ctx.discord && (location.pathname !== `/${data.code}` || ctx.ticket))
+          history.replaceState(null, "", `/${data.code}${ctx.ticket ? "?unseen" : ctx.watch ? "?watch" : ""}`);
         break;
       case "room":
         // Taken: the server sends the next view only now
@@ -398,7 +403,7 @@ function openRoom(ctx, hello, back) {
         showRoom(ctx);
         break;
       case "chat":
-        ctx.chat.add(data.messages ?? []);
+        ctx.chat.add(data.messages ?? [], data.backlog === true);
         break;
       case "save":
         deliverSave(ctx, data.name, data.text);
@@ -413,7 +418,7 @@ function openRoom(ctx, hello, back) {
             ctx.ui = ui;
             if (ctx.room?.phase !== "playing" || !ctx.root.hidden) return;
             if (ui.menu) ctx.chat.hide();
-            else ctx.chat.float(view, dpr);
+            else ctx.chat.float(view, dpr, ui.dialog || ui.end);
           };
           if (ctx.room) ctx.game.room(ctx.room);
         }
@@ -467,19 +472,21 @@ function deliverSave(ctx, name, text) {
     showMessage(`Saved as ${name}. Open it in the C# client with Load game.`, { passing: true });
     return;
   }
+  document.querySelector(".save-box")?.remove();
   const box = el("div", "save-box");
   const area = el("textarea");
   area.readOnly = true;
   area.value = text;
   const copy = button("Copy", async () => {
     area.select();
+    let copied = false;
     try {
       await navigator.clipboard.writeText(text);
-      copy.textContent = "Copied";
+      copied = true;
     } catch {
-      document.execCommand?.("copy");
-      copy.textContent = "Copied";
+      copied = document.execCommand?.("copy") === true;
     }
+    copy.textContent = copied ? "Copied" : "Select all and copy it";
   }, "primary");
   const close = button("Close", () => box.remove());
   box.append(el("div", "save-title", "The game's save file"),
@@ -487,7 +494,18 @@ function deliverSave(ctx, name, text) {
   document.body.append(box);
 }
 
+// The end of watching unseen (a ticket used or refused): a new look needs a new link from the admin page
+function showUnseenOver(ctx, code, reason = null) {
+  if (!ctx.discord) history.replaceState(null, "", `/${code}?unseen`);
+  const fresh = el("a", null, "Open a new game");
+  fresh.href = "/";
+  screen(ctx, brand(ctx), el("h2", "center", `Game #${code}`),
+    el("p", "lead center", reason ?? "You watched this game unseen. A watch link works once: for another look, open a new one from the admin page."),
+    el("div", "foot", null, fresh));
+}
+
 function showGone(ctx, reason) {
+  clearInterval(ctx.staleTimer);
   const fresh = el("a", null, "Open a new game");
   fresh.href = "/";
   screen(ctx, brand(ctx), el("h2", "center", ctx.room ? `Game #${ctx.room.code}` : "The game"),
@@ -513,18 +531,20 @@ function showRoom(ctx) {
   }
   ctx.root.hidden = true;
   ctx.game.setActive(true);
+  clearInterval(ctx.staleTimer);
   const ended = ctx.game.latest.end != null;
   const isHost = room.host === room.you;
   // Under the board once the end screen is closed (the end screen has the same way on)
   ctx.extra.hidden = !endBar(ended, ctx.game.endDismissed);
   if (ended) {
-    const closing = staleNotice(room, ctx.roomAt ?? performance.now(), performance.now());
-    ctx.extra.replaceChildren(isHost
+    // A quiet room's notice under the board, counting down, with the way to keep it open (not for an unseen admin)
+    const text = () => staleNotice(room, ctx.roomAt ?? performance.now(), performance.now());
+    const closing = text() ? el("span", null, text()) : null;
+    if (closing) ctx.staleTimer = setInterval(() => (closing.textContent = text() ?? ""), 1000);
+    ctx.extra.replaceChildren(...[isHost
       ? button("Back to the lobby", () => send(ctx, { type: "room", do: "lobby" }))
       : el("span", null, "The host takes everyone back to the lobby for the next game."), button("Save game", () => askSave(ctx), "quiet"),
-      closing ? button("Keep it open", () => send(ctx, { type: "room", do: "keep" }), "quiet") : null);
-    // A quiet room's notice over the board while its game has ended
-    if (closing) showMessage(closing, { passing: true });
+      closing, closing && !room.unseen ? button("Keep it open", () => send(ctx, { type: "room", do: "keep" }), "quiet") : null].filter(Boolean));
   }
 }
 
@@ -608,16 +628,14 @@ function showLobby(ctx) {
     controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}. Decision time: ${time}.${room.locked ? " The room is locked." : ""}`));
   }
 
-  const chatSlot = el("div", "chat-slot");
   // The room's map: the host changes it here, the others see it (the same element through the lobby's redraws)
   const sendMap = (map) => send(ctx, { type: "room", do: "map", seed: map.seed, centerDesert: map.centerDesert });
   if (room.map) {
     if (!ctx.lobbyMap) ctx.lobbyMap = createMapPicker(room.map, null, { small: true });
     ctx.lobbyMap.set(room.map, model.isHost, model.isHost ? sendMap : null);
   }
-  const mapFocused = ctx.lobbyMap?.element.contains(document.activeElement) ? document.activeElement : null;
-  const restoreFocus = ctx.chat.saveFocus();
-  screen(ctx,
+  const shell = lobbyShell(ctx);
+  shell.top.replaceChildren(...[
     brand(ctx, "brand"),
     el("h2", null, `Game #${room.code}`),
     el("p", "lead", model.status),
@@ -625,12 +643,22 @@ function showLobby(ctx) {
     el("div", "section", "Invite"), invite,
     el("div", "section", "Seats"), ...seats,
     watchers.length ? el("div", "section", "Watching") : null, ...watchers,
-    el("div", "section", "Game"), controls,
-    ctx.lobbyMap ? el("div", "section", "Map") : null, ctx.lobbyMap?.element ?? null,
-    model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null,
-    el("div", "section", "Chat"), chatSlot,
-    legalLinks(ctx));
+    el("div", "section", "Game"), controls].filter(Boolean));
+  if (ctx.lobbyMap && ctx.lobbyMap.element.parentNode !== shell.mapSlot) shell.mapSlot.append(ctx.lobbyMap.element);
+  shell.mapTitle.hidden = shell.mapSlot.hidden = !ctx.lobbyMap;
+  shell.start.replaceChildren(...(model.isHost ? [button("Start the game", () => command("start"), "primary wide", !model.canStart)] : []));
+}
+
+// The lobby's panel: its changing part drawn anew with every view of the room, the map and the chat kept in place, so a
+// seed or a line being typed (and a phone's keyboard) stay through the redraws
+function lobbyShell(ctx) {
+  const shell = ctx.shell;
+  if (shell && shell.code === ctx.room.code && ctx.root.firstChild === shell.panel && !ctx.root.hidden) return shell;
+  const top = el("div"), mapTitle = el("div", "section", "Map"), mapSlot = el("div"), start = el("div"), chatSlot = el("div", "chat-slot");
+  const panel = el("div", "panel", null, top, mapTitle, mapSlot, start, el("div", "section", "Chat"), chatSlot, legalLinks(ctx));
+  ctx.root.hidden = false;
+  ctx.root.replaceChildren(panel);
+  ctx.shell = { code: ctx.room.code, panel, top, mapTitle, mapSlot, start };
   ctx.chat.dock(chatSlot);
-  restoreFocus();
-  mapFocused?.focus();
+  return ctx.shell;
 }

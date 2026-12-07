@@ -83,7 +83,16 @@ namespace Simulation
                         || Path.GetFileName(file) != $"{id}.json")
                         continue;
                     string playersFile = PathOf(id, ".players.json");
-                    JsonObject? players = File.Exists(playersFile) ? JsonNode.Parse(File.ReadAllText(playersFile)) as JsonObject : null;
+                    JsonObject? players = null;
+                    try
+                    {
+                        players = File.Exists(playersFile) ? JsonNode.Parse(File.ReadAllText(playersFile)) as JsonObject : null;
+                    }
+                    catch (Exception e)
+                    {
+                        // Who played can't be read: the game counts without them, and the file goes with the next pruning
+                        Console.WriteLine($"Match log: could not read who played {id}: {e.Message}");
+                    }
                     if ((string?)summary["end"] == Running)
                     {
                         summary["end"] = Interrupted;
@@ -146,8 +155,9 @@ namespace Simulation
                     ["players"] = new JsonArray([.. players.OrderBy(p => p.Seat).Select(p => (JsonNode)new JsonObject { ["seat"] = p.Seat, ["name"] = p.Name, ["discord"] = p.Discord })]),
                 };
                 _items[id] = new Item(id, summary, people);
-                Queue(WriteText(PathOf(id, ".players.json"), people.ToJsonString()));
+                // The summary first: a players file without one would never be found again to be deleted
                 Queue(WriteText(PathOf(id, ".json"), summary.ToJsonString()));
+                Queue(WriteText(PathOf(id, ".players.json"), people.ToJsonString()));
             }
             return id;
         }
@@ -169,7 +179,8 @@ namespace Simulation
                 // A checkpoint taken before the game's end may come after it: the end stays
                 if (end == Running && (string?)summary["end"] != Running) return;
                 summary["updated"] = Time(now);
-                summary["ended"] = end == Running ? null : Time(now);
+                // The end stays when the game is saved again later (its room going back to the lobby or closing)
+                summary["ended"] = end == Running ? null : summary["ended"]?.DeepClone() ?? Time(now);
                 summary["end"] = end;
                 summary["rounds"] = state.Turn.RoundCounter;
                 summary["points"] = new JsonArray([.. state.Players.Select(p => (JsonNode)(int)p.VictoryPoints.Total)]);
@@ -183,12 +194,29 @@ namespace Simulation
         }
 
         /// <summary>
-        /// Deletes who played the games that ended longer ago than the player data's time (a running game keeps them). How
-        /// many games lost them
+        /// Deletes who played the games that ended longer ago than the player data's time (a running game keeps them), and
+        /// files of that age that belong to no game the log knows (a players file whose summary never got written, a file
+        /// left half written). How many games lost who played them
         /// </summary>
         public int Prune(DateTime now)
         {
             int pruned = 0;
+            foreach (string file in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories))
+            {
+                string name = Path.GetFileName(file);
+                bool stray = name.EndsWith(".tmp", StringComparison.Ordinal);
+                if (name.EndsWith(".players.json", StringComparison.Ordinal))
+                {
+                    string id = name[..^".players.json".Length];
+                    lock (_lock) stray = !_items.TryGetValue(id, out Item? known) || known.Players == null;
+                }
+                if (!stray || now - File.GetLastWriteTimeUtc(file) <= _playerData) continue;
+                Queue(() =>
+                {
+                    File.Delete(file);
+                    return Task.CompletedTask;
+                });
+            }
             lock (_lock)
             {
                 foreach (Item item in _items.Values)

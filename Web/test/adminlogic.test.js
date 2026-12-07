@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { duration, seatLabels, resultText, endLabel, saveFileName, logRows, cssColor } from "../src/adminlogic.js";
+import { duration, seatLabels, resultText, endLabel, saveFileName, logRows, cssColor, serverText } from "../src/adminlogic.js";
 
 const game = {
   id: "20261208-001234-abcd", started: "2026-12-08T00:12:34.0000000Z", updated: "2026-12-08T00:55:04.0000000Z",
@@ -68,4 +68,9 @@ test("the moves' lines: a round header as a heading, a sentence as its colored p
   ]);
   assert.equal(cssColor([10, 20, 30, 51]), "rgba(10, 20, 30, 0.2)");
   assert.equal(cssColor(undefined), "inherit");
+});
+
+test("the server process in a line: memory, the GC's heap and its committed memory, uptime", () => {
+  assert.equal(serverText({ memoryMB: 3172, gcHeapMB: 812, gcCommittedMB: 2048, uptimeMinutes: 164 }), "3.1 GB in use (GC heap 812 MB, 2.0 GB committed), up 2 h 44 min");
+  assert.equal(serverText({ memoryMB: 380, gcHeapMB: 40, gcCommittedMB: 120, uptimeMinutes: 5 }), "380 MB in use (GC heap 40 MB, 120 MB committed), up 5 min");
 });

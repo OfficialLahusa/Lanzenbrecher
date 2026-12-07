@@ -2,7 +2,7 @@
 - Projekt in Lanzenbrecher umbenannt (2026-11-09; vorher Hexfarer, davor CatanSim; CATAN ist Marke der CATAN GmbH), überall umgestellt, alte Namen werden nicht mehr gelesen (nur Auswertungen erkennen alte Ergebnisse als Hexfarer)
 	- Cloudflare eingerichtet (2026-12-06): lanzenbrecher.de mit DNSSEC, hexfarer.dev und hexfarer.com per 301 auf lanzenbrecher.de, Email Routing für contact@lanzenbrecher.de (Senden offen)
 	- Website/ als Worker-Assets (wrangler.jsonc) auf lanzenbrecher.de, das Spiel unter play.lanzenbrecher.de per Cloudflare Tunnel, Access vor /admin. Dienst, Konfiguration und Schritte in Server/deploy
-	- Dringend: Impressum, Datenschutzerklärung und Nutzungsbedingungen (die letzten beiden auch englisch, /privacy und /terms) mit einem Generator oder fachlich prüfen. Die Angaben kommen aus den Build-Variablen der Cloudflare-Builds
+	- Dringend: Impressum, Datenschutzerklärung und Nutzungsbedingungen (die letzten beiden auch englisch, /privacy und /terms) mit einem Generator oder fachlich prüfen, seit 2026-12-08 mit Spielprotokoll, Chat und unsichtbarem Zuschauen. Die Angaben kommen aus den Build-Variablen der Cloudflare-Builds
 	- Icon A gewählt (der Ritter ganz im Hex), Favicons auf lanzenbrecher.de und play.lanzenbrecher.de, Credit im README, Discord-Artwork hochgeladen (2026-12-07). `python tools/make_icons.py --art DIR` schreibt App-Icon und Artwork. Offen: Icon auf Hugging Face
 - README deutlich kürzen, Zusatzinfos ggf. anderswohin auslagern
 - Save Files auch mit Handel vollständig, alte Dateien laden richtig => keine neue Version nötig
@@ -39,6 +39,9 @@
 		- Der C#-Client spielt in den Räumen mit (2026-12-07): Play online im Menü öffnet eine Partie oder tritt per Code oder Einladungslink bei, Lobby wie auf der Seite, die Partie mit dem ganzen Client. Der Server nimmt eine Verbindung ohne Origin als Client (Gast wie im Browser, Events der Partie wie auf /match, nur Züge des eigenen Sitzes). Sitze zeigen in Räumen die Namen der Mitglieder
 		- Offen: Speicher des Raum-Servers (Scratch-Server 5,8 GB nach einer Stunde mit wenigen Partien, Produktion 1,5 GB nach vier Stunden), Müll des Server-GC oder behaltene Partien und Bäume?
 		- Admin-Seite spart Ressourcen: Bot-Stufen für Spieler abschaltbar (laufende Partien wechseln mit), neue Partien pausierbar, alle Lobbys oder alle Räume schließen, in server.json gespeichert
+		- Nacht 2026-12-07/08 (Branch night-2026-12-07): Spielprotokoll für Admins (jede Partie mit Sitzen und Ergebnis, Speicherdatei für Load game im C#-Client, Zugliste, Namen und Raumcode nach 30 Tagen gelöscht, das Spiel selbst bleibt), Chat in Lobby und Partie für Seite, Activity und C#-Client (nur im Arbeitsspeicher, die letzten 50 Zeilen), Ankündigungen an alle Räume, Admins treten bei, schauen zu oder unsichtbar zu und kopieren Beitritts- und Zuschauer-Links
+		- Karte aus einem Seed (Mulberry32 auf Seite und Server gleich, Fixture mit sechs Karten), Vorschau vor dem Öffnen und in der Lobby, Wüste in der Mitte wählbar. Bedenkzeit pro Entscheidung (ohne Limit, 15 s bis 2 min, danach zieht der Bot). Räume ohne Partie schließen nach 30 Minuten Stille, 5 Minuten vorher mit Hinweis. Beendete Partien speichern alle am Tisch
+		- Handy: Tippen fängt Bauplätze auf 22 CSS-Pixel (vorher ~7), Selbsttest mit Finger (?selftest=touch) spielte eine ganze Partie ohne Fehler
 - Early Return in weitere Action Validation Checks einbauen, um so früh wie möglich zu failen
 - Kommentarsprache vereinheitlichen: nur TODO.md ist deutsch, alles andere (v. a. Code-Kommentare) englisch
 - Hidden Information (bisher sahen Agents alle Hände, VP-Karten und die Dev Bank, die Nets sind darauf trainiert)
@@ -317,7 +320,7 @@
 	- Offen: Bench als Headless-Kommandos (Builder-Checks, Statistik), mehrere Matches pro Server und Lobby
 	- Agent-Rolle des Servers wird zum Open Seat Agent: Open Seat Protocol (OSP, Bridges/PROTOCOL.md) über WebSocket bzw. stdin/stdout, eigene Bots (MCTS mit beliebigem Net) wie fremde über ihre Adapter; Voraussetzung: BeliefTracker nur aus Sichten und geschwärzten Zügen (bisher ungetestet), Client-Protokoll für Spieler, Zuschauer und Admins bleibt
 - Share Links: Klick öffnet direkt ein Replay, eine Position oder ein Match mit gegebener Konfiguration (Sitze, Regeln, Agents), z.B. per URL-Schema im Client oder Web-Client
-- Lobby-Chat für Netzwerkspiele: eigener Tab neben dem Log oder ins Log integriert
+- Chat auch für gehostete Netzwerkspiele (/match), in den Räumen umgesetzt
 - Bridges zu Catanatron und JSettlers in beide Richtungen: Nabe und Speichen über OSP (Ablauf von Catanatrons Bot-Protokoll, Koordinaten aus SGN, Regelsatz als Option), je Bot-Familie ein Adapter, je Schiedsrichter ein Treiber => jeder Bot unter jedem Schiedsrichter, gemischte Partien im Client verfolgen
 	- Lizenz: Repo bleibt vorerst ARR, nur die Adapter in eigenem Unterordner unter GPL-3.0 (eigene LICENSE, Satz im README); vorher Root-LICENSE mit ARR, sonst hält GitHub das ganze Repo für GPL; Kern und Adapter nur über die Prozessgrenze (JSON), kein Lanzenbrecher-Code in den Adaptern, Fremdcode nur als Abhängigkeit
 	- Regelsätze als Spieleinstellung: Catanatron-Regeln (kein Spielerhandel, Abwurf Karte für Karte, Bankmangel trifft alle, Sieg auch im fremden Zug, Zuglimit 1000 = Remis) neben den vollen Regeln; Agents deklarieren ihre Regelsätze, die Lobby bietet nur passende Sitze an
