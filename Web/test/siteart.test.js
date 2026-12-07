@@ -45,7 +45,7 @@ test("the header draws the board behind it, on wide screens and phones alike, la
 
 test("the emblem stands above the name and beside it on the legal pages, drawn at three times its largest size", () => {
   assert.match(page("index.html"), /<header class="hero">\s*<img class="emblem" src="img\/emblem.png" width="160" height="160" alt="">\s*<h1>Lanzenbrecher<\/h1>/);
-  for (const legal of ["impressum.html", "datenschutz.html"]) {
+  for (const legal of ["impressum.html", "datenschutz.html", "nutzungsbedingungen.html", "privacy.html", "terms.html"]) {
     assert.match(page(legal), /<a class="brand" href="\/"><img src="img\/emblem.png" width="40" height="40" alt="">Lanzenbrecher<\/a>/, legal);
   }
   const [width, height] = pngSize(readFileSync(join(website, "img", "emblem.png")));

@@ -129,10 +129,11 @@ function outLink(ctx, text, url) {
   return link;
 }
 
-// The imprint and the privacy notice, under every screen of the rooms
+// The imprint, the privacy notice and the terms of service (the last two in English, as the game), under every screen of
+// the rooms
 function legalLinks(ctx) {
   return el("div", "legal", null, outLink(ctx, "Impressum", "https://lanzenbrecher.de/impressum"), ", ",
-    outLink(ctx, "Datenschutz", "https://lanzenbrecher.de/datenschutz"));
+    outLink(ctx, "Privacy", "https://lanzenbrecher.de/privacy"), ", ", outLink(ctx, "Terms", "https://lanzenbrecher.de/terms"));
 }
 
 // A button that copies a text. Without the clipboard (some frames don't allow it) the text goes into the field, selected to
