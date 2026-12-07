@@ -106,7 +106,8 @@ namespace Simulation
         /// <summary>
         /// Starts the record of a game: its summary and who plays it, written at once. The game's ID
         /// </summary>
-        public string Begin(DateTime now, string room, bool discord, SeatKind bots, SeatKind[] seats, IReadOnlyList<MatchPlayer> players)
+        public string Begin(DateTime now, string room, bool discord, SeatKind bots, SeatKind[] seats, IReadOnlyList<MatchPlayer> players,
+            (uint seed, bool centerDesert)? map = null)
         {
             JsonObject summary, people;
             string id;
@@ -129,6 +130,9 @@ namespace Simulation
                     ["end"] = Running,
                     ["discord"] = discord,
                     ["bots"] = Seats.Name(bots),
+                    // The map's seed (MapGenerator.GenerateSeededClassic) and desert, when the game had one
+                    ["seed"] = map?.seed,
+                    ["centerDesert"] = map?.centerDesert,
                     ["seats"] = new JsonArray([.. seats.Select(k => (JsonNode)Seats.Name(k))]),
                     ["rounds"] = 0,
                     ["points"] = new JsonArray([.. seats.Select(_ => (JsonNode)0)]),

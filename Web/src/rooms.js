@@ -7,6 +7,8 @@ import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat } from "./chat.js";
+import { createMapPicker } from "./mappicker.js";
+import { randomSeed } from "./mapgen.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
@@ -216,6 +218,9 @@ export function startRooms(canvas, config, discord) {
   ctx.art = roomArt(Boolean(discord));
   // The room's chat: a section of the lobby, a panel over the game; Enter opens it (unless something else takes the keys)
   ctx.chat = createChat((text) => send(ctx, { type: "chat", text }));
+  // The map of a new game (a random seed at first), and the room's map in the lobby (the host's to change)
+  ctx.newMap = { seed: randomSeed(), centerDesert: false };
+  ctx.lobbyMap = null;
   ctx.ui = { menu: false, dialog: false };
   window.addEventListener("keydown", (event) => {
     const typing = event.target instanceof Element && Boolean(event.target.closest("input, textarea, [contenteditable]"));
@@ -268,7 +273,10 @@ function showStart(ctx, message = "") {
   const error = el("div", "error", message);
   // In maintenance mode (the admins paused new games) the page says so first: no new games, joining one still works
   const maintenance = ctx.config.maintenance === true;
-  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m)), "primary wide", maintenance);
+  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret(), map: ctx.newMap }, (m) => showStart(ctx, m)),
+    "primary wide", maintenance);
+  // The map before the game opens: its seed, a random one, the desert, and the preview the page draws by itself
+  const picker = createMapPicker(ctx.newMap, (map) => (ctx.newMap = map));
   const join = () => {
     const room = normalizeCode(code.value);
     if (!room) {
@@ -285,6 +293,7 @@ function showStart(ctx, message = "") {
     el("p", "lead center", "Play against strong bots, alone or with friends."),
     maintenance ? maintenanceNotice() : null,
     el("label", null, "Your name"), name,
+    el("label", null, "Map"), picker.element,
     create,
     el("div", "or", "or join a game"),
     el("div", "row", null, code, button("Join", join)),
@@ -576,6 +585,13 @@ function showLobby(ctx) {
   }
 
   const chatSlot = el("div", "chat-slot");
+  // The room's map: the host changes it here, the others see it (the same element through the lobby's redraws)
+  const sendMap = (map) => send(ctx, { type: "room", do: "map", seed: map.seed, centerDesert: map.centerDesert });
+  if (room.map) {
+    if (!ctx.lobbyMap) ctx.lobbyMap = createMapPicker(room.map, null, { small: true });
+    ctx.lobbyMap.set(room.map, model.isHost, model.isHost ? sendMap : null);
+  }
+  const mapFocused = ctx.lobbyMap?.element.contains(document.activeElement) ? document.activeElement : null;
   const restoreFocus = ctx.chat.saveFocus();
   screen(ctx,
     brand(ctx, "brand"),
@@ -585,9 +601,11 @@ function showLobby(ctx) {
     el("div", "section", "Seats"), ...seats,
     watchers.length ? el("div", "section", "Watching") : null, ...watchers,
     el("div", "section", "Game"), controls,
+    ctx.lobbyMap ? el("div", "section", "Map") : null, ctx.lobbyMap?.element ?? null,
     model.isHost ? button("Start the game", () => command("start"), "primary wide", !model.canStart) : null,
     el("div", "section", "Chat"), chatSlot,
     legalLinks(ctx));
   ctx.chat.dock(chatSlot);
   restoreFocus();
+  mapFocused?.focus();
 }

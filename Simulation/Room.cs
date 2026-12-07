@@ -67,6 +67,13 @@ namespace Simulation
 
         public RoomPhase Phase { get; private set; } = RoomPhase.Lobby;
         public SeatKind Bots { get; private set; }
+
+        /// <summary>
+        /// The map its games are played on: a seed (MapGenerator.GenerateSeededClassic, which the page previews by itself) and
+        /// whether the desert lies in the center
+        /// </summary>
+        public uint MapSeed { get; private set; }
+        public bool CenterDesert { get; private set; }
         public bool Locked { get; private set; }
         public string? HostId { get; private set; }
 
@@ -75,12 +82,14 @@ namespace Simulation
         /// </summary>
         public int Version { get; private set; }
 
-        public Room(string code, string? instanceId, SeatKind bots, RoomRules rules, DateTime now)
+        /// <param name="map">The map chosen before the room opened, or null for a random seed</param>
+        public Room(string code, string? instanceId, SeatKind bots, RoomRules rules, DateTime now, (uint seed, bool centerDesert)? map = null)
         {
             if (!BotLevels.Contains(bots)) throw new ArgumentException($"{bots} is no bot a room can have.", nameof(bots));
             Code = code;
             InstanceId = instanceId;
             Bots = bots;
+            (MapSeed, CenterDesert) = map ?? (BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)), false);
             _rules = rules;
             _emptySince = now;
         }
@@ -210,6 +219,22 @@ namespace Simulation
                 Bots = bots;
                 Version++;
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// The host's map for the next game, in the lobby
+        /// </summary>
+        public string? SetMap(string memberId, uint seed, bool centerDesert)
+        {
+            lock (_lock)
+            {
+                if (HostOnly(memberId) is string refusal) return refusal;
+                if (Phase != RoomPhase.Lobby) return "The map is chosen in the lobby.";
+                MapSeed = seed;
+                CenterDesert = centerDesert;
+                Version++;
+                return null;
             }
         }
 

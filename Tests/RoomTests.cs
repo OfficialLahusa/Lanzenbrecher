@@ -438,5 +438,27 @@ namespace Tests
             RoomMember c = Arrive(room, "guest:c", new string('x', 100));
             Assert.Equal(Room.MaxNameLength, c.Name.Length);
         }
-    }
+    
+        [Fact]
+        public void TheHostPicksTheMapInTheLobbyAndANewRoomHasOne()
+        {
+            Room room = new("K7QX4", null, SeatKind.PIMCMedium, Rules, T0, (1234u, true));
+            Assert.Equal((1234u, true), (room.MapSeed, room.CenterDesert));
+            RoomMember host = Arrive(room, "guest:a", "Ada");
+            RoomMember guest = Arrive(room, "guest:b", "Bo");
+            int version = room.Version;
+            Assert.Null(room.SetMap(host.Id, 99, false));
+            Assert.Equal((99u, false), (room.MapSeed, room.CenterDesert));
+            Assert.True(room.Version > version);
+            Assert.Equal("Only the host can do that.", room.SetMap(guest.Id, 5, true));
+            Assert.Equal((99u, false), (room.MapSeed, room.CenterDesert));
+            room.Start(host.Id);
+            Assert.Equal("The map is chosen in the lobby.", room.SetMap(host.Id, 5, true));
+
+            // Without a choice a room gets a random seed of its own
+            HashSet<uint> seeds = [.. Enumerable.Range(0, 20).Select(_ => NewRoom().MapSeed)];
+            Assert.True(seeds.Count > 15);
+            Assert.False(NewRoom().CenterDesert);
+        }
+}
 }

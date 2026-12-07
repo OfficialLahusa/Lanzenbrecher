@@ -1546,6 +1546,58 @@ namespace Tests
         }
         #endregion
 
+        #region Maps
+        [Fact]
+        public async Task AGamesMapIsTheSeedChosenBeforeOrInTheLobbyAndEveryoneSeesIt()
+        {
+            using TempFolder folder = new();
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), matchLog: folder.Path);
+            // A seed and the desert in the center, chosen before the room opens
+            JsonObject hello = Guest("Ada", create: true);
+            hello["map"] = new JsonObject { ["seed"] = 4294967295u, ["centerDesert"] = true };
+            using ClientWebSocket ada = await Connect(server, hello);
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            JsonNode room = await Expect(ada, "room");
+            Assert.Equal(4294967295u, (uint)room["map"]!["seed"]!);
+            Assert.True((bool)room["map"]!["centerDesert"]!);
+
+            // The host changes it in the lobby, the others see it and can't change it
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "map", ["seed"] = 2026, ["centerDesert"] = false });
+            JsonNode seen = await Expect(bo, "room", r => (uint?)r["map"]!["seed"] == 2026);
+            Assert.False((bool)seen["map"]!["centerDesert"]!);
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "map", ["seed"] = 7, ["centerDesert"] = true });
+            Assert.Equal("Only the host can do that.", (string?)(await Expect(bo, "error"))["message"]);
+            foreach (JsonNode wrong in new JsonNode[] { -1, 4294967296L, 1.5, "12" })
+            {
+                await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "map", ["seed"] = wrong.DeepClone(), ["centerDesert"] = false });
+                Assert.Equal("A map's seed is a whole number from 0 to 4294967295.", (string?)(await Expect(ada, "error"))["message"]);
+            }
+
+            // The game is played on that map, and the match log keeps its seed
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            Board expected = MapGenerator.GenerateSeededClassic(2026, false);
+            Board played = server.Rooms!.MatchOf(code)!.Record.State.Board;
+            Assert.Equal(expected.Map.Values.Select(t => (t.Type, t.Number)), played.Map.Values.Select(t => (t.Type, t.Number)));
+            Assert.Equal(expected.Ports.Select(p => p.Type), played.Ports.Select(p => p.Type));
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            JsonNode logged = (await Matches(http))["matches"]![0]!;
+            Assert.Equal(2026u, (uint)logged["seed"]!);
+            Assert.False((bool)logged["centerDesert"]!);
+
+            // A seed that isn't one keeps the room from opening; a room opened without a choice gets a seed of its own
+            JsonObject bad = Guest("Cy", create: true);
+            bad["map"] = new JsonObject { ["seed"] = "abc" };
+            Assert.Equal("A map's seed is a whole number from 0 to 4294967295.", await Refusal(await Connect(server, bad)));
+            using ClientWebSocket dee = await Connect(server, Guest("Dee", create: true));
+            await Expect(dee, "joined");
+            Assert.NotNull((uint?)(await Expect(dee, "room"))["map"]!["seed"]);
+        }
+        #endregion
+
         #region Watching
         [Fact]
         public async Task AWatchLinkLetsANewcomerWatchInsteadOfTakingASeat()

@@ -19,7 +19,29 @@ namespace Common
             BlackNumberPredicate    = tile => tile.Number.HasValue &&  tile.Number.Value != 6 && tile.Number.Value != 8;
         }
 
-        public static Board GenerateRandomClassic(bool centerDesert = false)
+        public static Board GenerateRandomClassic(bool centerDesert = false) => GenerateClassic(centerDesert, Utils.Random.Next);
+
+        /// <summary>
+        /// The classic map of a seed: the same seed and desert option always give the same map, here and on the page
+        /// (Web/src/mapgen.js draws its preview with the same steps and the same random numbers, SeededRandom)
+        /// </summary>
+        public static Board GenerateSeededClassic(uint seed, bool centerDesert = false) => GenerateClassic(centerDesert, new SeededRandom(seed).Below);
+
+        // Shuffles as Utils.Shuffle does, with the given random numbers (a number below n)
+        private static void Shuffle<T>(IList<T> list, Func<int, int> below)
+        {
+            int n = list.Count;
+            while (n > 1)
+            {
+                n--;
+                int k = below(n + 1);
+                (list[k], list[n]) = (list[n], list[k]);
+            }
+        }
+
+        // The classic map with random numbers from below (a number below n): GenerateRandomClassic takes the thread's
+        // generator, as it always did, so seeded games and data sets keep their maps
+        private static Board GenerateClassic(bool centerDesert, Func<int, int> below)
         {
             HexMap<Tile> map = new HexMap<Tile>(7, 7, new Tile(0, 0, TileType.NonPlayable, null));
             Tile? robber = null;
@@ -46,9 +68,9 @@ namespace Common
                 Port.TradeType.Lumber, Port.TradeType.Brick, Port.TradeType.Wool, Port.TradeType.Grain, Port.TradeType.Ore
             };
 
-            Utils.Shuffle(tileTypes);
-            Utils.Shuffle(numberTokens);
-            Utils.Shuffle(portTypes);
+            Shuffle(tileTypes, below);
+            Shuffle(numberTokens, below);
+            Shuffle(portTypes, below);
 
             // Assign tiles and tokens to map
             for (int y = 0; y < map.Height; y++)
@@ -95,7 +117,7 @@ namespace Common
             }
 
             // Prevent red number (6/8) adjacency
-            SeparateRedNumbers(map);
+            SeparateRedNumbers(map, below);
 
             // Place ports in fixed locations with random types
             List<Port> ports = new();
@@ -326,7 +348,7 @@ namespace Common
         /// Swaps numbers until no 6 or 8 is next to another 6 or 8: a red number next to a red one trades places with a black
         /// number that has no red neighbor apart from it
         /// </summary>
-        private static void SeparateRedNumbers(HexMap<Tile> map)
+        private static void SeparateRedNumbers(HexMap<Tile> map, Func<int, int> below)
         {
             Tile[] tiles = map.Values;
             int[][] neighbors = Geometry.Value.Neighbors;
@@ -340,7 +362,7 @@ namespace Common
                     if (IsRed(tiles[i]) && HasRedNeighbor(tiles, neighbors[i], except: -1)) candidates.Add(i);
 
                 if (candidates.Count == 0) return;
-                Tile red = tiles[candidates[Utils.Random.Next(candidates.Count)]];
+                Tile red = tiles[candidates[below(candidates.Count)]];
                 int redIdx = (int)(red.Y * map.Width + red.X);
 
                 // Black numbers whose only possible red neighbor is the red number to be swapped, in map order
@@ -348,7 +370,7 @@ namespace Common
                 for (int i = 0; i < tiles.Length; i++)
                     if (IsBlack(tiles[i]) && !HasRedNeighbor(tiles, neighbors[i], except: redIdx)) candidates.Add(i);
 
-                Tile black = tiles[candidates[Utils.Random.Next(candidates.Count)]];
+                Tile black = tiles[candidates[below(candidates.Count)]];
 
                 // Tiles are immutable, so swap the numbers by replacing both tiles
                 map.SetTile(black.X, black.Y, new Tile(black.X, black.Y, black.Type, red.Number));

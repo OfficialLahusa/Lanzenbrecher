@@ -138,7 +138,7 @@ namespace Simulation
         private readonly Dictionary<string, Entry> _instances = [];
         // The open connections per address (an IPv6 address with its /64), the activity's pages apart
         private readonly Dictionary<IPAddress, int> _connections = [];
-        private readonly Func<SeatKind[], Match> _newMatch;
+        private readonly Func<SeatKind[], (uint seed, bool centerDesert), Match> _newMatch;
         private readonly Timer _timer;
         private int _ticking, _pending, _sessions;
         // Counts the admins' changes of the settings (bot levels, pause), which every lobby view shows
@@ -168,7 +168,7 @@ namespace Simulation
                     throw new ArgumentException("Discord needs the app's ID, its secret and its bot's token.", nameof(server));
                 _discord = new DiscordAuth(discord, options?.DiscordHandler != null ? new HttpClient(options.DiscordHandler) : new HttpClient());
             }
-            _newMatch = options?.NewMatch ?? NewMatch;
+            _newMatch = options?.NewMatch is Func<SeatKind[], Match> make ? (seats, _) => make(seats) : NewMatch;
             _checkpoint = options?.CheckpointInterval ?? TimeSpan.FromSeconds(30);
             if ((options?.MatchLogDirectory ?? matchLog) is string folder)
             {
@@ -212,11 +212,11 @@ namespace Simulation
         }
 
         /// <summary>
-        /// A room's match: a new classic map with trading between players, as a new game in the client
+        /// A room's match: the room's classic map (its seed and desert) with trading between players, as a new game in the client
         /// </summary>
-        private static Match NewMatch(SeatKind[] seats)
+        private static Match NewMatch(SeatKind[] seats, (uint seed, bool centerDesert) map)
         {
-            GameState state = new GameState(MapGenerator.GenerateRandomClassic(), Room.SeatCount);
+            GameState state = new GameState(MapGenerator.GenerateSeededClassic(map.seed, map.centerDesert), Room.SeatCount);
             state.Settings.FreeTrade = true;
             return new Match(state, seats);
         }
@@ -438,11 +438,18 @@ namespace Simulation
             if (hello["create"] is JsonValue create && create.TryGetValue(out bool yes) && yes)
             {
                 if (_config.Paused) return (null, null, null, PausedRefusal);
+                // The map chosen before (its seed and desert), or a random seed
+                (uint seed, bool centerDesert)? map = null;
+                if (hello["map"] is JsonNode chosen)
+                {
+                    if (ParseMap(chosen) is not (uint, bool) parsed) return (null, null, null, SeedRefusal);
+                    map = parsed;
+                }
                 lock (_lock)
                 {
                     int mine = _rooms.Values.Count(r => address.Equals(r.Creator));
                     if (mine >= _config.MaxRoomsPerAddress) return (null, null, null, $"You have {mine} games open already.");
-                    if (CreateLocked(null, address, now) is not Entry created) return (null, null, null, FullRefusal);
+                    if (CreateLocked(null, address, now, map) is not Entry created) return (null, null, null, FullRefusal);
                     return JoinLocked(created, identity, name, now);
                 }
             }
@@ -469,12 +476,27 @@ namespace Simulation
         // The admins paused new games (maintenance mode), usually because the machine is needed for other work
         private const string PausedRefusal = "Maintenance mode: new games are paused for now. Please try again later.";
 
-        private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now)
+        private const string SeedRefusal = "A map's seed is a whole number from 0 to 4294967295.";
+
+        /// <summary>
+        /// A map as a page sends it ({"seed": 2026, "centerDesert": true}): the seed a whole number up to 2^32 - 1, the desert
+        /// in the center or not (not if left out); null for anything else
+        /// </summary>
+        internal static (uint seed, bool centerDesert)? ParseMap(JsonNode? map)
+        {
+            if (map is not JsonObject body || body["seed"] is not JsonValue value || value.GetValueKind() != System.Text.Json.JsonValueKind.Number) return null;
+            if (!value.TryGetValue(out long seed) || seed < 0 || seed > uint.MaxValue) return null;
+            bool centerDesert = false;
+            if (body["centerDesert"] is JsonNode desert && (desert is not JsonValue flag || !flag.TryGetValue(out centerDesert))) return null;
+            return ((uint)seed, centerDesert);
+        }
+
+        private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now, (uint seed, bool centerDesert)? map = null)
         {
             if (_disposed || _rooms.Count >= _config.MaxRooms) return null;
             string code;
             do code = RoomCodes.New(); while (_rooms.ContainsKey(code));
-            Entry entry = new(new Room(code, instance, Allowed(_config.DefaultBots), _rules, now), creator, now);
+            Entry entry = new(new Room(code, instance, Allowed(_config.DefaultBots), _rules, now, map), creator, now);
             _rooms[code] = entry;
             if (instance != null)
             {
@@ -857,6 +879,7 @@ namespace Simulation
                 "bots" => Array.IndexOf(LevelNames, Text(message["level"])) is not (int level and >= 0) ? "There is no such bot."
                     : !_config.BotLevels.Contains(Room.BotLevels[level]) ? "That bot level is switched off right now."
                     : room.SetBots(member.Id, Room.BotLevels[level]),
+                "map" => ParseMap(message) is (uint seed, bool desert) ? room.SetMap(member.Id, seed, desert) : SeedRefusal,
                 "lock" => room.SetLocked(member.Id, true),
                 "unlock" => room.SetLocked(member.Id, false),
                 "kick" => Kick(entry, member, Text(message["member"])),
@@ -891,7 +914,7 @@ namespace Simulation
             Match? match = null;
             try
             {
-                match = _newMatch(seats);
+                match = _newMatch(seats, (entry.Room.MapSeed, entry.Room.CenterDesert));
                 match.Start(analysis: false);
             }
             catch (Exception e)
@@ -937,7 +960,7 @@ namespace Simulation
             DateTime now = DateTime.UtcNow;
             Room room = entry.Room;
             List<MatchPlayer> players = [.. room.Members.Where(m => m.Seat != null).Select(m => new MatchPlayer(m.Seat!.Value, m.Name, m.Discord))];
-            string id = _log.Begin(now, room.Code, room.InstanceId != null, room.Bots, seats, players);
+            string id = _log.Begin(now, room.Code, room.InstanceId != null, room.Bots, seats, players, (room.MapSeed, room.CenterDesert));
             _log.Record(id, match.Snapshot(), now, null);
             lock (_lock)
             {
@@ -1022,6 +1045,7 @@ namespace Simulation
                 ["paused"] = _config.Paused,
                 ["locked"] = room.Locked,
                 ["discord"] = room.InstanceId != null,
+                ["map"] = new JsonObject { ["seed"] = room.MapSeed, ["centerDesert"] = room.CenterDesert },
                 ["seats"] = seats,
                 ["watchers"] = new JsonArray([.. members.Where(m => m.Seat == null).Select(m => (JsonNode)Person(m, now))]),
                 // An admin watching unseen (not among the members)
