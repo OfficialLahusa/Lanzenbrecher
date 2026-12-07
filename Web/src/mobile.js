@@ -1,8 +1,9 @@
-// The portrait layout for phones (and Discord on a phone): the C# client's look (its colors, panels, icons, fonts) arranged
-// for a narrow screen. The seats in a strip on top under the banner, the board in the middle, and at the bottom the hand,
-// the build menu, trade and development cards, rolling or ending the turn beside the dice. The log and the bank open as a
-// sheet. The desktop layout (hud.js) is untouched: this one is picked only for a portrait window. The layout is 400 units
-// wide, so a unit is about a CSS pixel on a phone; the dialogs keep their size and are drawn at a scale that fits them.
+// The layouts for phones (and Discord on a phone): the C# client's look (its colors, panels, icons, fonts) arranged for a
+// small screen. Upright ("mobile"): the seats in a strip on top under the banner, the board in the middle, and at the bottom
+// the hand, the build menu, trade and development cards, rolling or ending the turn beside the dice. Held sideways or in a
+// low window ("wide"): the same panels in a column at the right edge, the board on the left. The log and the bank open as a
+// sheet. The desktop layout (hud.js) is untouched. The panels are 384 units wide, so a unit is about a CSS pixel on a
+// phone; the dialogs keep their size and are drawn at a scale that fits them.
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, openTrade } from "./input.js";
@@ -16,23 +17,46 @@ import {
 } from "./theme.js";
 
 export const MobileWidth = 400;
+// The wide layout's column: the phone's panels, as wide as they are upright
+export const WideColumn = 384;
 const M = 8;
 const v2 = (x, y) => ({ x, y });
 
-// The layout's rows, top to bottom, in units: where the board may lie between them
-export function mobileRows(display) {
-  const seatsTop = 92, seatsHeight = 70;
+// The hand, the build menu, trading and the end of the turn, from the bottom up (their tops in units)
+function bottomRows(height) {
   const endHeight = 52, tradeHeight = 40, buildHeight = 66, handHeight = 84;
-  const endTop = display.y - M - endHeight;
+  const endTop = height - M - endHeight;
   const tradeTop = endTop - 8 - tradeHeight;
   const buildTop = tradeTop - 8 - buildHeight;
   const handTop = buildTop - 8 - handHeight;
-  return { seatsTop, seatsHeight, boardTop: seatsTop + seatsHeight + 6, boardBottom: handTop - 6, handTop, handHeight, buildTop, buildHeight, tradeTop, tradeHeight, endTop, endHeight };
+  return { handTop, handHeight, buildTop, buildHeight, tradeTop, tradeHeight, endTop, endHeight };
 }
 
-// The map view that fits the board into the rect between the rows (GameScreen.FitBoard for another rect)
-export function fitBoardIn(board, width, height, scale) {
-  const rows = mobileRows({ x: width / scale, y: height / scale });
+// The upright layout's rows, top to bottom, in units: the column of panels (the whole width), the banner, the seats, the
+// hand and the buttons, the rect the board fits into, the right end of the top row (the log's button) and the log's sheet
+export function mobileRows(display) {
+  const seatsTop = 92, seatsHeight = 70;
+  const bottom = bottomRows(display.y);
+  return { colX: M, colW: display.x - 2 * M, bannerTop: 48, logRight: display.x - M, seatsTop, seatsHeight, ...bottom,
+    boardLeft: 4, boardRight: display.x - 4, boardTop: seatsTop + seatsHeight + 6, boardBottom: bottom.handTop - 6,
+    sheet: { x: M, y: seatsTop, w: display.x - 2 * M, h: display.y - seatsTop - M } };
+}
+
+// The wide layout's rows: the column at the right edge with the banner and the seats on top and the hand and the buttons
+// at the bottom, as upright; the menu, the chip and the log's button in a row above the board on the left, the log's sheet
+// over the board
+export function wideRows(display) {
+  const colX = display.x - M - WideColumn, seatsTop = M + 38 + 8, seatsHeight = 70, boardTop = M + 32 + 8;
+  return { colX, colW: WideColumn, bannerTop: M, logRight: colX - 8, seatsTop, seatsHeight, ...bottomRows(display.y),
+    boardLeft: M, boardRight: colX - 8, boardTop, boardBottom: display.y - M,
+    sheet: { x: M, y: boardTop, w: colX - 8 - M, h: display.y - M - boardTop } };
+}
+
+export const layoutRows = (layout, display) => (layout === "wide" ? wideRows(display) : mobileRows(display));
+
+// The map view that fits the board into the layout's rect for it (GameScreen.FitBoard for another rect)
+export function fitBoardIn(board, width, height, scale, layout = "mobile") {
+  const rows = layoutRows(layout, { x: width / scale, y: height / scale });
   const side = board.sideLength, flat = (Math.sqrt(3) / 2) * side;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const tile of board.tiles) {
@@ -43,18 +67,18 @@ export function fitBoardIn(board, width, height, scale) {
     minY = Math.min(minY, y - side);
     maxY = Math.max(maxY, y + side);
   }
-  const areaW = width - 2 * 4 * scale, areaH = (rows.boardBottom - rows.boardTop) * scale;
+  const areaW = (rows.boardRight - rows.boardLeft) * scale, areaH = (rows.boardBottom - rows.boardTop) * scale;
   const zoom = Math.max((maxX - minX) / areaW, (maxY - minY) / Math.max(100, areaH));
-  // The board's middle on the area's middle, which lies below the window's
-  const areaMiddleY = ((rows.boardTop + rows.boardBottom) / 2) * scale;
-  const center = [(minX + maxX) / 2, (minY + maxY) / 2 - (areaMiddleY - height / 2) * zoom];
+  // The board's middle on the area's middle, which lies below the window's (and left of it in the wide layout)
+  const areaMiddleX = ((rows.boardLeft + rows.boardRight) / 2) * scale, areaMiddleY = ((rows.boardTop + rows.boardBottom) / 2) * scale;
+  const center = [(minX + maxX) / 2 - (areaMiddleX - width / 2) * zoom, (minY + maxY) / 2 - (areaMiddleY - height / 2) * zoom];
   return { center, size: [width * zoom, height * zoom] };
 }
 
 export function drawMobileHUD(ctx, view, display) {
-  const rows = mobileRows(display);
-  drawTopRow(ctx, view, display);
-  drawMobileBanner(ctx, view, display);
+  const rows = layoutRows(view.layout, display);
+  drawTopRow(ctx, view, display, rows);
+  drawMobileBanner(ctx, view, display, rows);
   drawSeatStrip(ctx, view, display, rows);
   if (view.mode === "play") {
     drawHandStrip(ctx, view, display, rows);
@@ -64,7 +88,7 @@ export function drawMobileHUD(ctx, view, display) {
   if (UIState.logOpen) drawLogSheet(ctx, view, display, rows);
 }
 
-function drawTopRow(ctx, view, display) {
+function drawTopRow(ctx, view, display, rows) {
   const width = networkChipWidth(ctx, view);
   // The menu (menu.js), a phone has no Escape key
   const menu = v2(M, M);
@@ -79,14 +103,16 @@ function drawTopRow(ctx, view, display) {
   // The log and the bank as a sheet
   const label = UIState.logOpen ? "Close log" : "Log";
   const w = textSize(ctx, Fonts.Bold15, label).x + 32;
-  const min = v2(display.x - M - w, M);
+  const min = v2(rows.logRight - w, M);
   // The bank lives in the log's sheet: closed, cards fly to and from this button
   Anchors.bankDev = v2(min.x + w / 2, min.y + 16);
   const hovered = hitArea(min, v2(w, 32), () => { UIState.logOpen = !UIState.logOpen; }, UI.scale, "view");
   roundRectFilled(ctx, min, v2(min.x + w, min.y + 32), hovered ? Theme.PanelRaised : Theme.Panel, 16);
   roundRect(ctx, min, v2(min.x + w, min.y + 32), UIState.logOpen ? Theme.AccentBorder : Theme.Border, 16);
   textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 16, Theme.TextSoft, label);
-  textRight(ctx, Fonts.Regular13, min.x - 10, M + 9, Theme.TextMuted, `Round ${view.log.round}`);
+  // The round left of it, where it fits beside the chip
+  const round = `Round ${view.log.round}`;
+  if (min.x - 10 - textSize(ctx, Fonts.Regular13, round).x >= chip.x + width + 8) textRight(ctx, Fonts.Regular13, min.x - 10, M + 9, Theme.TextMuted, round);
 }
 
 // The text cut to a width, with an ellipsis
@@ -96,9 +122,9 @@ function fit(ctx, font, text, width) {
   return text + "…";
 }
 
-function drawMobileBanner(ctx, view, display) {
+function drawMobileBanner(ctx, view, display, rows) {
   const { headline, detail, colorSeat, chip } = bannerContent(view);
-  const min = v2(M, 48), size = v2(display.x - 2 * M, 38);
+  const min = v2(rows.colX, rows.bannerTop), size = v2(rows.colW, 38);
   block(min, size);
   const color = playerColor(colorSeat);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), color, 19, null, 2.5);
@@ -133,9 +159,9 @@ function stat(ctx, x, y, drawIcon, value, highlight = false) {
 
 function drawSeatStrip(ctx, view, display, rows) {
   const gap = 6, n = view.seats.length;
-  const w = (display.x - 2 * M - (n - 1) * gap) / n, h = rows.seatsHeight;
+  const w = (rows.colW - (n - 1) * gap) / n, h = rows.seatsHeight;
   view.seats.forEach((seat, i) => {
-    const min = v2(M + i * (w + gap), rows.seatsTop), max = v2(min.x + w, min.y + h);
+    const min = v2(rows.colX + i * (w + gap), rows.seatsTop), max = v2(min.x + w, min.y + h);
     const color = playerColor(i);
     block(min, v2(w, h));
     if (seat.acting) glow(ctx, min, max, color, 10, 1.2);
@@ -169,7 +195,7 @@ function drawSeatStrip(ctx, view, display, rows) {
 }
 
 function drawHandStrip(ctx, view, display, rows) {
-  const min = v2(M, rows.handTop), size = v2(display.x - 2 * M, rows.handHeight);
+  const min = v2(rows.colX, rows.handTop), size = v2(rows.colW, rows.handHeight);
   block(min, size);
   const hand = view.hand;
   const color = hand ? playerColor(hand.seat) : Theme.Border;
@@ -219,10 +245,10 @@ function drawBuildRow(ctx, view, display, rows) {
     { label: "Dev card", sprite: Sprite.Development, cost: ["Wool", "Grain", "Ore"], mode: null },
   ];
   const gap = 6;
-  const w = (display.x - 2 * M - 3 * gap) / 4, h = rows.buildHeight;
+  const w = (rows.colW - 3 * gap) / 4, h = rows.buildHeight;
   buttons.forEach((button, i) => {
     const state = { ...actions.build[i], active: button.mode != null && UIState.buildMode === button.mode };
-    const min = v2(M + i * (w + gap), rows.buildTop);
+    const min = v2(rows.colX + i * (w + gap), rows.buildTop);
     const onClick = button.mode ? () => toggleBuildMode(view, button.mode) : () => sendMove({ kind: "buy" });
     const hovered = hitArea(min, v2(w, h), state.available || state.active ? onClick : null);
     const alpha = state.available || state.active ? 1 : 0.42;
@@ -237,20 +263,20 @@ function drawBuildRow(ctx, view, display, rows) {
 
 function drawTurnRows(ctx, view, display, rows) {
   const actions = view.actions;
-  const half = (display.x - 2 * M - 8) / 2;
+  const half = (rows.colW - 8) / 2;
   const canTrade = (view.legal?.trades.length ?? 0) > 0 || !!view.legal?.offer;
-  drawButton(ctx, v2(M, rows.tradeTop), v2(half, rows.tradeHeight), "Trade", canTrade, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openTrade(view));
-  drawButton(ctx, v2(M + half + 8, rows.tradeTop), v2(half, rows.tradeHeight), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "development"; });
+  drawButton(ctx, v2(rows.colX, rows.tradeTop), v2(half, rows.tradeHeight), "Trade", canTrade, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openTrade(view));
+  drawButton(ctx, v2(rows.colX + half + 8, rows.tradeTop), v2(half, rows.tradeHeight), "Play dev card", actions.canPlayDevelopment, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => { UIState.dialog = "development"; });
 
   // Rolling or ending the turn, the dice beside it
   const die = 44, diceWidth = 2 * die + 6;
-  const endWidth = display.x - 2 * M - diceWidth - 10;
-  drawButton(ctx, v2(M, rows.endTop), v2(endWidth, rows.endHeight), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+  const endWidth = rows.colW - diceWidth - 10;
+  drawButton(ctx, v2(rows.colX, rows.endTop), v2(endWidth, rows.endHeight), actions.mustRoll ? "Roll dice" : "End turn", actions.canEnd || actions.mustRoll, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
     () => { clearInput(); sendMove({ kind: actions.mustRoll ? "roll" : "end" }); });
   const [first, second] = view.roll.dice;
   const alpha = view.roll.diceActive ? 1 : 85 / 255;
   [first, second].forEach((value, i) => {
-    const x = display.x - M - diceWidth + i * (die + 6), y = rows.endTop + (rows.endHeight - die) / 2;
+    const x = rows.colX + rows.colW - diceWidth + i * (die + 6), y = rows.endTop + (rows.endHeight - die) / 2;
     const rect = spriteRect(Sprite.DiceOne + value - 1);
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -263,7 +289,7 @@ function drawTurnRows(ctx, view, display, rows) {
 
 // The log with the bank on top, as a sheet over the board
 function drawLogSheet(ctx, view, display, rows) {
-  const min = v2(M, rows.seatsTop), size = v2(display.x - 2 * M, display.y - rows.seatsTop - M);
+  const min = v2(rows.sheet.x, rows.sheet.y), size = v2(rows.sheet.w, rows.sheet.h);
   block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 14, rgba(15, 33, 86, 250), 1.5);
   drawText(ctx, Fonts.Bold17, min.x + 16, min.y + 12, Theme.Text, "Game log");

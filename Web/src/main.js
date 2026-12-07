@@ -56,7 +56,7 @@ export function drawFrame(canvas, view, overlay = null) {
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawFlights(ctx, overlay.effects.frame(overlay.place));
   };
-  if (view.layout === "mobile") {
+  if (view.layout !== "desktop") {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawMobileHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
@@ -85,7 +85,7 @@ export function layoutFor(view, width, height, dpr = 1, forced = null) {
   const chosen = chooseLayout(width, height, dpr);
   const layout = forced ?? chosen.layout;
   const uiScale = layout === chosen.layout ? chosen.uiScale : layout === "mobile" ? width / MobileWidth : uiScaleFor(height);
-  const mapView = layout === "mobile" ? fitBoardIn(view.board, width, height, uiScale) : fitBoard(view.board, width, height, uiScale);
+  const mapView = layout === "desktop" ? fitBoard(view.board, width, height, uiScale) : fitBoardIn(view.board, width, height, uiScale, layout);
   return { ...view, display: [width, height], uiScale, layout, mapView };
 }
 

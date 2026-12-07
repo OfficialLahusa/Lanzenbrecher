@@ -1,16 +1,22 @@
 // Which layout a window gets, and at what scale: the client's (seat panels and the hand on the left, the log, bank and
-// buttons on the right, the board between them) for every landscape window, and for a portrait one wherever its two
-// columns, a board between them and its height fit at a readable size; otherwise the phone's (a strip of seats, the board,
-// the hand and the buttons below), scaled so its rows and a board fit the window's width and height. Sizes in device
-// pixels, scales in device pixels per HUD unit.
+// buttons on the right, the board between them) for every landscape window at least 500 CSS pixels high, and for a portrait
+// one wherever its two columns, a board between them and its height fit at a readable size. A lower landscape window (a
+// phone held sideways) takes the wide layout (the board on the left, the phone's panels in a column on the right), any
+// other portrait window the phone's (a strip of seats, the board, the hand and the buttons below), each scaled so its rows
+// and a board fit the window. Sizes in device pixels, scales in device pixels per HUD unit.
 
-import { mobileRows, MobileWidth } from "./mobile.js";
+import { mobileRows, wideRows, MobileWidth, WideColumn } from "./mobile.js";
 
 // The client's columns (Margin, ColumnWidth and a gap, both sides), the least board between them, and the height its seat
 // panels and hand panel need, in HUD units
 export const DesktopColumns = 2 * (20 + 380 + 8), MinBoardWidth = 300, DesktopMinHeight = 820;
 // The least board the phone's layout keeps between its rows, in HUD units
 export const MinBoardHeight = 260;
+// The wide layout: below this height in CSS pixels a landscape window takes it, and the least it needs in HUD units (its
+// column's rows from the banner to the end of the turn, and the column, the margins and the least board across)
+export const WideMaxCssHeight = 500;
+const wide = wideRows({ x: 0, y: 0 });
+export const WideMinHeight = wide.seatsTop + wide.seatsHeight + 6 - wide.handTop, WideMinWidth = 8 + MinBoardWidth + 8 + WideColumn + 8;
 // The phone's dialogs, menu and end screen are laid out 640 units wide, the tallest (a counteroffer with three answers)
 // about 680 high
 export const DialogWidth = 640, DialogMinHeight = 700;
@@ -25,6 +31,7 @@ export const uiScaleFor = (height) => Math.min(2, Math.max(0.75, Math.round((hei
 // about 0.6 of a CSS pixel per unit (a half-wide window on a dense screen, a phone), as large as its rows and a board allow
 export function chooseLayout(width, height, dpr = 1) {
   const fit = Math.min(uiScaleFor(height), quarter(width / (DesktopColumns + MinBoardWidth)), quarter(height / DesktopMinHeight));
+  if (width >= height && height / dpr < WideMaxCssHeight) return { layout: "wide", uiScale: Math.min(height / WideMinHeight, width / WideMinWidth) };
   if (width >= height) return { layout: "desktop", uiScale: Math.max(0.75, fit) };
   if (fit >= Math.max(0.75, 0.6 * dpr)) return { layout: "desktop", uiScale: fit };
   const rows = mobileRows({ x: 0, y: 0 });
