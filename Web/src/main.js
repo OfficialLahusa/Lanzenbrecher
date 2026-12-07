@@ -108,14 +108,24 @@ export function layoutFor(view, width, height, dpr = 1, forced = null, insets = 
   return { ...view, display: [width, height], uiScale, layout, mapView, insets: units };
 }
 
-// A safe area's insets in CSS pixels: Discord's on a phone (its own variables, also in the lobby's style), none elsewhere
-// (the page doesn't reach under a notch without viewport-fit=cover)
+// A safe area's insets in CSS pixels: Discord's on a phone (its own variables, with the browser's as in the lobby's style),
+// none elsewhere (the page doesn't reach under a notch without viewport-fit=cover). Read as a hidden element's padding,
+// which the browser resolves to pixels whatever the variable holds (pixels, calc() or env())
+const Sides = ["top", "right", "bottom", "left"];
+let insetProbe = null;
 function safeInsets() {
-  if (typeof document === "undefined") return NoInsets;
-  const style = getComputedStyle(document.documentElement);
-  const inset = (side) => Math.max(0, parseFloat(style.getPropertyValue(`--discord-safe-area-inset-${side}`)) || 0);
-  return { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") };
+  if (typeof document === "undefined" || !document.body) return NoInsets;
+  if (!insetProbe) {
+    insetProbe = document.createElement("div");
+    insetProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+      Sides.map((side) => `padding-${side}:var(--discord-safe-area-inset-${side},env(safe-area-inset-${side},0px))`).join(";");
+    document.body.appendChild(insetProbe);
+  }
+  const style = getComputedStyle(insetProbe);
+  const px = (side) => Math.max(0, parseFloat(style.getPropertyValue(`padding-${side}`)) || 0);
+  return { top: px("top"), right: px("right"), bottom: px("bottom"), left: px("left") };
 }
+const sameInsets = (a, b) => Sides.every((side) => a[side] === b[side]);
 
 export { uiScaleFor };
 
@@ -273,8 +283,9 @@ export function createGame(canvas, sendMove, roomCommand = null) {
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
   const camera = createCamera(), held = new Set();
   let fit = null, movedAt = performance.now();
-  // The safe area's insets in CSS pixels, read again on every resize (a phone turned)
-  let insets = safeInsets();
+  // The safe area's insets in CSS pixels, read again on every resize (a phone turned) and once a second (Discord may set them
+  // later)
+  let insets = safeInsets(), insetsSecond = -1;
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
@@ -339,6 +350,16 @@ export function createGame(canvas, sendMove, roomCommand = null) {
     const second = Math.floor(performance.now() / 1000);
     const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
     if (counting) presenceSecond = second;
+    // Insets that changed without a resize fit the board again, as a resize does
+    if (second !== insetsSecond) {
+      insetsSecond = second;
+      const now = safeInsets();
+      if (!sameInsets(now, insets)) {
+        insets = now;
+        camera.reset();
+        render();
+      }
+    }
     const moving = held.size > 0 || hudAnimating() || textBehind();
     if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || moving || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
