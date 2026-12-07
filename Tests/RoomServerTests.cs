@@ -1393,6 +1393,110 @@ namespace Tests
         }
         #endregion
 
+        #region Chat and announcements
+        private static JsonObject Chat(string text) => new() { ["type"] = "chat", ["text"] = text };
+
+        // The next chat message's lines
+        private static async Task<JsonArray> ChatLines(ClientWebSocket socket) => (await Expect(socket, "chat"))["messages"]!.AsArray();
+
+        [Fact]
+        public async Task MembersChatInTheLobbyAndTheGameAndNewcomersSeeTheRecentLines()
+        {
+            using TempFolder folder = new();
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), matchLog: folder.Path, checkpoint: TimeSpan.FromMilliseconds(50));
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await Expect(ada, "room", r => r["seats"]![1] != null);
+
+            // In the lobby: everyone gets the line, with the name and seat of who said it
+            await Send(ada, Chat("  Hello there\n"));
+            foreach (ClientWebSocket socket in new[] { ada, bo })
+            {
+                JsonNode line = Assert.Single(await ChatLines(socket))!;
+                Assert.Equal("player", (string?)line["kind"]);
+                Assert.Equal("Ada", (string?)line["name"]);
+                Assert.Equal(0, (int?)line["seat"]);
+                Assert.Equal("Hello there", (string?)line["text"]);
+                Assert.NotNull(line["member"]);
+            }
+            await Send(bo, Chat("Hi Ada"));
+            Assert.Equal("Hi Ada", (string?)(await ChatLines(ada))[0]!["text"]);
+
+            // Someone who comes later gets the recent lines right after joining, oldest first
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
+            await Expect(cy, "joined");
+            Assert.Equal(["Hello there", "Hi Ada"], (await ChatLines(cy)).Select(l => (string?)l!["text"]));
+
+            // During the game too (Cy took the third seat)
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(cy, "view");
+            await Send(cy, Chat("gl hf"));
+            JsonNode during = (await ChatLines(ada))[0]!;
+            Assert.Equal("Cy", (string?)during["name"]);
+            Assert.Equal(2, (int?)during["seat"]);
+
+            // Refusals go to the sender only, as errors, and the connection stays
+            await Send(bo, Chat(" "));
+            Assert.Equal("Write something first.", (string?)(await Expect(bo, "error"))["message"]);
+            await Send(bo, Chat(new string('x', RoomChat.MaxLength + 1)));
+            Assert.Equal($"A message has at most {RoomChat.MaxLength} characters.", (string?)(await Expect(bo, "error"))["message"]);
+            await Send(bo, Chat("still here"));
+            Assert.Equal("still here", (string?)(await ChatLines(ada))[0]!["text"]);
+
+            // Nothing of the chat goes to the match log: not into the game's summary, its players or its save file
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            string id = (string)(await Matches(http))["matches"]![0]!["id"]!;
+            await WaitFor(() => Directory.GetFiles(folder.Path, $"{id}.yaml.gz", SearchOption.AllDirectories).Length == 1);
+            foreach (string file in Directory.GetFiles(folder.Path, "*", SearchOption.AllDirectories))
+            {
+                byte[] bytes = await File.ReadAllBytesAsync(file);
+                string text = file.EndsWith(".gz") ? await new StreamReader(new System.IO.Compression.GZipStream(new MemoryStream(bytes), System.IO.Compression.CompressionMode.Decompress)).ReadToEndAsync() : Encoding.UTF8.GetString(bytes);
+                foreach (string said in new[] { "Hello there", "Hi Ada", "gl hf", "still here" }) Assert.DoesNotContain(said, text);
+            }
+        }
+
+        [Fact]
+        public async Task AdminsAnnounceToEveryRoom()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string first = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: first));
+            await Expect(bo, "joined");
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", create: true));
+            await Expect(cy, "joined");
+            await Send(cy, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(cy, "view");
+
+            (HttpStatusCode status, JsonNode answer) = await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = " The server restarts\nat 2:00. " });
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal(2, (int?)answer["rooms"]);
+            foreach (ClientWebSocket socket in new[] { ada, bo, cy })
+            {
+                JsonNode line = Assert.Single(await ChatLines(socket))!;
+                Assert.Equal("announcement", (string?)line["kind"]);
+                Assert.Equal("Server", (string?)line["name"]);
+                Assert.Null(line["member"]);
+                Assert.Equal("The server restarts at 2:00.", (string?)line["text"]);
+            }
+            // It stays among the recent lines for someone who joins later
+            using ClientWebSocket dee = await Connect(server, Guest("Dee", room: first));
+            await Expect(dee, "joined");
+            Assert.Equal("announcement", (string?)(await ChatLines(dee))[0]!["kind"]);
+
+            // Nothing to say, too much, no admin
+            Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = "  " })).status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = new string('x', RoomChat.MaxAnnouncementLength + 1) })).status);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await http.SendAsync(AdminRequest(HttpMethod.Post, "/api/admin/announce", null))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(AdminRequest(HttpMethod.Post, "/api/admin/announce", "seat-secret"))).StatusCode);
+        }
+        #endregion
+
         #region Match log
         // A folder of its own for a test's match log, deleted after it
         private sealed class TempFolder : IDisposable

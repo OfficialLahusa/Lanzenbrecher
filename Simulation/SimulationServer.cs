@@ -183,6 +183,7 @@ namespace Simulation
                 app.Map("/api/admin/rooms/settings", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/close", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/announce", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/matches", server.HandleAdminMatchesAsync);
                 app.Map("/api/admin/matches/{id}/{what}", server.HandleAdminMatchesAsync);
                 if (server._rooms.DiscordOrigin != null) app.Map("/api/discord/token", server.HandleDiscordTokenAsync);
@@ -383,6 +384,14 @@ namespace Simulation
                 (status, answer) = _rooms!.ChangeSettings(await ReadSmallJsonAsync(context)) is string wrong
                     ? (400, new JsonObject { ["error"] = wrong })
                     : (200, new JsonObject { ["settings"] = _rooms.Settings() });
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/announce")
+            {
+                // {"text": "..."}: the server's line in every room's chat
+                string? text = RoomHost.Text((await ReadSmallJsonAsync(context))?["text"]);
+                (status, answer) = RoomChat.CheckAnnouncement(text) is string wrong
+                    ? (400, new JsonObject { ["error"] = wrong })
+                    : (200, new JsonObject { ["rooms"] = _rooms!.Announce(text!) });
             }
             else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/rooms/close")
             {

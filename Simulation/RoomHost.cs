@@ -95,6 +95,8 @@ namespace Simulation
             public readonly List<Page> Pages = [];
             // The Discord activity instances whose users come here: the one that opened the room, and those launched by its link
             public readonly List<string> Instances = [];
+            // What its members say, the recent lines in memory for newcomers
+            public readonly RoomChat Chat = new();
             // The game's record in the match log while it runs, and the record's version and time when it was last saved
             public string? MatchId;
             public int SavedVersion = -1;
@@ -297,6 +299,8 @@ namespace Simulation
 
             string link = Link(context.Request, entry.Room.Code);
             Post(page, new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
+            // The chat's recent lines, for someone who comes in now
+            if (entry.Chat.Recent is { Count: > 0 } recent) Post(page, ChatLine.Message(recent));
             Task viewing = Task.Run(() => client ? FollowAsClientAsync(entry, page, link) : ViewAsync(entry, page, link));
             Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing, waitForPeer: true);
             double allowance = MessageBurst;
@@ -318,13 +322,14 @@ namespace Simulation
                         page.Send(Protocol.Serialize(new ClosedEvent("Too many messages.")));
                         break;
                     }
-                    // Only moves, the room's commands and the word that a view was taken; from a client the room's commands and
+                    // Only moves, the room's commands, chat lines and the word that a view was taken; from a client the room's commands, chat lines and
                     // the match's moves, none longer than a real one. A client's other commands for the match aren't read at
                     // all (none of the protocol's larger texts, a position or an edit, is parsed from the internet). Anything
                     // else is refused without closing
                     JsonObject? json = Parse(message);
                     string? kind = Text(json?["type"]);
                     if (kind == "room") page.Work.Writer.TryWrite(json!);
+                    else if (kind == "chat") Say(entry, member, page, json!);
                     else if (client && kind == nameof(PlayMove) && message.Length <= MaxClientMoveLength) page.Work.Writer.TryWrite(new ClientCommand(message));
                     else if (client && kind == nameof(PlayMove)) Post(page, Error("Invalid message."));
                     else if (client && kind != null && char.IsUpper(kind[0])) Post(page, Error("Only moves of your seat."));
@@ -458,6 +463,39 @@ namespace Simulation
             entry.Pages.Add(page);
             SignalLocked(entry);
             return (entry, member, page, null);
+        }
+
+        // A member's chat message, to everyone in the room (the sender too), or the reason it was refused to the sender only.
+        // Never written anywhere: the room keeps its recent lines in memory
+        private void Say(Entry entry, RoomMember member, Page page, JsonObject message)
+        {
+            (ChatLine? line, string? refusal) = entry.Chat.Say(member.Id, member.Name, member.Seat, Text(message["text"]), DateTime.UtcNow);
+            if (line == null)
+            {
+                Post(page, Error(refusal!));
+                return;
+            }
+            Broadcast(entry, ChatLine.Message([line]));
+        }
+
+        private void Broadcast(Entry entry, string message)
+        {
+            List<Page> pages;
+            lock (_lock) pages = [.. entry.Pages];
+            foreach (Page page in pages) Post(page, message);
+        }
+
+        /// <summary>
+        /// An admin's announcement to every room, as the server's line in its chat (checked with RoomChat.CheckAnnouncement
+        /// before). How many rooms got it
+        /// </summary>
+        public int Announce(string text)
+        {
+            List<Entry> entries;
+            lock (_lock) entries = [.. _rooms.Values];
+            DateTime now = DateTime.UtcNow;
+            foreach (Entry entry in entries) Broadcast(entry, ChatLine.Message([entry.Chat.Announce(text, now)]));
+            return entries.Count;
         }
 
         private void Signal(Entry entry)
