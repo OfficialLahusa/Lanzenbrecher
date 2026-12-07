@@ -34,20 +34,26 @@ namespace Simulation
     public sealed partial class RoomHost : IAsyncDisposable
     {
         /// <summary>
-        /// A page in a room: its member, and the queue its viewing loop reads (changes of the room, the game's events, the
-        /// page's own messages)
+        /// A page in a room, or a client without a page (the C# client): its member, and the queue its loop reads (changes of
+        /// the room, the game's events, the page's own messages)
         /// </summary>
         private sealed class Page
         {
             public required RoomMember Member { get; init; }
+            // A client gets the match's own events, as many as come, instead of views it acknowledges one at a time
+            public bool Client { get; set; }
             public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
             public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
             public CancellationTokenSource Closing { get; } = new();
+            public int MaxOutgoing => Client ? MaxClientOutgoing : RoomHost.MaxOutgoing;
         }
 
-        // What a page may cost: answers waiting to be sent, pages of one member, and its messages (a burst, then so many a
-        // second); a page that floods the server is closed
-        private const int MaxOutgoing = 256, MaxPagesPerMember = 3, MessageBurst = 60;
+        // A client's command for the match (the protocol's JSON), checked on the client's loop
+        private sealed record ClientCommand(string Text);
+
+        // What a page may cost: answers waiting to be sent (a client's are events, which come in bursts), pages of one
+        // member, and its messages (a burst, then so many a second); a page that floods the server is closed
+        private const int MaxOutgoing = 256, MaxClientOutgoing = 4096, MaxPagesPerMember = 3, MessageBurst = 60;
         private const double MessagesPerSecond = 20;
 
         private sealed class Entry(Room room, IPAddress? creator, DateTime created)
@@ -165,10 +171,11 @@ namespace Simulation
 
         #region Connections
         /// <summary>
-        /// A page's connection to /room (the server checked its origin and host before). The activity's pages all come from
+        /// A page's connection to /room (the server checked its origin and host before), or a client's (one without an Origin,
+        /// the C# client: a guest as a browser's, with the match's own events for its game). The activity's pages all come from
         /// Discord's proxy, so they don't count against an address: Discord signs each of them in.
         /// </summary>
-        internal async Task HandleAsync(HttpContext context, bool fromDiscord)
+        internal async Task HandleAsync(HttpContext context, bool fromDiscord, bool client = false)
         {
             IPAddress address = LoginThrottle.Key(context.Connection.RemoteIpAddress ?? IPAddress.None);
             if (Interlocked.Increment(ref _pending) > _server.MaxConnections)
@@ -195,7 +202,7 @@ namespace Simulation
                     }
                 }
                 using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
-                await ServeAsync(context, socket, address, fromDiscord);
+                await ServeAsync(context, socket, address, fromDiscord, client);
             }
             finally
             {
@@ -209,7 +216,7 @@ namespace Simulation
         [GeneratedRegex("^[A-Za-z0-9_-]{16,128}$")]
         private static partial Regex GuestSecret();
 
-        private async Task ServeAsync(HttpContext context, WebSocket socket, IPAddress address, bool fromDiscord)
+        private async Task ServeAsync(HttpContext context, WebSocket socket, IPAddress address, bool fromDiscord, bool client)
         {
             string? text;
             using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted))
@@ -226,16 +233,29 @@ namespace Simulation
             }
             if (text == null) return;
 
-            (Entry? entry, RoomMember? member, Page? page, string? refusal) = await AdmitAsync(Parse(text), address, fromDiscord, context.RequestAborted);
+            JsonObject? hello = Parse(text);
+            // A client reads the match's own events, which one of another protocol version would read wrongly (a hello
+            // without a version is of version 0)
+            if (client && hello != null)
+            {
+                int version = hello["version"] is JsonValue value && value.TryGetValue(out int number) ? number : 0;
+                if (Protocol.VersionMismatch(version, otherIsServer: false) is string mismatch)
+                {
+                    await SimulationServer.RefuseAsync(socket, mismatch);
+                    return;
+                }
+            }
+            (Entry? entry, RoomMember? member, Page? page, string? refusal) = await AdmitAsync(hello, address, fromDiscord, context.RequestAborted);
             if (entry == null || member == null || page == null)
             {
                 await SimulationServer.RefuseAsync(socket, refusal ?? "Invalid hello.");
                 return;
             }
+            page.Client = client;
 
             string link = Link(context.Request, entry.Room.Code);
             Post(page, new JsonObject { ["type"] = "joined", ["code"] = entry.Room.Code, ["member"] = member.Id, ["link"] = link }.ToJsonString());
-            Task viewing = Task.Run(() => ViewAsync(entry, page, link));
+            Task viewing = Task.Run(() => client ? FollowAsClientAsync(entry, page, link) : ViewAsync(entry, page, link));
             Task sending = SimulationServer.SendLoopAsync(socket, page.Outgoing, page.Closing, waitForPeer: true);
             double allowance = MessageBurst;
             DateTime last = DateTime.UtcNow;
@@ -256,12 +276,14 @@ namespace Simulation
                         page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ClosedEvent("Too many messages.")));
                         break;
                     }
-                    // Only moves, the room's commands and the word that a view was taken. Anything else is refused without
-                    // closing
+                    // Only moves, the room's commands and the word that a view was taken; from a client the room's commands and
+                    // the match's (of which its loop takes only moves). Anything else is refused without closing
                     JsonObject? json = Parse(message);
                     string? kind = Text(json?["type"]);
-                    if (kind == "seen") page.Work.Writer.TryWrite(SimulationServer.Seen.Signal);
-                    else if (kind is "move" or "room") page.Work.Writer.TryWrite(json!);
+                    if (kind == "room") page.Work.Writer.TryWrite(json!);
+                    else if (client && kind != null && char.IsUpper(kind[0])) page.Work.Writer.TryWrite(new ClientCommand(message));
+                    else if (!client && kind == "seen") page.Work.Writer.TryWrite(SimulationServer.Seen.Signal);
+                    else if (!client && kind == "move") page.Work.Writer.TryWrite(json!);
                     else Post(page, Error("Invalid message."));
                     if (page.Work.Reader.Count > MaxQueuedMessages) page.Closing.Cancel();
                 }
@@ -405,6 +427,112 @@ namespace Simulation
 
         #region Views
         /// <summary>
+        /// A page follows a game of its room: as a session of its own (the player of its member's seat, or a watcher), whose
+        /// events come to the page's queue, the first of them the welcome and the position as the session sees it
+        /// </summary>
+        private (SessionInfo session, Action<MatchEvent, string?> listener) Follow(Page page, Match match)
+        {
+            RoomMember member = page.Member;
+            int? seat = member.Seat;
+            SessionInfo following = new($"{member.Id}-{Interlocked.Increment(ref _sessions)}", member.Name, seat != null ? Role.Player : Role.Spectator, seat);
+            // One delegate, so the page can unsubscribe the very one it subscribed
+            Action<MatchEvent, string?> listener = (e, to) =>
+            {
+                if (!Match.IsFor(to, following)) return;
+                page.Work.Writer.TryWrite(new FromMatch(match, e));
+                if (page.Work.Reader.Count > MaxQueuedMessages) page.Closing.Cancel();
+            };
+            match.Subscribe(following, listener, snapshot =>
+            {
+                page.Work.Writer.TryWrite(new FromMatch(match, new WelcomeEvent(following)));
+                page.Work.Writer.TryWrite(new FromMatch(match, snapshot));
+            });
+            return (following, listener);
+        }
+
+        /// <summary>
+        /// A client's loop (the C# client): the room's view whenever the room changed and, during a game, the match's own events
+        /// as its session gets them (as on /match), each as it comes. Its moves go to the match as its session's, which checks
+        /// them as any player's; the match's other commands are refused here
+        /// </summary>
+        private async Task FollowAsClientAsync(Entry entry, Page page, string link)
+        {
+            Room room = entry.Room;
+            RoomMember member = page.Member;
+            Match? followed = null;
+            Action<MatchEvent, string?>? listener = null;
+            SessionInfo? session = null;
+            int sentRoom = -1, sentSettings = -1;
+            try
+            {
+                while (true)
+                {
+                    // The client follows the room's current game: a new one after the lobby, none in it
+                    Match? current;
+                    lock (_lock) current = entry.Match;
+                    if (current != followed)
+                    {
+                        if (followed != null && listener != null) followed.Published -= listener;
+                        followed = current;
+                        session = null;
+                        listener = null;
+                        if (current != null) (session, listener) = Follow(page, current);
+                    }
+                    int version = room.Version, settings = Volatile.Read(ref _settings);
+                    if (version != sentRoom || settings != sentSettings)
+                    {
+                        Post(page, new JsonObject { ["type"] = "room", ["room"] = RoomView(entry, member, link) }.ToJsonString());
+                        sentRoom = version;
+                        sentSettings = settings;
+                    }
+                    if (!await page.Work.Reader.WaitToReadAsync(page.Closing.Token)) break;
+
+                    while (page.Work.Reader.TryRead(out object? item))
+                    {
+                        switch (item)
+                        {
+                            case FromMatch from when from.Match == followed:
+                                Post(page, Protocol.Serialize(from.Event));
+                                break;
+                            case ClientCommand command:
+                                Command? parsed = null;
+                                try
+                                {
+                                    parsed = Protocol.DeserializeCommand(command.Text);
+                                }
+                                catch (Exception)
+                                {
+                                    // A message from the network that doesn't read as a command (its JSON, or the YAML of its move)
+                                }
+                                if (parsed is not PlayMove move) Post(page, Error(parsed == null ? "Invalid message." : "Only moves of your seat."));
+                                else if (followed == null || session?.Role != Role.Player) Post(page, Error("You have no seat in a game now."));
+                                else followed.Handle(session, move);
+                                break;
+                            case JsonObject message:
+                                if (Command(entry, member, message) is string error) Post(page, Error(error));
+                                break;
+                            // A change of the room, or an event of an earlier game: the loop looks again
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The client left
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"Room {room.Code}: a client's loop failed: {e}");
+                page.Outgoing.Writer.TryWrite(Protocol.Serialize(new ErrorEvent("Something went wrong with this connection. Connect again to come back.")));
+                page.Closing.Cancel();
+            }
+            finally
+            {
+                if (followed != null && listener != null) followed.Published -= listener;
+            }
+        }
+
+        /// <summary>
         /// A page's loop: the room's view whenever the room changed and, during a game, the game's view after its events, each
         /// only once the page has taken the last one (as for /web). The page's moves and commands come in between, on this thread,
         /// where the page's copy of the game lives
@@ -437,26 +565,11 @@ namespace Simulation
                         changed = false;
                         if (current != null)
                         {
-                            int? seat = member.Seat;
-                            SessionInfo following = new($"{member.Id}-{Interlocked.Increment(ref _sessions)}", member.Name,
-                                seat != null ? Role.Player : Role.Spectator, seat);
-                            session = following;
-                            who = seat is int s
+                            (session, listener) = Follow(page, current);
+                            who = session.Seat is int s
                                 ? new WebViewer(s, HumanSeat: s, Network: $"Game #{room.Code}", NetworkDot: Online)
                                 : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game #{room.Code}", NetworkDot: Online);
                             game = new ClientGame();
-                            Match match = current;
-                            listener = (e, to) =>
-                            {
-                                if (!Match.IsFor(to, following)) return;
-                                page.Work.Writer.TryWrite(new FromMatch(match, e));
-                                if (page.Work.Reader.Count > MaxQueuedMessages) page.Closing.Cancel();
-                            };
-                            current.Subscribe(following, listener, snapshot =>
-                            {
-                                page.Work.Writer.TryWrite(new FromMatch(match, new WelcomeEvent(following)));
-                                page.Work.Writer.TryWrite(new FromMatch(match, snapshot));
-                            });
                         }
                     }
 
@@ -543,7 +656,7 @@ namespace Simulation
         private static void Post(Page page, string message)
         {
             page.Outgoing.Writer.TryWrite(message);
-            if (page.Outgoing.Reader.Count > MaxOutgoing) page.Closing.Cancel();
+            if (page.Outgoing.Reader.Count > page.MaxOutgoing) page.Closing.Cancel();
         }
 
         private static readonly string[] LevelNames = ["easy", "medium", "hard"];

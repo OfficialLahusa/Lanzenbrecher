@@ -291,8 +291,9 @@ namespace Simulation
         public const string RoomPath = "/room";
 
         /// <summary>
-        /// A page's connection to the rooms: from a page this server served under one of its names, or from the Discord
-        /// activity's pages (which Discord's proxy serves under the app's own origin)
+        /// A connection to the rooms: from a page this server served under one of its names, from the Discord activity's pages
+        /// (which Discord's proxy serves under the app's own origin), or from a client without a page (the C# client), which
+        /// sends no Origin. Browsers always send one, so no page can pass for a client, and a client is a guest as any other.
         /// </summary>
         private async Task HandleRoomAsync(HttpContext context)
         {
@@ -302,13 +303,14 @@ namespace Simulation
                 await context.Response.WriteAsync("Lanzenbrecher rooms: connect with a WebSocket.");
                 return;
             }
-            if (!IsRoomOrigin(context.Request) || !IsKnownHost(context.Request.Host, _config.WebHosts))
+            bool client = string.IsNullOrEmpty(context.Request.Headers.Origin);
+            if (!client && !IsRoomOrigin(context.Request) || !IsKnownHost(context.Request.Host, _config.WebHosts))
             {
                 context.Response.StatusCode = 403;
                 return;
             }
-            bool fromDiscord = _rooms?.DiscordOrigin is string discord && string.Equals(context.Request.Headers.Origin, discord, StringComparison.OrdinalIgnoreCase);
-            await _rooms!.HandleAsync(context, fromDiscord);
+            bool fromDiscord = !client && _rooms?.DiscordOrigin is string discord && string.Equals(context.Request.Headers.Origin, discord, StringComparison.OrdinalIgnoreCase);
+            await _rooms!.HandleAsync(context, fromDiscord, client);
         }
 
         private bool IsRoomOrigin(HttpRequest request) => IsOwnOrigin(request)
