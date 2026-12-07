@@ -89,3 +89,18 @@ test("a window with no width, or two fingers on one spot, leave the camera as it
   const view = camera.mapView(fit, 1600, 900);
   assert.ok(view.center.every(Number.isFinite) && view.size.every(Number.isFinite));
 });
+
+test("two taps close in time and place center the board, as long as neither lay on a spot to build on", async () => {
+  const { isDoubleTap, DoubleTapSeconds, DoubleTapSlop } = await import("../src/camera.js");
+  const tap = (t, x, y, onSpot = false) => ({ t, x, y, onSpot });
+  // Within 0.35 s and 24 CSS pixels (in device pixels at a ratio of 3)
+  assert.equal(isDoubleTap(tap(1000, 300, 300), tap(1300, 330, 330), 3), true);
+  assert.equal(isDoubleTap(tap(1000, 300, 300), tap(1000 + DoubleTapSeconds * 1000 + 1, 300, 300), 3), false);
+  assert.equal(isDoubleTap(tap(1000, 300, 300), tap(1100, 300 + DoubleTapSlop * 3 + 1, 300), 3), false);
+  assert.equal(isDoubleTap(tap(1000, 300, 300), tap(1100, 300 + DoubleTapSlop * 3 - 1, 300), 3), true);
+  // A tap on a spot builds there: no double tap with it, either way round
+  assert.equal(isDoubleTap(tap(1000, 300, 300, true), tap(1100, 300, 300)), false);
+  assert.equal(isDoubleTap(tap(1000, 300, 300), tap(1100, 300, 300, true)), false);
+  // No first tap yet
+  assert.equal(isDoubleTap(null, tap(1100, 300, 300)), false);
+});

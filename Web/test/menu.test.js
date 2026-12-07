@@ -73,3 +73,14 @@ test("the roll chart scales to the tallest bar or expected count, the 7 expected
 function close(a, b, eps = 1e-9) {
   assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 }
+
+test("Home centers the board, and the keys' page lists it with the phone's double tap", async () => {
+  const { KeyRows, Heights } = await import("../src/menu.js");
+  const keys = Object.fromEntries(KeyRows);
+  assert.equal(keys["Home"], "Center the board");
+  assert.equal(keys["Double tap"], "Center the board on a phone");
+  // The page grows with its rows, down to its Back button
+  assert.equal(Heights.keys, 96 + KeyRows.length * 32 + 14 + 46 + 26);
+  // The main page has room for its four items
+  assert.equal(Heights.main, 140 + 4 * 56);
+});
