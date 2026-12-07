@@ -521,7 +521,18 @@ namespace Client
         /// Who plays a seat, an Open Seat Agent by its name
         /// </summary>
         private string SeatName(int seat) =>
-            Seats[seat] == SeatKind.OpenSeatAgent && !Online && _seatAgents[seat] is string agent ? agent : Simulation.Seats.Name(Seats[seat]);
+            Seats[seat] == SeatKind.Human && MemberName(seat) is string member ? member
+            : Seats[seat] == SeatKind.OpenSeatAgent && !Online && _seatAgents[seat] is string agent ? agent : Simulation.Seats.Name(Seats[seat]);
+
+        /// <summary>
+        /// The name of the room's member at a seat, in a public game; null elsewhere
+        /// </summary>
+        private string? MemberName(int seat) => _sim is RoomSimulation { Room: RoomInfo info } && seat >= 0 && seat < info.Seats.Length ? info.Seats[seat]?.Name : null;
+
+        /// <summary>
+        /// Who played a seat, for the end screen: its member's name in a public game, a human or the agent otherwise
+        /// </summary>
+        private string PlayedBy(int seat) => IsHuman(seat) ? MemberName(seat) ?? "a human" : SeatName(seat);
 
         /// <summary>
         /// How the agents move in each mode: in Play mode the agent seats, in Spectate mode all seats while playback runs, in

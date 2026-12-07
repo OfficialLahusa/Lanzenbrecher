@@ -13,7 +13,7 @@ namespace Simulation
     /// count as the human's), and the top bar's text about the connection
     /// </summary>
     public sealed record WebViewer(int? Viewer, string Mode = "play", int? SpectateObserver = null, int? HumanSeat = null,
-        string Network = "Online", byte[]? NetworkDot = null);
+        string Network = "Online", byte[]? NetworkDot = null, string?[]? SeatNames = null);
 
     /// <summary>
     /// The web client's view of a game: everything it draws from, as JSON in the same form the C# client writes with
@@ -67,7 +67,7 @@ namespace Simulation
                 // The human's moves now (WebMoves), and an open trade offer, which everyone sees
                 ["legal"] = human is int p ? WebMoves.Legal(state, p) : null,
                 ["pendingTrade"] = state.Turn.PendingTrade is TradeOffer offer ? TradeView(offer) : null,
-                ["end"] = state.HasEnded ? EndView(state, game.Seats[state.Turn.PlayerIndex] == SeatKind.Human ? "a human" : Simulation.Seats.Name(game.Seats[state.Turn.PlayerIndex])) : null,
+                ["end"] = state.HasEnded ? EndView(state, game.Seats[state.Turn.PlayerIndex] == SeatKind.Human ? who.SeatNames?[state.Turn.PlayerIndex] ?? "a human" : Simulation.Seats.Name(game.Seats[state.Turn.PlayerIndex])) : null,
             };
         }
 
@@ -257,7 +257,8 @@ namespace Simulation
                 bool fullHand = observer == null || observer == seat;
                 bool tracked = !fullHand && observer >= 0 && (who.Mode == "spectate" || state.Settings.ShowTrackedCards);
                 bool hiddenVisible = observer == null || observer == seat;
-                string seatName = Simulation.Seats.Name(game.Seats[seat]);
+                // A room's human seat by its member's name, any other by who plays it
+                string seatName = game.Seats[seat] == SeatKind.Human && who.SeatNames?[seat] is string member ? member : Simulation.Seats.Name(game.Seats[seat]);
                 string whoText = who.Viewer == seat ? $"{GameLog.PlayerName(seat)}, human" : seatName;
                 if (who.Mode == "spectate" && game.Seats[seat] == SeatKind.Human) whoText = "Human (stand-in agent)";
 

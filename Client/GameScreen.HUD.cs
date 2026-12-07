@@ -95,6 +95,7 @@ namespace Client
             DrawGhostTooltip();
             DrawDialogs();
             DrawEndScreen();
+            if (_sim is RoomSimulation endRoom) DrawRoomEndBar(endRoom);
             DrawModals();
             if (_showDeveloperWindow) DrawDeveloperWindow();
             DrawNetworkWindow();
@@ -1236,7 +1237,7 @@ namespace Client
 
             int winner = State.Turn.PlayerIndex;
             ImDrawListPtr dl = BeginDialog("##endscreen", new Vector2(620, 380), $"{Theme.PlayerName(winner)} wins!",
-                $"after {State.Turn.RoundCounter} rounds, played by {(IsHuman(winner) ? "a human" : SeatName(winner))}", winner, out Vector2 min);
+                $"after {State.Turn.RoundCounter} rounds, played by {PlayedBy(winner)}", winner, out Vector2 min);
 
             string[] headers = ["", "VP", "Settl.", "Cities", "VP cards", "Road", "Army"];
             float[] columns = [24, 190, 250, 320, 390, 480, 545];

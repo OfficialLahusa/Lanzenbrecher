@@ -445,6 +445,17 @@ namespace Simulation
 
         #region Views
         /// <summary>
+        /// The members' names by seat (null for a seat without one), for the seats' panels and the end screen
+        /// </summary>
+        private static string?[] SeatNames(Room room)
+        {
+            string?[] names = new string?[Room.SeatCount];
+            foreach (RoomMember member in room.Members)
+                if (member.Seat is int seat) names[seat] = member.Name;
+            return names;
+        }
+
+        /// <summary>
         /// A page follows a game of its room: as a session of its own (the player of its member's seat, or a watcher), whose
         /// events come to the page's queue, the first of them the welcome and the position as the session sees it
         /// </summary>
@@ -584,9 +595,10 @@ namespace Simulation
                         if (current != null)
                         {
                             (session, listener) = Follow(page, current);
+                            string?[] names = SeatNames(room);
                             who = session.Seat is int s
-                                ? new WebViewer(s, HumanSeat: s, Network: $"Game #{room.Code}", NetworkDot: Online)
-                                : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game #{room.Code}", NetworkDot: Online);
+                                ? new WebViewer(s, HumanSeat: s, Network: $"Game #{room.Code}", NetworkDot: Online, SeatNames: names)
+                                : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game #{room.Code}", NetworkDot: Online, SeatNames: names);
                             game = new ClientGame();
                         }
                     }
