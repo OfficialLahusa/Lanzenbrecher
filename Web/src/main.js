@@ -14,7 +14,7 @@ import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from
 import { drawBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
-import { drawDialogs, drawEndScreen } from "./dialogs.js";
+import { drawDialogs, drawEndScreen, DialogFit } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
@@ -24,7 +24,7 @@ import { createCamera, moveDirection } from "./camera.js";
 import { drawMenu, Sliders } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
-import { chooseLayout, uiScaleFor, dialogScaleFor } from "./layout.js";
+import { chooseLayout, uiScaleFor, dialogScaleFor, isPhoneLayout } from "./layout.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -56,16 +56,27 @@ export function drawFrame(canvas, view, overlay = null) {
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawFlights(ctx, overlay.effects.frame(overlay.place));
   };
-  if (view.layout !== "desktop") {
+  if (isPhoneLayout(view.layout)) {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawMobileHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
-    // The dialogs keep their size: drawn at the scale that fits the widest of them (620 units and a margin) and the tallest
-    UI.scale = dialogScaleFor(width, height);
-    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
-    const dialogs = { x: width / UI.scale, y: height / UI.scale };
-    drawDialogs(ctx, view, dialogs);
-    drawEndScreen(ctx, view, dialogs);
+    // The dialogs keep their layout: each drawn as large as it fits (beginDialog), the menu at the scale that fits the
+    // widest of them (620 units and a margin) and the tallest
+    const dialogScale = dialogScaleFor(width, height);
+    const dialogs = { x: width / dialogScale, y: height / dialogScale };
+    const atDialogScale = () => {
+      UI.scale = dialogScale;
+      ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+    };
+    atDialogScale();
+    Object.assign(DialogFit, { on: true, width, height });
+    try {
+      drawDialogs(ctx, view, dialogs);
+      drawEndScreen(ctx, view, dialogs);
+    } finally {
+      DialogFit.on = false;
+    }
+    atDialogScale();
     if (overlay?.menu) drawMenu(ctx, dialogs, overlay.menu.settings, overlay.menu.change, UI.scale);
     flights();
     return;
@@ -85,7 +96,7 @@ export function layoutFor(view, width, height, dpr = 1, forced = null) {
   const chosen = chooseLayout(width, height, dpr);
   const layout = forced ?? chosen.layout;
   const uiScale = layout === chosen.layout ? chosen.uiScale : layout === "mobile" ? width / MobileWidth : uiScaleFor(height);
-  const mapView = layout === "desktop" ? fitBoard(view.board, width, height, uiScale) : fitBoardIn(view.board, width, height, uiScale, layout);
+  const mapView = isPhoneLayout(layout) ? fitBoardIn(view.board, width, height, uiScale, layout) : fitBoard(view.board, width, height, uiScale);
   return { ...view, display: [width, height], uiScale, layout, mapView };
 }
 

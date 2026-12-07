@@ -7,7 +7,7 @@ import { GiveColor, GetColor, offerValid, counterValid, offerMove, counterMove, 
 import { drawButton } from "./hud.js";
 import { endChoice } from "./roomlogic.js";
 import {
-  Theme, Fonts, rgba, withAlpha, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
+  Theme, Fonts, UI, rgba, withAlpha, playerColor, playerTextColor, textOnPlayer, playerName, ResourceTypes, glow, drawPanel, roundRect,
   roundRectFilled, circleFilled, drawText, textSize, textCentered, textRight, resourceCard, developmentCard, pill,
 } from "./theme.js";
 
@@ -36,8 +36,21 @@ export function drawDialogs(ctx, view, display) {
   }
 }
 
+// On a phone (DialogFit.on, set by the frame with the window's size in device pixels) each dialog is drawn at its own
+// scale, as large as it fits: sideways a low dialog fills the height. Elsewhere at the HUD's scale, as the client's
+export const DialogFit = { on: false, width: 0, height: 0 };
+
+// One dialog's scale on a phone: as large as its own size fits the window, 10 units beside it and room above and below for
+// the 20 units it sits above the middle (sideways the height decides, upright the width)
+export const fittedDialogScale = (width, height, size) => Math.min(width / (size.x + 20), height / (size.y + 56));
+
 // A dialog panel centered over the board; returns its top left corner
 function beginDialog(ctx, display, size, title, subtitle, colorSeat) {
+  if (DialogFit.on) {
+    UI.scale = fittedDialogScale(DialogFit.width, DialogFit.height, size);
+    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+    display = v2(DialogFit.width / UI.scale, DialogFit.height / UI.scale);
+  }
   const min = v2(display.x / 2 - size.x / 2, display.y / 2 - size.y / 2 - 20);
   block(min, size);
   const border = colorSeat != null ? playerColor(colorSeat) : Theme.BorderLight;
@@ -98,12 +111,15 @@ function drawVictim(ctx, view, display) {
   });
 }
 
+// The bank trade dialog's height: its buttons start 33 units below the cards to get (at 430 they covered their lower edge)
+const TradeDialogHeight = 470;
+
 function drawTrade(ctx, view, display) {
   const trades = view.legal?.trades ?? [];
   if (trades.length === 0) return (UIState.dialog = null);
   const bestRatio = (give) => Math.min(...trades.filter((t) => t.give === give).map((t) => t.ratio));
   const best = (give, get) => trades.filter((t) => t.give === give && t.get === get).sort((a, b) => a.ratio - b.ratio)[0] ?? null;
-  const min = beginDialog(ctx, display, v2(600, 430), "Trade with the bank", "Give a resource at your best rate (ports count), get any other one.", view.actions.player);
+  const min = beginDialog(ctx, display, v2(600, TradeDialogHeight), "Trade with the bank", "Give a resource at your best rate (ports count), get any other one.", view.actions.player);
   drawText(ctx, Fonts.SemiBold15, min.x + 24, min.y + 84, Theme.TextSoft, "Give");
   ResourceTypes.forEach((type, i) => {
     const pos = v2(min.x + 28 + i * 110, min.y + 110);
@@ -122,11 +138,11 @@ function drawTrade(ctx, view, display) {
     cardButton(ctx, type, pos, v2(66, 99), possible && type !== UIState.tradeGive, UIState.tradeGet === type, () => { UIState.tradeGet = type; });
   });
   const trade = UIState.tradeGive && UIState.tradeGet ? best(UIState.tradeGive, UIState.tradeGet) : null;
-  drawButton(ctx, v2(min.x + 600 - 24 - 180, min.y + 430 - 20 - 44), v2(180, 44), trade ? `Trade ${trade.ratio} for 1` : "Trade", trade != null, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
+  drawButton(ctx, v2(min.x + 600 - 24 - 180, min.y + TradeDialogHeight - 20 - 44), v2(180, 44), trade ? `Trade ${trade.ratio} for 1` : "Trade", trade != null, Theme.Accent, Theme.AccentBorder, Fonts.Bold17, null,
     () => { sendMove({ kind: "trade", give: trade.give, get: trade.get }); UIState.tradeGive = UIState.tradeGet = null; });
-  drawButton(ctx, v2(min.x + 24, min.y + 430 - 20 - 44), v2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, clearInput);
+  drawButton(ctx, v2(min.x + 24, min.y + TradeDialogHeight - 20 - 44), v2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, clearInput);
   if (view.legal?.offer)
-    drawButton(ctx, v2(min.x + 600 / 2 - 90, min.y + 430 - 20 - 44), v2(180, 44), "Offer to players", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openOffer(view));
+    drawButton(ctx, v2(min.x + 600 / 2 - 90, min.y + TradeDialogHeight - 20 - 44), v2(180, 44), "Offer to players", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold15, null, () => openOffer(view));
 }
 
 // One row of cards to pick amounts from (DrawCardRow): a click adds a card, the minus under it takes one back. Types the

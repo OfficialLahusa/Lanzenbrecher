@@ -1012,11 +1012,14 @@ namespace Client
             ImGui.End();
         }
 
+        // The bank trade dialog's height: its buttons start 33 units below the cards to get (at 430 they covered their lower edge)
+        private const float TradeDialogHeight = 470;
+
         private void DrawTradeDialog()
         {
             if (HumanToAct is not int player || !HasTrades(player)) { _dialog = Dialog.None; return; }
 
-            ImDrawListPtr dl = BeginDialog("##trade", new Vector2(600, 430), "Trade with the bank", "Give a resource at your best rate (ports count), get any other one.", player, out Vector2 min);
+            ImDrawListPtr dl = BeginDialog("##trade", new Vector2(600, TradeDialogHeight), "Trade with the bank", "Give a resource at your best rate (ports count), get any other one.", player, out Vector2 min);
             Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(24, 84), Theme.TextSoft, "Give");
             int i = 0;
             foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes)
@@ -1045,11 +1048,11 @@ namespace Client
 
             Action? trade = _tradeGive is ResourceCardType g && _tradeGet is ResourceCardType r ? BestTrade(player, g, r) : null;
             string label = trade != null ? $"Trade {TradeOf(trade)!.Value.ratio} for 1" : "Trade";
-            if (DrawButton(dl, "tradeok", min + new Vector2(600 - 24 - 180, 430 - 20 - 44), new Vector2(180, 44), label, trade != null, Theme.Accent, Theme.AccentBorder, Theme.Bold17))
+            if (DrawButton(dl, "tradeok", min + new Vector2(600 - 24 - 180, TradeDialogHeight - 20 - 44), new Vector2(180, 44), label, trade != null, Theme.Accent, Theme.AccentBorder, Theme.Bold17))
                 PlayHumanMove(trade!);
-            if (DrawButton(dl, "tradecancel", min + new Vector2(24, 430 - 20 - 44), new Vector2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+            if (DrawButton(dl, "tradecancel", min + new Vector2(24, TradeDialogHeight - 20 - 44), new Vector2(120, 44), "Cancel", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
                 ClearHumanInput();
-            if (CanOffer(player) && DrawButton(dl, "tradeplayers", min + new Vector2(600 / 2 - 90, 430 - 20 - 44), new Vector2(180, 44), "Offer to players", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+            if (CanOffer(player) && DrawButton(dl, "tradeplayers", min + new Vector2(600 / 2 - 90, TradeDialogHeight - 20 - 44), new Vector2(180, 44), "Offer to players", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
                 OpenOfferDialog(player);
             ImGui.End();
         }

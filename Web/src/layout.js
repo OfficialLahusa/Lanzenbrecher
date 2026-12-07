@@ -42,3 +42,7 @@ export function chooseLayout(width, height, dpr = 1) {
 // The scale of the phone's dialogs, menu and end screen: 640 units across the window, less where the window is too short
 // for the tallest of them
 export const dialogScaleFor = (width, height) => Math.min(width / DialogWidth, height / DialogMinHeight);
+
+// Whether a layout is one of the phone's (drawn by mobile.js, its dialogs fitted one by one). A view without a layout (the
+// C# client's export, which the comparison draws) is the client's
+export const isPhoneLayout = (layout) => layout === "mobile" || layout === "wide";
