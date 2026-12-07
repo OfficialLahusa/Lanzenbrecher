@@ -7,7 +7,8 @@ import { UIState, hitArea, block } from "./input.js";
 import { drawButton } from "./hud.js";
 import { Theme, Fonts, rgba, withAlpha, playerColor, drawPanel, glow, roundRectFilled, roundRect, circleFilled, drawText, textSize, textCentered } from "./theme.js";
 
-const MenuWidth = 520, MenuLabelX = 28, MenuFieldX = 230, MenuFieldWidth = 262, Margin = 20;
+export const MenuWidth = 520;
+const MenuLabelX = 28, MenuFieldX = 230, MenuFieldWidth = 262, Margin = 20;
 const v2 = (x, y) => ({ x, y });
 
 // What the keys and the mouse do, for the keys' page

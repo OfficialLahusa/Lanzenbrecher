@@ -14,14 +14,14 @@ import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from
 import { drawBoard, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
-import { drawDialogs, drawEndScreen, DialogFit } from "./dialogs.js";
+import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 import { createCamera, moveDirection, isDoubleTap } from "./camera.js";
-import { drawMenu, Sliders } from "./menu.js";
+import { drawMenu, Sliders, MenuWidth, Heights } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
 import { chooseLayout, uiScaleFor, dialogScaleFor, isPhoneLayout } from "./layout.js";
@@ -76,8 +76,13 @@ export function drawFrame(canvas, view, overlay = null) {
     } finally {
       DialogFit.on = false;
     }
+    // The menu as large as its page fits, as each dialog
+    if (overlay?.menu && UIState.menu) {
+      UI.scale = fittedDialogScale(width, height, { x: MenuWidth, y: Heights[UIState.menu] ?? Heights.main });
+      ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
+      drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
+    }
     atDialogScale();
-    if (overlay?.menu) drawMenu(ctx, dialogs, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
     flights();
     return;
   }
