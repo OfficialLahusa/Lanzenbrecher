@@ -12,7 +12,7 @@
 import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba, TextRender } from "./theme.js";
 import { drawBoard } from "./board.js";
-import { drawHUD, drawDice, beginHUDFrame } from "./hud.js";
+import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
@@ -155,10 +155,18 @@ async function drawOnce(canvas, url) {
     buildMode: ui.buildMode ?? null, dialog: ui.dialog ?? null, discard: { ...UIState.discard, ...(ui.discard ?? {}) }, victimTile: ui.victimTile ?? -1,
     tradeGive: ui.tradeGive ?? null, tradeGet: ui.tradeGet ?? null, plentyFirst: ui.plentyFirst ?? null, plentySecond: ui.plentySecond ?? null,
     endDismissed: ui.endDismissed ?? false,
-    mouse: { x: -1, y: -1 }, hud: { x: -1, y: -1 },
+    // The client's fixed mouse (--mouse) and its stacks' lift, for the frame's hover states
+    mouse: ui.mouse ? { x: ui.mouse[0], y: ui.mouse[1] } : { x: -1, y: -1 }, hud: { x: -1, y: -1 },
   });
+  if (ui.stackHover) setStackHover(ui.stackHover);
   const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
   const overlay = { ghosts, hovered: null, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: ui.pulseTime ?? 0 };
+  // Two frames, as a live page draws them: the second knows the panels of the first, so what lies under the mouse is
+  // hovered only where nothing covers it
+  beginFrame();
+  drawFrame(canvas, view, overlay);
+  UIState.hovered = overlay.hovered = ui.mouse && ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength) : null;
+  if (ui.stackHover) setStackHover(ui.stackHover);
   beginFrame();
   drawFrame(canvas, view, overlay);
   document.body.dataset.drawn = "true";

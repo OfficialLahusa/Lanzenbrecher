@@ -97,7 +97,22 @@ namespace Client
                 ["plentySecond"] = _plentySecond?.ToString(),
                 ["pulseTime"] = _overlay.PulseTime,
                 ["endDismissed"] = _endScreenDismissed,
+                // A fixed mouse (--mouse, device pixels) and how far each stack of the hand is lifted, for hover states
+                ["mouse"] = GUIImpl.MouseOverride is Vector2i mouse ? new JsonArray(mouse.X, mouse.Y) : null,
+                ["stackHover"] = StackHoverView(),
             };
+        }
+
+        /// <summary>
+        /// The hand's stacks' hover by card type, counted as DrawHandPanel counts them
+        /// </summary>
+        private JsonObject StackHoverView()
+        {
+            JsonObject hover = [];
+            int index = 0;
+            foreach (ResourceCardType type in CardTypeExtensions.ResourceTypes) hover[type.ToString()] = _stackHover[index++];
+            foreach (DevelopmentCardType type in CardSet<DevelopmentCardType>.Values) hover[type.ToString()] = _stackHover[index++];
+            return hover;
         }
 
         private JsonObject BoardView()

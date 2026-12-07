@@ -106,6 +106,16 @@ let hoverAt = null, handDrawn = false;
 const expOut = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
 // Whether a stack is still rising or settling, so the page keeps drawing
 export const hudAnimating = () => stackHover.some((h, i) => (stackHovered[i] ? h < 1 : h > 0));
+// The stacks' lift as the client exported it with a frame (by card type, 0 to 1), for drawing that frame's hover
+export function setStackHover(byType) {
+  [...ResourceTypes, ...DevelopmentTypes].forEach((type, i) => {
+    stackHover[i] = byType[type] ?? 0;
+    stackHovered[i] = stackHover[i] > 0;
+  });
+  handDrawn = true;
+  hoverAt = null;
+}
+
 // A frame starts: a hand panel the last frame didn't draw (no hand any more, the phone's layout) lifts nothing, so the
 // page doesn't keep drawing for it
 export function beginHUDFrame() {
