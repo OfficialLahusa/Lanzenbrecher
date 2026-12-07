@@ -42,7 +42,10 @@ canvas[hidden] { display: none !important; }
 .rooms button.small { font-size: 13px; padding: 4px 10px; border-radius: 9px; }
 .rooms button.danger { background: transparent; border-color: rgb(150, 70, 80); color: rgb(255, 170, 170); }
 .rooms .row { display: flex; gap: 10px; align-items: center; }
-.rooms .row > input { flex: 1; }
+.rooms .row > input { flex: 1; min-width: 0; }
+.rooms .invite.two { flex-wrap: wrap; }
+.rooms .invite.two > input { flex-basis: 100%; }
+.rooms .invite.two > button { flex: 1 1 auto; white-space: nowrap; }
 .rooms .or { display: flex; align-items: center; gap: 12px; color: rgb(111, 128, 168); margin: 24px 0 4px; }
 .rooms .or::before, .rooms .or::after { content: ""; flex: 1; border-top: 1px solid rgb(44, 69, 136); }
 .rooms .error { color: rgb(255, 150, 150); min-height: 20px; margin-top: 10px; }
@@ -411,9 +414,11 @@ function showLobby(ctx) {
   link.value = webLink;
   link.addEventListener("focus", () => link.select());
   const inDiscord = !ctx.discord ? discordLink(ctx.config.discordClientId, room.code) : null;
-  const invite = el("div", "row", null, link, copyButton("Copy link", webLink, link),
-    ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code, inviteText(ctx.room))) : null,
-    inDiscord ? copyButton("Copy Discord link", inDiscord, link) : null);
+  const second = ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code, inviteText(ctx.room)))
+    : inDiscord ? copyButton("Copy Discord link", inDiscord, link) : null;
+  // With a second button the link takes a line of its own and the buttons share the next, so the link stays readable
+  // on a phone (squeezed between two buttons it showed one letter)
+  const invite = el("div", second ? "row invite two" : "row invite", null, link, copyButton("Copy link", webLink, link), second);
 
   const seats = model.seats.map((s) => {
     const disc = el("span", "disc", s.seat + 1);
