@@ -127,10 +127,12 @@ namespace Client
                 Vector2 min = s + new Vector2(4 + 88 * i, 4);
                 bool clicked = Theme.HitArea($"mode{i}", min, new Vector2(86, 34), out bool hovered);
                 bool active = (int)_mode == i;
+                // Editing is the match's admin's: for anyone else (a player online) it reads as off
+                bool enabled = (InteractionMode)i != InteractionMode.Edit || IsAdmin;
                 if (active) dl.RoundRectFilled(min, min + new Vector2(86, 34), Theme.U32(Theme.PlayerColor(3)), 17);
-                else if (hovered) dl.RoundRectFilled(min, min + new Vector2(86, 34), Theme.U32(Theme.PanelRaised), 17);
-                Theme.TextCentered(dl, Theme.Bold15, min + new Vector2(43, 17), active ? new Color(58, 38, 0) : Theme.TextMuted, labels[i]);
-                if (clicked) SetMode((InteractionMode)i);
+                else if (hovered && enabled) dl.RoundRectFilled(min, min + new Vector2(86, 34), Theme.U32(Theme.PanelRaised), 17);
+                Theme.TextCentered(dl, Theme.Bold15, min + new Vector2(43, 17), active ? new Color(58, 38, 0) : enabled ? Theme.TextMuted : Theme.TextFaint, labels[i]);
+                if (clicked && enabled) SetMode((InteractionMode)i);
             }
 
             // A switch for the mode, then where the match runs
