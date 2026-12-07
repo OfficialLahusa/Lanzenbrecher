@@ -46,6 +46,12 @@ namespace Client
             }
 
             window = new RenderWindow(mode, "Lanzenbrecher", Styles.Default, new ContextSettings() { AntialiasingLevel = 8 });
+            // The app's icon, as on the website, in the title bar and the taskbar
+            if (File.Exists(ClientUtils.Resource("icon.png")))
+            {
+                using Image icon = new(ClientUtils.Resource("icon.png"));
+                window.SetIcon(icon.Size.X, icon.Size.Y, icon.Pixels);
+            }
 
             // Maximize window
             if (size == null) ShowWindow(window.SystemHandle, 3);

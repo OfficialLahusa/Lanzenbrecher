@@ -1,3 +1,5 @@
+<p align="center"><img src="Website/img/og.jpg" alt="Lanzenbrecher: settle, trade and build against bots and friends" width="840"></p>
+
 # Lanzenbrecher
 
 Lanzenbrecher (= lance-breaker) is a simulator and AI agent sandbox for the rules of the board game CATAN, featuring ML-based and handcrafted agents, a parallelized dataset generator, and save file serialization.

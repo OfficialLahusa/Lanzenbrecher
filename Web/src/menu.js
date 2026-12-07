@@ -28,7 +28,12 @@ export const KeyRows = [
 
 // The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for), the
 // keys' page down to its Back button
-export const Heights = { main: 140 + 4 * 56, settings: 340, keys: 96 + KeyRows.length * 32 + 14 + 46 + 26 };
+// The emblem over the main page's title (as the client's menu and the start screen), and the room it takes
+const EmblemSize = 72, EmblemSpace = 64;
+let emblem = null;
+export const MenuArt = { emblem: "/img/emblem.png" };
+
+export const Heights = { main: 140 + EmblemSpace + 4 * 56, settings: 340, keys: 96 + KeyRows.length * 32 + 14 + 46 + 26 };
 
 // Escape in the menu: the settings and the keys go back to the main page, which closes (MenuBack)
 export function menuBack() {
@@ -126,9 +131,15 @@ export function drawMenu(ctx, display, settings, change, scale, center = null) {
     back(ctx, min, 96 + KeyRows.length * 32 + 14);
     return;
   }
-  textCentered(ctx, Fonts.ExtraBold36, min.x + MenuWidth / 2, min.y + 54, Theme.Text, "Lanzenbrecher");
-  textCentered(ctx, Fonts.Regular15, min.x + MenuWidth / 2, min.y + 94, Theme.TextMuted, "Simulator and AI agent sandbox");
-  let y = 126;
+  // The emblem, once its image has come (the first frames of the menu may draw without it)
+  if (!emblem && typeof Image !== "undefined") {
+    emblem = new Image();
+    emblem.src = MenuArt.emblem;
+  }
+  if (emblem?.complete && emblem.naturalWidth > 0) ctx.drawImage(emblem, min.x + (MenuWidth - EmblemSize) / 2, min.y + 22, EmblemSize, EmblemSize);
+  textCentered(ctx, Fonts.ExtraBold36, min.x + MenuWidth / 2, min.y + 54 + EmblemSpace, Theme.Text, "Lanzenbrecher");
+  textCentered(ctx, Fonts.Regular15, min.x + MenuWidth / 2, min.y + 94 + EmblemSpace, Theme.TextMuted, "Simulator and AI agent sandbox");
+  let y = 126 + EmblemSpace;
   const item = (text, action, primary = false) => {
     drawButton(ctx, v2(min.x + (MenuWidth - 360) / 2, min.y + y), v2(360, 46), text, true, primary ? Theme.Accent : Theme.PanelRaised,
       primary ? Theme.AccentBorder : Theme.BorderLight, Fonts.Bold17, null, action);

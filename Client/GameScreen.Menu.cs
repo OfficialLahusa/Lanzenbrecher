@@ -138,7 +138,7 @@ namespace Client
 
             float height = _menuPage switch
             {
-                MenuPage.Main => 140 + (_menuIsStartScreen ? 7 : 8) * 56,
+                MenuPage.Main => 140 + EmblemSpace + (_menuIsStartScreen ? 7 : 8) * 56,
                 MenuPage.Local => 534,
                 MenuPage.Online => 362,
                 MenuPage.Host => 662,
@@ -162,12 +162,27 @@ namespace Client
             ImGui.End();
         }
 
+        // The emblem over the menu's title, as on the website and the page's start screen
+        private static Texture? _emblem;
+        private const float EmblemSize = 72, EmblemSpace = 64;
+
         private void DrawMenuMain(ImDrawListPtr dl, Vector2 min)
         {
-            Theme.TextCentered(dl, Theme.ExtraBold36, min + new Vector2(MenuWidth / 2, 54), Theme.Text, "Lanzenbrecher");
-            Theme.TextCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 94), Theme.TextMuted, "Simulator and AI agent sandbox");
+            if (_emblem == null && File.Exists(ClientUtils.Resource("emblem.png")))
+            {
+                // Mipmaps, so the large picture drawn small stays smooth
+                _emblem = new Texture(ClientUtils.Resource("emblem.png")) { Smooth = true };
+                _emblem.GenerateMipmap();
+            }
+            if (_emblem != null)
+            {
+                Vector2 at = min + new Vector2((MenuWidth - EmblemSize) / 2, 22);
+                dl.AddImage(GUIImpl.TextureId(_emblem), at, at + new Vector2(EmblemSize));
+            }
+            Theme.TextCentered(dl, Theme.ExtraBold36, min + new Vector2(MenuWidth / 2, 54 + EmblemSpace), Theme.Text, "Lanzenbrecher");
+            Theme.TextCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 94 + EmblemSpace), Theme.TextMuted, "Simulator and AI agent sandbox");
 
-            float y = 126;
+            float y = 126 + EmblemSpace;
             bool Item(string id, string label, bool primary = false, bool enabled = true)
             {
                 Vector2 pos = min + new Vector2((MenuWidth - 360) / 2, y);

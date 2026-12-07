@@ -21,7 +21,7 @@ import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 import { createCamera, moveDirection, isDoubleTap } from "./camera.js";
-import { drawMenu, Sliders, MenuWidth, Heights } from "./menu.js";
+import { drawMenu, Sliders, MenuWidth, Heights, MenuArt } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
 import { chooseLayout, uiScaleFor, dialogScaleFor, isPhoneLayout } from "./layout.js";
@@ -764,6 +764,7 @@ async function main() {
   const res = params.get("res") ?? (discord ? "/.proxy/res" : "res");
   if (params.has("ss")) TextRender.supersample = Number(params.get("ss"));
   Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
+  MenuArt.emblem = discord ? "/.proxy/img/emblem.png" : "/img/emblem.png";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   // What the game's first frame would measure, done while the page waits for a room or a view
   (window.requestIdleCallback ?? ((work) => setTimeout(work, 200)))(() => prewarmBoard());

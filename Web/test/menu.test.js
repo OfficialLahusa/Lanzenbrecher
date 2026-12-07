@@ -81,6 +81,6 @@ test("Home centers the board, and the keys' page lists it with the phone's doubl
   assert.equal(keys["Double tap"], "Center the board on a phone");
   // The page grows with its rows, down to its Back button
   assert.equal(Heights.keys, 96 + KeyRows.length * 32 + 14 + 46 + 26);
-  // The main page has room for its four items
-  assert.equal(Heights.main, 140 + 4 * 56);
+  // The main page has room for the emblem over its title and its four items
+  assert.equal(Heights.main, 140 + 64 + 4 * 56);
 });

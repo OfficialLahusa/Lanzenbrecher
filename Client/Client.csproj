@@ -22,6 +22,9 @@
   <!-- The files the client loads at runtime, next to the executable (res/ also holds the icon sources and the atlas project) -->
   <ItemGroup>
     <None Include="res\atlas.png;res\*.wav;res\Open_Sans\OFL.txt;res\Open_Sans\static\OpenSans-*.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The website's art: the emblem over the menu's title, the app icon as the window's icon -->
+    <None Include="..\Website\img\emblem.png" Link="res\emblem.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Website\icons\icon-192.png" Link="res\icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
