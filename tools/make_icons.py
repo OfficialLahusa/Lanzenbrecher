@@ -9,6 +9,7 @@ emblem above its name and the picture a shared link shows. With --art DIR also t
 DIR (uploaded in Discord's Developer Portal, not part of the repository).
 Run from the repository's top: python tools/make_icons.py [--art DIR] (needs Pillow)."""
 import argparse, math, os
+from collections import namedtuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -201,6 +202,30 @@ def sprite(name, size, tint):
     return Image.merge("RGBA", tuple(band.point(lambda v, t=t: v * t // 255) for band, t in zip((r, g, b), tint)) + (a,))
 
 
+Port = namedtuple("Port", "center place angle kind")
+
+
+def port_tiles(tiles, side):
+    """The ports of a field of tiles: about every third water tile on the coast, never two side by side, each facing one of
+    its land neighbors (the angle from the water tile's center to the land's), a third of them 3:1"""
+    dx = side * math.sqrt(3)
+    ports = []
+    for (cx, cy), _, land, (q, r) in tiles:
+        if land:
+            continue
+        coast = [a for a in range(-60, 300, 60) if is_land((cx + dx * math.cos(math.radians(a))) / dx, (cy + dx * math.sin(math.radians(a))) / dx)]
+        h = place_hash(q, r, 1)
+        if not coast or h % 3:
+            continue
+        # Never beside another port, as on the game's board: a neighbor's center lies one tile width away, the next
+        # ring's sqrt(3) widths
+        if any(math.dist((cx, cy), port.center) < 1.5 * dx for port in ports):
+            continue
+        kind = "Generic" if (h >> 8) % 3 == 0 else ["Lumber", "Brick", "Wool", "Grain", "Ore"][(h >> 12) % 5]
+        ports.append(Port((cx, cy), (q, r), coast[(h >> 4) % len(coast)], kind))
+    return ports
+
+
 def board_art(width, height, side, icons=True, supersample=2):
     """The field as the game draws a board: the tiles with their borders, ports on some of the water along the coast (a
     brown dock toward the land, the ship, the trade's type and its ratio), a number token on each land tile but the
@@ -210,20 +235,12 @@ def board_art(width, height, side, icons=True, supersample=2):
     img = board_pattern(width * s, height * s, side)
     draw = ImageDraw.Draw(img)
     tiles = list(board_tiles(width * s, height * s, side))
-    dx, border, icon = side * math.sqrt(3), side * BORDER, round(side * 7 / 15)
+    border, icon = side * BORDER, round(side * 7 / 15)
     unit = side / 120
     paste = lambda layer, x, y: img.alpha_composite(layer, (round(x), round(y)))
 
-    # Ports: about every third water tile on the coast, facing one of its land neighbors, a third of them 3:1
-    for (cx, cy), _, land, (q, r) in tiles:
-        if land:
-            continue
-        coast = [a for a in range(-60, 300, 60) if is_land((cx + dx * math.cos(math.radians(a))) / dx, (cy + dx * math.sin(math.radians(a))) / dx)]
-        h = place_hash(q, r, 1)
-        if not coast or h % 3:
-            continue
-        a = coast[(h >> 4) % len(coast)]
-        kind = "Generic" if (h >> 8) % 3 == 0 else ["Lumber", "Brick", "Wool", "Grain", "Ore"][(h >> 12) % 5]
+    # Each port: the brown dock toward its land, the ship, the trade's type and its ratio
+    for (cx, cy), _, a, kind in port_tiles(tiles, side):
         at = lambda angle, d: (cx + d * math.cos(math.radians(angle)), cy + d * math.sin(math.radians(angle)))
         draw.polygon([at(a - 30, side - border / 2), at(a + 30, side - border / 2), at(a + 30, side * 0.75), at(a - 30, side * 0.75)], fill=PORT_BROWN + (255,))
         paste(sprite("Port", icon, PORT_BROWN), cx - icon / 2, cy - icon / 2 + side / 2.5)
