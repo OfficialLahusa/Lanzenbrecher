@@ -308,7 +308,8 @@ namespace Tests
             using Match match = NewMatch();
             await using SimulationServer server = await SimulationServer.StartAsync(match, Config());
             using HttpClient http = new();
-            foreach (string path in new[] { "/", "/src/main.js", "/res/atlas.png", "/res/Open_Sans/static/OpenSans-Bold.ttf" })
+            foreach (string path in new[] { "/", "/src/main.js", "/res/atlas.png", "/res/Open_Sans/static/OpenSans-Bold.ttf", "/icons/icon-32.png",
+                "/icons/icon-192.png", "/icons/apple-touch-icon.png" })
             {
                 using HttpResponseMessage response = await http.GetAsync($"{OwnOrigin(server)}{path}");
                 Assert.True(response.IsSuccessStatusCode, path);
@@ -316,6 +317,10 @@ namespace Tests
             }
             string page = await http.GetStringAsync($"{OwnOrigin(server)}/");
             Assert.Contains("<canvas id=\"screen\">", page);
+            // Its icon, by a path relative to the page (from a room's link such as /K7QX4 that is /icons/ as well)
+            Assert.Contains("<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"icons/icon-32.png\">", page);
+            using HttpResponseMessage icon = await http.GetAsync($"{OwnOrigin(server)}/icons/icon-32.png");
+            Assert.Equal("image/png", icon.Content.Headers.ContentType?.MediaType);
         }
     }
 }
