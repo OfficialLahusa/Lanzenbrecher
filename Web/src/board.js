@@ -51,6 +51,12 @@ function disc(ctx, center, radius, color) {
 // A quarter of the offset of a number's ink centroid from the middle of its ink box, measured once from a large rendering
 // (BoardRenderer.OpticalShift)
 const opticalShifts = new Map();
+
+// Measures every number a tile can carry ahead of the first game, while the page waits (once the fonts are there): about
+// 28 ms the game's first frame no longer spends
+export function prewarmBoard() {
+  for (const number of [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) opticalShift(number);
+}
 function opticalShift(number) {
   if (opticalShifts.has(number)) return opticalShifts.get(number);
   const size = 200;

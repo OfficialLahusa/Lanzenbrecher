@@ -11,7 +11,7 @@
 
 import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from "./theme.js";
-import { drawBoard } from "./board.js";
+import { drawBoard, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit } from "./dialogs.js";
@@ -679,6 +679,8 @@ async function main() {
   if (params.has("ss")) TextRender.supersample = Number(params.get("ss"));
   Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
+  // What the game's first frame would measure, done while the page waits for a room or a view
+  (window.requestIdleCallback ?? ((work) => setTimeout(work, 200)))(() => prewarmBoard());
   const canvas = document.getElementById("screen");
   const viewUrl = params.get("view");
   // ?view=URL&live: an exported view through the game's own code, with the mouse, the wheel and the keys, for trying the
