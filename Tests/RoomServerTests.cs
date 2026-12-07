@@ -1121,6 +1121,213 @@ namespace Tests
             Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
         }
 
+        #region Clients without a page
+        // A client without a page (the C# client): it sends no Origin (browsers always do), says the protocol's version in
+        // its hello, and gets the room's views and the match's own events for its seat
+        private static async Task<ClientWebSocket> ConnectClient(SimulationServer server, JsonObject hello)
+        {
+            ClientWebSocket socket = new();
+            await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/room"), CancellationToken.None);
+            await socket.SendAsync(Encoding.UTF8.GetBytes(hello.ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None);
+            return socket;
+        }
+
+        private static JsonObject ClientHello(string who, string? room = null, bool create = false, int version = Protocol.Version)
+        {
+            JsonObject hello = Guest(who, room, create);
+            hello["version"] = version;
+            return hello;
+        }
+
+        // The client's next message of a type (the room's in lower case, the match's events by their class's name), passing
+        // over others; it acknowledges nothing
+        private static async Task<JsonNode> ExpectClient(ClientWebSocket socket, string type, Func<JsonNode, bool>? until = null)
+        {
+            for (int i = 0; i < 400; i++)
+            {
+                JsonNode message = await Receive(socket, ack: false) ?? throw new Xunit.Sdk.XunitException($"Closed while waiting for {type}.");
+                if ((string?)message["type"] != type) continue;
+                JsonNode body = message[type] ?? message;
+                if (until == null || until(body)) return body;
+            }
+            throw new Xunit.Sdk.XunitException($"No {type} came.");
+        }
+
+        private static async Task<T> ExpectEvent<T>(ClientWebSocket socket, Func<T, bool>? until = null) where T : MatchEvent
+        {
+            for (int i = 0; i < 400; i++)
+            {
+                JsonNode message = await ExpectClient(socket, typeof(T).Name);
+                if (Protocol.DeserializeEvent(message.ToJsonString()) is T e && (until == null || until(e))) return e;
+            }
+            throw new Xunit.Sdk.XunitException($"No {typeof(T).Name} came.");
+        }
+
+        private static Task SendCommand(ClientWebSocket socket, Command command) =>
+            socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(command)), WebSocketMessageType.Text, true, CancellationToken.None);
+
+        [Fact]
+        public async Task AClientWithoutAPageOpensARoomStartsItAndPlaysItsSeatThroughTheMatchsEvents()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            ClientWebSocket cli = await ConnectClient(server, ClientHello("Cli", create: true));
+            JsonNode joined = await ExpectClient(cli, "joined");
+            string code = (string)joined["code"]!;
+            JsonNode room = await ExpectClient(cli, "room");
+            Assert.Equal(["Cli", null, null, null], SeatNames(room));
+            Assert.Equal((string?)room["you"], (string?)room["host"]);
+
+            // A page joins the client's room by its code, the client starts the game with the room's own command
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await ExpectClient(cli, "room", r => r["seats"]![1] != null);
+            await Send(cli, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            Assert.Equal("playing", (string?)(await ExpectClient(cli, "room", r => (string?)r["phase"] == "playing"))["phase"]);
+
+            // The client's game: its session as the player of seat 1, the match's snapshot as that seat sees it, no page views
+            WelcomeEvent welcome = await ExpectEvent<WelcomeEvent>(cli);
+            Assert.Equal(Role.Player, welcome.Session.Role);
+            Assert.Equal(0, welcome.Session.Seat);
+            SnapshotEvent snapshot = await ExpectEvent<SnapshotEvent>(cli);
+            Assert.NotNull(snapshot.Start);
+            ClientGame game = new();
+            game.Apply(welcome);
+            game.Apply(snapshot);
+            Match live = server.Rooms!.MatchOf(code)!;
+            Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], live.Seats);
+
+            // A move of another seat and commands that aren't moves change nothing: the first the match refuses, the others the
+            // room. Only the client's own seat's move is played
+            List<Common.Actions.Action> legal = Common.Actions.LegalActionProvider.GetActionsForState(game.Record.State, 0);
+            Common.Actions.FirstInitialSettlementAction settlement = legal.OfType<Common.Actions.FirstInitialSettlementAction>().First();
+            await SendCommand(cli, new PlayMove(new Common.Actions.FirstInitialSettlementAction(1, settlement.IntersectionIndex)));
+            await ExpectEvent<ErrorEvent>(cli);
+            foreach (Command command in new Command[] { new UndoCommand(), new SetSeat(1, SeatKind.PIMCEasy), new SetPlayback(PlaybackState.Default), new RelayMove(settlement) })
+            {
+                await SendCommand(cli, command);
+                Assert.Equal("Only moves of your seat.", (string?)(await ExpectClient(cli, "error"))["message"]);
+            }
+            Assert.Empty(live.Record.History);
+            Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], live.Seats);
+            await SendCommand(cli, new PlayMove(settlement));
+            AppliedEvent applied = await ExpectEvent<AppliedEvent>(cli);
+            Assert.IsType<Common.Actions.FirstInitialSettlementAction>(applied.Entry.Action);
+            Assert.Single(live.Record.History);
+            // The page sees it in its own view
+            await Expect(bo, "view", v => v["board"]!["buildings"]!.AsArray().Count > 0);
+
+            // A client that drops comes back to its seat with the game so far
+            cli.Abort();
+            cli.Dispose();
+            using ClientWebSocket again = await ConnectClient(server, ClientHello("Cli", room: code));
+            Assert.Equal((string?)joined["member"], (string?)(await ExpectClient(again, "joined"))["member"]);
+            Assert.Equal(0, (await ExpectEvent<WelcomeEvent>(again)).Session.Seat);
+            Assert.Single((await ExpectEvent<SnapshotEvent>(again)).History);
+        }
+
+        [Fact]
+        public async Task AClientOfAnotherProtocolVersionIsRefusedWithTheReason()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            Assert.Equal(Protocol.VersionMismatch(Protocol.Version - 1, otherIsServer: false),
+                await Refusal(await ConnectClient(server, ClientHello("Old", create: true, version: Protocol.Version - 1))));
+            // A hello without a version is of version 0
+            Assert.Equal(Protocol.VersionMismatch(0, otherIsServer: false), await Refusal(await ConnectClient(server, Guest("Bare", create: true))));
+            Assert.Equal(0, server.Rooms!.Count);
+            // Under a name that isn't the server's, a client is refused as a page is, and one under a known name is let in
+            using ClientWebSocket foreign = new();
+            foreign.Options.SetRequestHeader("Host", $"evil.example:{server.Port}");
+            await Assert.ThrowsAnyAsync<WebSocketException>(() => foreign.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/room"), CancellationToken.None));
+            using ClientWebSocket known = new();
+            known.Options.SetRequestHeader("Host", $"play.lanzenbrecher.test:{server.Port}");
+            await known.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/room"), CancellationToken.None);
+            await known.SendAsync(Encoding.UTF8.GetBytes(ClientHello("Known", create: true).ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None);
+            await ExpectClient(known, "joined");
+        }
+
+        // The room simulation's events applied until a condition holds
+        private static Task Until(RoomSimulation sim, Func<bool> condition) => WaitFor(() =>
+        {
+            sim.ProcessEvents();
+            return condition();
+        });
+
+        [Fact]
+        public async Task TheClientsRoomSimulationOpensARoomFollowsItsLobbyAndPlaysItsGame()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            Uri uri = new($"ws://127.0.0.1:{server.Port}/room");
+
+            // A code that leads nowhere is refused with the server's reason
+            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), "ZZZZZ")));
+            Assert.Equal("There is no game with this code.", refused.Message);
+
+            using RoomSimulation sim = await RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), null));
+            Assert.Equal(sim.Code, RoomCodes.Normalize(sim.Code));
+            Assert.Equal($"https://play.lanzenbrecher.test/{sim.Code}", sim.Link);
+            Assert.True(sim.IsConnected);
+            Assert.Equal($"Game #{sim.Code}", sim.Description);
+            await Until(sim, () => sim.Room != null);
+            Assert.True(sim.Room!.IsHost);
+            Assert.Equal(0, sim.Room.MySeat);
+            Assert.Null(sim.Session);
+
+            // A page joins by the code, the client sees it in its lobby, a refused command comes back as an error
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: sim.Code));
+            await Expect(bo, "joined");
+            await Until(sim, () => sim.Room!.Seats[1]?.Name == "Bo");
+            int version = sim.RoomVersion;
+            sim.SendRoom("bots", level: "medium");
+            await Until(sim, () => sim.Room!.Bots == "medium");
+            Assert.True(sim.RoomVersion > version);
+            sim.SendRoom("bots", level: "easy");
+            await Until(sim, () => sim.Room!.Bots == "easy");
+            sim.SendRoom("seat", seat: 1);
+            await Until(sim, () => sim.Errors.Count > 0);
+            Assert.Equal("That seat is taken.", sim.Errors[^1]);
+
+            // The client starts the game, gets its seat's session and position, and plays its move
+            sim.SendRoom("start");
+            await Until(sim, () => sim.Session != null && sim.Room!.Playing);
+            Assert.Equal(Role.Player, sim.Session!.Role);
+            Assert.Equal(0, sim.Session.Seat);
+            Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], sim.Game.Seats);
+            Common.Actions.Action settlement = Common.Actions.LegalActionProvider.GetActionsForState(sim.Game.Record.State, 0).OfType<Common.Actions.FirstInitialSettlementAction>().First();
+            sim.Send(new PlayMove(settlement));
+            await Until(sim, () => sim.Game.Record.History.Count == 1);
+            Assert.Single(server.Rooms!.MatchOf(sim.Code)!.Record.History);
+
+            // The lobby comes back only after the game
+            sim.SendRoom("lobby");
+            await Until(sim, () => sim.Errors[^1] == "The game hasn't ended yet.");
+
+            // Leaving ends the connection; the page sees the client gone
+            sim.Dispose();
+            Assert.False(sim.IsConnected);
+            await Expect(bo, "room", r => r["seats"]![0]?["connected"]?.GetValue<bool>() == false);
+        }
+
+        [Fact]
+        public async Task APageCantSendTheMatchsCommandsAndGetsNoEvents()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            // A page that says it is a client is still a page: it has an Origin
+            using ClientWebSocket ada = await Connect(server, ClientHello("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            JsonNode view = await Expect(ada, "view");
+            JsonNode settlement = view["legal"]!["placements"]!.AsArray().First(p => (string?)p!["kind"] == "settlement")!;
+            Match live = server.Rooms!.MatchOf(code)!;
+            await SendCommand(ada, new PlayMove(new Common.Actions.FirstInitialSettlementAction(0, (int)settlement["index"]!)));
+            Assert.Equal("Invalid message.", (string?)(await Expect(ada, "error"))["message"]);
+            Assert.Empty(live.Record.History);
+        }
+        #endregion
+
         [Fact]
         public async Task WithoutRoomsThereIsNoRoomPath()
         {

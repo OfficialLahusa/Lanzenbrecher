@@ -1,0 +1,139 @@
+using Simulation;
+using System.Text.Json.Nodes;
+
+namespace Tests
+{
+    /// <summary>
+    /// The C# client in the public rooms (RoomSimulation, RoomInfo): where a server and a code or an invite link lead, and the
+    /// lobby's rules as the page has them (roomlogic.js lobbyModel)
+    /// </summary>
+    public class RoomClientTests
+    {
+        [Theory]
+        [InlineData("play.lanzenbrecher.de", "k7qx4", "wss://play.lanzenbrecher.de/room", "K7QX4")]
+        [InlineData("play.lanzenbrecher.de", " https://play.lanzenbrecher.de/K7QX4 ", "wss://play.lanzenbrecher.de/room", "K7QX4")]
+        [InlineData("", "play.lanzenbrecher.de/K7QX4", "wss://play.lanzenbrecher.de/room", "K7QX4")]
+        [InlineData("192.168.178.136:17099", "AB2CD", "ws://192.168.178.136:17099/room", "AB2CD")]
+        [InlineData("localhost:17099", null, "ws://localhost:17099/room", null)]
+        [InlineData(" http://192.168.1.2:17099/ ", "", "ws://192.168.1.2:17099/room", null)]
+        [InlineData("https://games.example", "http://192.168.1.2:17099/ab2cd", "ws://192.168.1.2:17099/room", "AB2CD")]
+        [InlineData("wss://games.example:8443", "AB2CD", "wss://games.example:8443/room", "AB2CD")]
+        [InlineData("games.example/", "AB2CD", "wss://games.example/room", "AB2CD")]
+        [InlineData("[::1]:17099", "AB2CD", "ws://[::1]:17099/room", "AB2CD")]
+        public void AServerAndACodeOrAnInviteLinkSayWhereToConnect(string server, string? code, string uri, string? expected)
+        {
+            (Uri? target, string? found, string? error) = RoomSimulation.Target(server, code);
+            Assert.Null(error);
+            Assert.Equal(uri, target!.ToString());
+            Assert.Equal(expected, found);
+        }
+
+        [Theory]
+        [InlineData("", "AB2CD", "Which server? For example play.lanzenbrecher.de.")]
+        [InlineData("  ", null, "Which server? For example play.lanzenbrecher.de.")]
+        [InlineData("play.lanzenbrecher.de", "AB", "A game's code has five letters and digits, like K7QX4.")]
+        [InlineData("play.lanzenbrecher.de", "AB2C0", "A game's code has five letters and digits, like K7QX4.")]
+        [InlineData("play.lanzenbrecher.de", "https://play.lanzenbrecher.de/", "That link has no game's code at its end.")]
+        [InlineData("ftp://games.example", "AB2CD", "That isn't a server's address (like play.lanzenbrecher.de).")]
+        [InlineData("games example", "AB2CD", "That isn't a server's address (like play.lanzenbrecher.de).")]
+        public void WhatCantBeReadSaysWhy(string server, string? code, string error)
+        {
+            (Uri? target, string? found, string? why) = RoomSimulation.Target(server, code);
+            Assert.Null(target);
+            Assert.Null(found);
+            Assert.Equal(error, why);
+        }
+
+        private static JsonObject Room(Action<JsonObject>? change = null)
+        {
+            JsonObject room = JsonNode.Parse("""
+                {"code": "K7QX4", "link": "https://play.lanzenbrecher.test/K7QX4", "phase": "lobby", "you": "a", "host": "a", "bots": "medium",
+                 "botLevels": ["easy", "medium", "hard"], "paused": false, "locked": false, "discord": false,
+                 "seats": [{"member": "a", "name": "Ada", "discord": false, "connected": true, "goneFor": null, "botPlays": false}, null,
+                           {"member": "b", "name": "Bo", "discord": true, "connected": false, "goneFor": 12.5, "botPlays": true}, null],
+                 "watchers": [{"member": "c", "name": "Cy", "discord": false, "connected": true, "goneFor": null, "botPlays": false}],
+                 "graces": {"turn": 20, "game": 60}}
+                """)!.AsObject();
+            change?.Invoke(room);
+            return room;
+        }
+
+        [Fact]
+        public void TheRoomsViewIsReadWithEverySeatAndWatcher()
+        {
+            RoomInfo info = RoomInfo.Parse(Room());
+            Assert.Equal("K7QX4", info.Code);
+            Assert.Equal("https://play.lanzenbrecher.test/K7QX4", info.Link);
+            Assert.False(info.Playing);
+            Assert.Equal("medium", info.Bots);
+            Assert.Equal(["easy", "medium", "hard"], info.BotLevels);
+            Assert.Equal(["Ada", null, "Bo", null], info.Seats.Select(s => s?.Name));
+            Assert.Equal(new RoomPerson("b", "Bo", Connected: false, Discord: true, GoneFor: 12.5, BotPlays: true), info.Seats[2]);
+            Assert.Equal(["Cy"], info.Watchers.Select(w => w.Name));
+            Assert.Equal((20.0, 60.0), (info.TurnGrace, info.GameGrace));
+            Assert.False(info.Locked);
+            Assert.False(info.Paused);
+        }
+
+        [Fact]
+        public void TheHostCanStartRemoveTheOthersAndTakeFreeSeats()
+        {
+            RoomInfo info = RoomInfo.Parse(Room());
+            Assert.True(info.IsHost);
+            Assert.Equal(0, info.MySeat);
+            Assert.True(info.CanStart);
+            Assert.True(info.CanWatch);
+            Assert.Equal([false, true, false, true], Enumerable.Range(0, 4).Select(info.CanTake));
+            Assert.Equal([false, false, true, false], info.Seats.Select(s => s != null && info.CanKick(s)));
+            Assert.True(info.CanKick(info.Watchers[0]));
+            Assert.Equal("Start when everyone is in. Empty seats get bots.", info.Status);
+        }
+
+        [Fact]
+        public void AMemberWhoIsntHostWaitsForTheHostByNameAndRemovesNobody()
+        {
+            RoomInfo info = RoomInfo.Parse(Room(r => r["you"] = "c"));
+            Assert.False(info.IsHost);
+            Assert.Null(info.MySeat);
+            Assert.False(info.CanStart);
+            Assert.False(info.CanWatch);
+            Assert.All(info.Seats.OfType<RoomPerson>(), s => Assert.False(info.CanKick(s)));
+            Assert.False(info.CanKick(info.Watchers[0]));
+            Assert.Equal("Ada", info.HostName);
+            Assert.Equal("Waiting for Ada to start.", info.Status);
+            // A host who watches is found among the watchers
+            Assert.Equal("Waiting for Cy to start.", RoomInfo.Parse(Room(r => r["host"] = "c")).Status);
+        }
+
+        [Fact]
+        public void NobodySeatedMeansNoStartAndDuringAGameNoSeatsToTakeAndNoWatching()
+        {
+            RoomInfo empty = RoomInfo.Parse(Room(r =>
+            {
+                r["seats"] = new JsonArray(null, null, null, null);
+                r["watchers"] = JsonNode.Parse("""[{"member": "a", "name": "Ada", "discord": false, "connected": true, "goneFor": null, "botPlays": false}]""");
+            }));
+            Assert.False(empty.CanStart);
+            Assert.Equal("Take a seat to start a game.", empty.Status);
+            Assert.False(empty.CanKick(empty.Watchers[0]));
+            RoomInfo playing = RoomInfo.Parse(Room(r => r["phase"] = "playing"));
+            Assert.True(playing.Playing);
+            Assert.False(playing.CanStart);
+            Assert.False(playing.CanWatch);
+            Assert.All(Enumerable.Range(0, 4), seat => Assert.False(playing.CanTake(seat)));
+            Assert.Equal("The game is running.", playing.Status);
+            // Paused by the admins: the lobby stays, its start waits
+            RoomInfo paused = RoomInfo.Parse(Room(r => r["paused"] = true));
+            Assert.False(paused.CanStart);
+            Assert.Equal("Maintenance mode: no new games for now. Please wait or check back later.", paused.Status);
+        }
+
+        [Fact]
+        public void AGuestsSecretIsAsThePageMakesOne()
+        {
+            string secret = RoomSimulation.NewSecret();
+            Assert.Matches("^[A-Za-z0-9_-]{32}$", secret);
+            Assert.NotEqual(secret, RoomSimulation.NewSecret());
+        }
+    }
+}
