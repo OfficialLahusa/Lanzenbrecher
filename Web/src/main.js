@@ -60,8 +60,8 @@ export function drawFrame(canvas, view, overlay = null) {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
     drawMobileHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
-    // The dialogs keep their layout: each drawn as large as it fits (beginDialog), the menu at the scale that fits the
-    // widest of them (620 units and a margin) and the tallest
+    // The dialogs keep their layout: each drawn as large as it fits (beginDialog), the menu as large as its page fits. The
+    // scale that fits the widest of them (620 units and a margin) and the tallest is the frame's around them
     const dialogScale = dialogScaleFor(width, height);
     const dialogs = { x: width / dialogScale, y: height / dialogScale };
     const atDialogScale = () => {
