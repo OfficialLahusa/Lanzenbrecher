@@ -74,6 +74,13 @@ namespace Client
             JsonObject discard = [];
             ResourceCardType[] types = [.. CardTypeExtensions.ResourceTypes];
             for (int i = 0; i < types.Length; i++) discard[types[i].ToString()] = _discardSelection[i];
+            // Cards counted per resource in ResourceTypes order, by name
+            JsonObject Cards(int[] counts)
+            {
+                JsonObject cards = [];
+                for (int i = 0; i < types.Length; i++) cards[types[i].ToString()] = counts[i];
+                return cards;
+            }
             return new JsonObject
             {
                 ["buildMode"] = _buildMode == BuildMode.None ? null : _buildMode.ToString().ToLowerInvariant(),
@@ -97,6 +104,11 @@ namespace Client
                 ["plentySecond"] = _plentySecond?.ToString(),
                 ["pulseTime"] = _overlay.PulseTime,
                 ["endDismissed"] = _endScreenDismissed,
+                // The offer being put together (its cards and the seats addressed) and a counteroffer from the answering side
+                ["offerGive"] = Cards(_offerGive),
+                ["offerGet"] = Cards(_offerGet),
+                ["offerTo"] = new JsonArray([.. Enumerable.Range(0, PLAYER_COUNT).Where(s => (_offerTo & (1 << s)) != 0).Select(s => (JsonNode)s)]),
+                ["counter"] = _countering ? new JsonObject { ["give"] = Cards(_counterGive), ["get"] = Cards(_counterGet) } : null,
                 // A fixed mouse (--mouse, device pixels) and how far each stack of the hand is lifted, for hover states
                 ["mouse"] = GUIImpl.MouseOverride is Vector2i mouse ? new JsonArray(mouse.X, mouse.Y) : null,
                 ["stackHover"] = StackHoverView(),

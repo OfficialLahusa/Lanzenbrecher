@@ -155,6 +155,8 @@ async function drawOnce(canvas, url) {
     buildMode: ui.buildMode ?? null, dialog: ui.dialog ?? null, discard: { ...UIState.discard, ...(ui.discard ?? {}) }, victimTile: ui.victimTile ?? -1,
     tradeGive: ui.tradeGive ?? null, tradeGet: ui.tradeGet ?? null, plentyFirst: ui.plentyFirst ?? null, plentySecond: ui.plentySecond ?? null,
     endDismissed: ui.endDismissed ?? false,
+    // The offer being put together and a counteroffer from the answering side
+    offerGive: ui.offerGive ?? null, offerGet: ui.offerGet ?? null, offerTo: ui.offerTo ?? [], counter: ui.counter ?? null,
     // The client's fixed mouse (--mouse) and its stacks' lift, for the frame's hover states
     mouse: ui.mouse ? { x: ui.mouse[0], y: ui.mouse[1] } : { x: -1, y: -1 }, hud: { x: -1, y: -1 },
   });
