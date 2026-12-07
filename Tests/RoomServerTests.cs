@@ -1212,6 +1212,17 @@ namespace Tests
                 await SendCommand(cli, command);
                 Assert.Equal("Only moves of your seat.", (string?)(await ExpectClient(cli, "error"))["message"]);
             }
+            // The match's other commands aren't even read (none of the protocol's larger texts, a position or an edit, is parsed
+            // from the internet): one whose text wouldn't read as that command is refused alike. A move's text is read, and
+            // one that doesn't read is invalid
+            foreach (string text in new[] { """{"type": "LoadGame", "state": "[[[", "played": "", "redo": ""}""", """{"type": "ApplyEdit", "edit": "{"}""",
+                """{"type": "NoSuchCommand"}""" })
+            {
+                await Send(cli, JsonNode.Parse(text)!.AsObject());
+                Assert.Equal("Only moves of your seat.", (string?)(await ExpectClient(cli, "error"))["message"]);
+            }
+            await Send(cli, JsonNode.Parse("""{"type": "PlayMove", "action": "[[["}""")!.AsObject());
+            Assert.Equal("Invalid message.", (string?)(await ExpectClient(cli, "error"))["message"]);
             Assert.Empty(live.Record.History);
             Assert.Equal([SeatKind.Human, SeatKind.Human, SeatKind.PIMCEasy, SeatKind.PIMCEasy], live.Seats);
             await SendCommand(cli, new PlayMove(settlement));

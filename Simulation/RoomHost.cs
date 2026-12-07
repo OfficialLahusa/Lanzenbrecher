@@ -295,11 +295,13 @@ namespace Simulation
                         break;
                     }
                     // Only moves, the room's commands and the word that a view was taken; from a client the room's commands and
-                    // the match's (of which its loop takes only moves). Anything else is refused without closing
+                    // the match's moves. A client's other commands for the match aren't read at all (none of the protocol's
+                    // larger texts, a position or an edit, is parsed from the internet). Anything else is refused without closing
                     JsonObject? json = Parse(message);
                     string? kind = Text(json?["type"]);
                     if (kind == "room") page.Work.Writer.TryWrite(json!);
-                    else if (client && kind != null && char.IsUpper(kind[0])) page.Work.Writer.TryWrite(new ClientCommand(message));
+                    else if (client && kind == nameof(PlayMove)) page.Work.Writer.TryWrite(new ClientCommand(message));
+                    else if (client && kind != null && char.IsUpper(kind[0])) Post(page, Error("Only moves of your seat."));
                     else if (!client && kind == "seen") page.Work.Writer.TryWrite(SimulationServer.Seen.Signal);
                     else if (!client && kind == "move") page.Work.Writer.TryWrite(json!);
                     else Post(page, Error("Invalid message."));
@@ -482,7 +484,7 @@ namespace Simulation
         /// <summary>
         /// A client's loop (the C# client): the room's view whenever the room changed and, during a game, the match's own events
         /// as its session gets them (as on /match), each as it comes. Its moves go to the match as its session's, which checks
-        /// them as any player's; the match's other commands are refused here
+        /// them as any player's; the match's other commands were refused unread on the connection's loop
         /// </summary>
         private async Task FollowAsClientAsync(Entry entry, Page page, string link)
         {
