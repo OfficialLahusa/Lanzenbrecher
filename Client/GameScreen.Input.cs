@@ -125,7 +125,8 @@ namespace Client
         private BoardTarget? HoveredTarget(IEnumerable<BoardTarget> candidates)
         {
             if (ImGui.GetIO().WantCaptureMouse) return null;
-            Vector2i mouse = Mouse.GetPosition(_window);
+            // The fixed mouse of a scripted screenshot (--mouse) too, as the HUD sees it
+            Vector2i mouse = GUIImpl.MouseOverride ?? Mouse.GetPosition(_window);
             if (mouse.X < 0 || mouse.Y < 0 || mouse.X >= _window.Size.X || mouse.Y >= _window.Size.Y) return null;
             Vector2f point = _window.MapPixelToCoords(mouse, _mapView);
             return _overlay.HitTest(State.Board, point, candidates);
