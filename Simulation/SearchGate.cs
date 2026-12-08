@@ -25,7 +25,7 @@ namespace Simulation
         public static bool IsHard(SeatKind kind) => kind is SeatKind.MCTSHard or SeatKind.PIMCHard;
 
         /// <summary>
-        /// A turn to search for a bot of the kind, freed when disposed; null if cancelled while waiting for it
+        /// A turn to search for a bot of the kind, freed when disposed, or null if cancelled while waiting for it
         /// </summary>
         public IDisposable? Enter(SeatKind kind, CancellationToken cancellation)
         {

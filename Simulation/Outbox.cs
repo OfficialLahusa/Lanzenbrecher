@@ -26,7 +26,7 @@ namespace Simulation
         public long Chars => Interlocked.Read(ref _chars);
 
         /// <summary>
-        /// Queues a message; false once the outbox is complete
+        /// Queues a message, or false once the outbox is complete
         /// </summary>
         public bool TryWrite(string message)
         {

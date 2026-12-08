@@ -109,7 +109,7 @@ namespace Simulation
         internal const int MaxClientMoveLength = 1024;
 
         // What a page may cost: answers waiting to be sent (a client's are events, which come in bursts), pages of one
-        // member, and its messages (a burst, then so many a second); a page that floods the server is closed. What waits is
+        // member, and its messages (a burst, then so many a second). A page that floods the server is closed. What waits is
         // also limited by its size (MaxQueuedChars)
         private const int MaxOutgoing = 256, MaxClientOutgoing = 4096, MaxPagesPerMember = 3, MessageBurst = 60;
 
@@ -933,7 +933,7 @@ namespace Simulation
         }
 
         /// <summary>
-        /// An answer for the page; a page that leaves too much unread (too many messages, or too many characters) is closed
+        /// An answer for the page. A page that leaves too much unread (too many messages, or too many characters) is closed
         /// instead of filling the server's memory, and the message that would take it past that isn't even kept
         /// </summary>
         private static void Post(Page page, string message)

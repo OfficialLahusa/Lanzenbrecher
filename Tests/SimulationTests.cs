@@ -402,7 +402,7 @@ namespace Tests
         [Fact]
         public void APlayerOutOfTimeBeforeTheRollRollsThenEndsTheTurn()
         {
-            // The roll first, though a knight could be played; a seven brings the robber (the bot's choice) and maybe a
+            // The roll first, though a knight could be played. A seven brings the robber (the bot's choice) and maybe a
             // discard, nothing else
             (List<Action> moves, _, _, Action last) = RunOutOfTime(s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && s.Turn.MustRoll && !s.Turn.MustMoveRobber
                 && !s.Turn.HasPlayedDevelopmentCard && s.DevelopmentBank.Get(DevelopmentCardType.Knight) > 0 ? s.Turn.PlayerIndex : -1,
