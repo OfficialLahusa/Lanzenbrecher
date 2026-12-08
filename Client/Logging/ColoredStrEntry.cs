@@ -24,7 +24,7 @@ namespace Client.Logging
         public void Draw()
         {
             ImGui.PushStyleColor(ImGuiCol.Text, ColorPalette.ColorToVec4(_color));
-            ImGui.TextWrapped(_text);
+            UIText.Wrapped(_text);
             ImGui.PopStyleColor();
         }
 

@@ -19,7 +19,7 @@ namespace Client.Logging
         public void Draw()
         {
             ImGui.PushStyleColor(ImGuiCol.Text, ColorPalette.ColorToVec4(ColorPalette.GetPlayerColor(_playerIdx)));
-            ImGui.TextWrapped(GetText());
+            UIText.Wrapped(GetText());
             ImGui.PopStyleColor();
         }
 

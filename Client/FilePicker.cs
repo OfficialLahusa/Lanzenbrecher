@@ -82,8 +82,8 @@ namespace Client
         public bool Draw()
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.Text("Current Folder: " + CurrentFolder.Split(Path.DirectorySeparatorChar).Last()); //Path.GetFileName(RootFolder) + CurrentFolder.Replace(RootFolder, ""));
-            if (_listError != null) ImGui.TextColored(ColorPalette.ColorToVec4(new Color(255, 120, 120)), _listError);
+            UIText.Text("Current Folder: " + CurrentFolder.Split(Path.DirectorySeparatorChar).Last()); //Path.GetFileName(RootFolder) + CurrentFolder.Replace(RootFolder, ""));
+            if (_listError != null) UIText.Colored(ColorPalette.ColorToVec4(new Color(255, 120, 120)), _listError);
             bool result = false;
 
             if (ImGui.BeginChildFrame(1, new Num.Vector2(400, 400)))

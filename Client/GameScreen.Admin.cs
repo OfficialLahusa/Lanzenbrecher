@@ -105,7 +105,7 @@ namespace Client
         {
             ImGui.Spacing();
             using (new ImGuiTextColor(new Color(255, 200, 90)))
-                ImGui.TextWrapped($"New {DescribeToken(created.Info)}: copy it now, it is shown only this once.");
+                UIText.Wrapped($"New {DescribeToken(created.Info)}: copy it now, it is shown only this once.");
             string token = created.Token;
             ImGui.SetNextItemWidth(420);
             ImGui.InputText("##createdtoken", ref token, 128, ImGuiInputTextFlags.ReadOnly);
@@ -134,7 +134,7 @@ namespace Client
                 if (who != null)
                 {
                     ImGui.SameLine(320);
-                    ImGui.TextDisabled(who);
+                    UIText.Disabled(who);
                 }
             }
 
@@ -162,7 +162,7 @@ namespace Client
                 _dialog = Dialog.NewGame;
             }
             ImGui.SameLine();
-            ImGui.TextDisabled("starts over for everyone on a new map");
+            UIText.Disabled("starts over for everyone on a new map");
         }
 
         private void DrawAdminConnections()
@@ -170,7 +170,7 @@ namespace Client
             List<SessionInfo> sessions = _sim.Game.Sessions;
             if (sessions.Count == 0)
             {
-                ImGui.TextDisabled("Nobody is connected.");
+                UIText.Disabled("Nobody is connected.");
                 return;
             }
             foreach (SessionInfo session in sessions)
@@ -178,14 +178,14 @@ namespace Client
                 using (new ImGuiTextColor(session.Seat is int seat ? Theme.PlayerTextColor(seat) : Theme.TextSoft))
                     ImGui.TextUnformatted(session.Name);
                 ImGui.SameLine(170);
-                ImGui.TextDisabled(session.Role switch
+                UIText.Disabled(session.Role switch
                 {
                     Role.Player => $"player of seat {session.Seat + 1}",
                     Role.Agent => $"bridge for seat {session.Seat + 1}",
                     _ => session.Role.ToString().ToLower()
                 });
                 ImGui.SameLine(330);
-                ImGui.TextDisabled(session.Address);
+                UIText.Disabled(session.Address);
                 if (session.Id != _sim.Session?.Id)
                 {
                     ImGui.SameLine(500);
@@ -194,25 +194,25 @@ namespace Client
                 else
                 {
                     ImGui.SameLine(500);
-                    ImGui.TextDisabled("you");
+                    UIText.Disabled("you");
                 }
             }
             ImGui.Spacing();
-            ImGui.TextDisabled("A kicked client may log in again with its token; revoke the token to keep it out.");
+            UIText.Disabled("A kicked client may log in again with its token; revoke the token to keep it out.");
         }
 
         private void DrawAdminTokens()
         {
             List<TokenInfo> tokens = _sim.Game.Tokens;
-            if (tokens.Count == 0) ImGui.TextDisabled("No tokens: only anonymous spectators can join, if allowed.");
+            if (tokens.Count == 0) UIText.Disabled("No tokens: only anonymous spectators can join, if allowed.");
             foreach (TokenInfo token in tokens)
             {
                 using (new ImGuiTextColor(token.Seat is int seat ? Theme.PlayerTextColor(seat) : Theme.TextSoft))
                     ImGui.TextUnformatted(token.Label.Length > 0 ? token.Label : "(no label)");
                 ImGui.SameLine(170);
-                ImGui.TextDisabled(DescribeToken(token));
+                UIText.Disabled(DescribeToken(token));
                 ImGui.SameLine(360);
-                ImGui.TextDisabled(token.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+                UIText.Disabled(token.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
                 ImGui.SameLine(500);
                 if (ImGui.SmallButton($"Revoke##{token.Id}")) Send(new RevokeToken(token.Id));
             }
@@ -240,16 +240,16 @@ namespace Client
                 _tokenLabel = "";
             }
             if (role == Role.Admin && _sim.Game.Server is { AllowRemoteAdmins: false })
-                ImGui.TextDisabled("Admin tokens only work on the server's own computer (AllowRemoteAdmins is off).");
+                UIText.Disabled("Admin tokens only work on the server's own computer (AllowRemoteAdmins is off).");
         }
 
         private void DrawAdminServer(ServerInfo server)
         {
             string scheme = server.Secure ? "wss" : "ws";
             ImGui.TextUnformatted($"Listening on {scheme}://{server.BindAddress}:{server.Port}");
-            ImGui.TextDisabled(server.BindAddress == "127.0.0.1" ? "Reachable from this computer only." : "Reachable from other computers.");
+            UIText.Disabled(server.BindAddress == "127.0.0.1" ? "Reachable from this computer only." : "Reachable from other computers.");
             if (server.Secure && server.CertificateFingerprint is string fingerprint) DrawFingerprint(fingerprint);
-            else ImGui.TextDisabled("No TLS: tokens and moves travel unencrypted.");
+            else UIText.Disabled("No TLS: tokens and moves travel unencrypted.");
 
             ImGui.Spacing();
             bool anonymous = server.AllowAnonymousSpectators;
@@ -257,9 +257,9 @@ namespace Client
             if (anonymous && server.BindAddress != "127.0.0.1")
             {
                 using (new ImGuiTextColor(new Color(255, 200, 90)))
-                    ImGui.TextWrapped("Watchers see every hand: hidden cards are only hidden in the client.");
+                    UIText.Wrapped("Watchers see every hand: hidden cards are only hidden in the client.");
             }
-            ImGui.TextDisabled(server.AllowRemoteAdmins ? "Admins may log in from other computers." : "Admins log in from the server's computer only.");
+            UIText.Disabled(server.AllowRemoteAdmins ? "Admins may log in from other computers." : "Admins log in from the server's computer only.");
 
             ImGui.Spacing();
             if (_sim is RemoteSimulation)

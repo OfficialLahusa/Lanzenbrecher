@@ -1335,9 +1335,9 @@ namespace Client
             bool isUpgradeModalOpen = true;
             if (ImGui.BeginPopupModal(upgradeSaveModalId, ref isUpgradeModalOpen, ImGuiWindowFlags.AlwaysAutoResize))
             {
-                ImGui.Text($"\"{Path.GetFileName(_pendingUpgradePath)}\" is a version {_pendingUpgradeVersion} save file.");
-                ImGui.Text($"This build reads version {SaveFile.CurrentVersion}. Upgrade and load it?");
-                ImGui.TextDisabled("The file on disk stays unchanged. Use Save Game afterwards to keep the upgraded copy.");
+                UIText.Text($"\"{Path.GetFileName(_pendingUpgradePath)}\" is a version {_pendingUpgradeVersion} save file.");
+                UIText.Text($"This build reads version {SaveFile.CurrentVersion}. Upgrade and load it?");
+                UIText.Disabled("The file on disk stays unchanged. Use Save Game afterwards to keep the upgraded copy.");
                 ImGui.Separator();
                 if (ImGui.Button("Upgrade and load"))
                 {
@@ -1359,8 +1359,8 @@ namespace Client
             ImGui.SetNextWindowPos(new Vector2(Display.X / 2 - 200, 80), ImGuiCond.FirstUseEver);
             ImGui.Begin("Developer tools", ref _showDeveloperWindow, ImGuiWindowFlags.AlwaysAutoResize);
 
-            ImGui.Text($"FPS: {Math.Floor(1 / _latestAvgFrameTime)} ({_latestAvgFrameTime * 1000.0f:0.000} ms)");
-            ImGui.Text($"State hash: {State.GetHashCode():X}");
+            UIText.Text($"FPS: {Math.Floor(1 / _latestAvgFrameTime)} ({_latestAvgFrameTime * 1000.0f:0.000} ms)");
+            UIText.Text($"State hash: {State.GetHashCode():X}");
             ImGui.Separator();
 
             ImGui.Checkbox("Center desert", ref _centerDesert);
@@ -1384,7 +1384,7 @@ namespace Client
                 for (int seat = 0; seat < PLAYER_COUNT; seat++)
                 {
                     using (new ImGuiTextColor(Theme.PlayerTextColor(seat)))
-                        ImGui.Text($"{Theme.PlayerName(seat)}:");
+                        UIText.Text($"{Theme.PlayerName(seat)}:");
                     ImGui.SameLine(90);
                     SeatKind kind = Seats[seat];
                     string? agent = _seatAgents[seat];

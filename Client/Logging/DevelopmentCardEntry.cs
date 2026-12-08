@@ -24,7 +24,7 @@ namespace Client.Logging
             Color col = ColorPalette.GetCardColor(_cardType);
             Vector4 col4 = ColorPalette.ColorToVec4(col);
             ImGui.PushStyleColor(ImGuiCol.Text, col4);
-            ImGui.TextWrapped(GetText());
+            UIText.Wrapped(GetText());
             ImGui.PopStyleColor();
         }
 

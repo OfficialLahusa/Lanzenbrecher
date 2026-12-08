@@ -340,7 +340,7 @@ namespace Client
             ImGui.PopFont();
             if (_networkError != null)
             {
-                using (new ImGuiTextColor(new Color(255, 120, 120))) ImGui.TextWrapped(_networkError);
+                using (new ImGuiTextColor(new Color(255, 120, 120))) UIText.Wrapped(_networkError);
             }
             ImGui.Separator();
 
@@ -367,7 +367,7 @@ namespace Client
             ImGui.PushFont(Theme.Bold15);
             ImGui.TextUnformatted("Host this game");
             ImGui.PopFont();
-            ImGui.TextDisabled("Others join the match on this computer; you stay its admin.");
+            UIText.Disabled("Others join the match on this computer; you stay its admin.");
             ImGui.SetNextItemWidth(120);
             ImGui.InputInt("Port", ref _hostPort);
             _hostPort = Math.Clamp(_hostPort, 1024, 65535);
@@ -377,9 +377,9 @@ namespace Client
             if (_hostOnNetwork && _hostOpenToSpectators)
             {
                 using (new ImGuiTextColor(new Color(255, 200, 90)))
-                    ImGui.TextWrapped("Watchers see every hand: hidden cards are only hidden in the client.");
+                    UIText.Wrapped("Watchers see every hand: hidden cards are only hidden in the client.");
             }
-            ImGui.TextDisabled($"Each human seat gets a token ({HumanCount()} now); set seats to Human first for more players.");
+            UIText.Disabled($"Each human seat gets a token ({HumanCount()} now); set seats to Human first for more players.");
             if (_hostStarting != null) ImGui.TextUnformatted("Starting...");
             else if (ImGui.Button("Start hosting", new Vector2(160, 0))) StartHosting();
         }
@@ -391,7 +391,7 @@ namespace Client
             ImGui.PopFont();
             string scheme = server.Secure ? "wss://" : "";
             string addresses = server.Config.BindAddress == "0.0.0.0" ? string.Join(", ", LocalAddresses().Select(a => $"{scheme}{a}:{server.Port}")) : $"{scheme}localhost:{server.Port}";
-            ImGui.TextWrapped($"Address: {(addresses.Length > 0 ? addresses : $"{scheme}localhost:{server.Port}")}");
+            UIText.Wrapped($"Address: {(addresses.Length > 0 ? addresses : $"{scheme}localhost:{server.Port}")}");
             if (server.CertificateFingerprint is string fingerprint) DrawFingerprint(fingerprint);
 
             if (_hostTokens.Count > 0)
@@ -407,8 +407,8 @@ namespace Client
                     if (ImGui.SmallButton($"Copy##{label}")) SFML.Window.Clipboard.Contents = token;
                 }
             }
-            if (server.Config.AllowAnonymousSpectators) ImGui.TextDisabled("Spectators join without a token.");
-            ImGui.TextDisabled($"{server.Sessions.Count} connected. Tokens, connections and options are in the admin panel.");
+            if (server.Config.AllowAnonymousSpectators) UIText.Disabled("Spectators join without a token.");
+            UIText.Disabled($"{server.Sessions.Count} connected. Tokens, connections and options are in the admin panel.");
 
             ImGui.Spacing();
             if (ImGui.Button("Admin panel", new Vector2(160, 0))) _showAdminWindow = true;
@@ -454,7 +454,7 @@ namespace Client
             ImGui.InputText("Token", ref _joinToken, 100, ImGuiInputTextFlags.Password);
             ImGui.SetNextItemWidth(260);
             ImGui.InputText("Fingerprint (TLS only)", ref _joinFingerprint, 100);
-            ImGui.TextDisabled("Watching may work without a token; playing needs the token of your seat.");
+            UIText.Disabled("Watching may work without a token; playing needs the token of your seat.");
             if (_connecting != null) ImGui.TextUnformatted("Connecting...");
             else if (ImGui.Button("Connect", new Vector2(160, 0))) Connect();
         }
@@ -464,7 +464,7 @@ namespace Client
             if (!remote.IsConnected)
             {
                 using (new ImGuiTextColor(new Color(255, 120, 120)))
-                    ImGui.TextWrapped($"The connection ended: {_disconnectReason ?? remote.ClosedReason ?? "closed"}.");
+                    UIText.Wrapped($"The connection ended: {_disconnectReason ?? remote.ClosedReason ?? "closed"}.");
                 if (_connecting != null) ImGui.TextUnformatted("Reconnecting...");
                 else
                 {
@@ -478,11 +478,11 @@ namespace Client
             if (remote.Game.Server?.CertificateFingerprint is string fingerprint) DrawFingerprint(fingerprint);
             if (remote.Session?.Role == Role.Admin)
             {
-                ImGui.TextDisabled($"{remote.Game.Sessions.Count} connected. Tokens, connections and options are in the admin panel.");
+                UIText.Disabled($"{remote.Game.Sessions.Count} connected. Tokens, connections and options are in the admin panel.");
                 if (ImGui.Button("Admin panel", new Vector2(160, 0))) _showAdminWindow = true;
                 ImGui.SameLine();
             }
-            else ImGui.TextDisabled(remote.Session?.Role == Role.Spectator ? "You are watching: hands stay hidden." : "You play your seat; the admin controls the match.");
+            else UIText.Disabled(remote.Session?.Role == Role.Spectator ? "You are watching: hands stay hidden." : "You play your seat; the admin controls the match.");
             ImGui.Spacing();
             if (ImGui.Button("Leave", new Vector2(160, 0))) Disconnect();
         }

@@ -138,10 +138,50 @@ namespace Tests
         {
             // ImGui.NET passes the text of Text, TextWrapped and the like as a printf format: a visitor's "%s%s%s" in the chat
             // made every client in the room read arguments that aren't there and crash. Chat text goes through TextUnformatted
-            string chat = File.ReadAllText(Path.Combine(Directory.GetParent(TestUtil.SourceFixtureDirectory())!.Parent!.FullName, "Client", "GameScreen.Chat.cs"));
-            System.Text.RegularExpressions.Regex formatted = new(@"ImGui\.(Text|TextWrapped|TextDisabled|TextColored|BulletText|SetTooltip|LabelText)\((?!"")");
-            Assert.Empty(formatted.Matches(chat).Select(m => m.Value));
+            string chat = File.ReadAllText(Path.Combine(ClientFolder(), "GameScreen.Chat.cs"));
+            Assert.Empty(ImGuiFormat.Matches(chat).Select(m => m.Value));
             Assert.Contains("ImGui.TextUnformatted(line.Text)", chat);
+        }
+
+        // ImGui's functions that read their text as a printf format (ImGui.NET passes it on as such)
+        private static readonly System.Text.RegularExpressions.Regex ImGuiFormat =
+            new(@"ImGui\.(Text|TextWrapped|TextDisabled|TextColored|BulletText|SetTooltip|SetItemTooltip|LabelText|LogText|TreeNodeV|TreeNodeExV)\(");
+
+        private static string ClientFolder() => Path.Combine(Directory.GetParent(TestUtil.SourceFixtureDirectory())!.Parent!.FullName, "Client");
+
+        [Fact]
+        public void TheClientHandsNoTextToImGuiAsAFormat()
+        {
+            // The same for every text the client draws: a server's refusal or close reason, a guest's name in the admin
+            // window, a save file's name or warning in the log. Any of them with a % would crash the client, so no ImGui
+            // format function is called anywhere in the client, not even with a fixed text: everything goes through UIText,
+            // which draws it with TextUnformatted
+            string folder = ClientFolder();
+            List<string> found = [];
+            foreach (string file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(folder, file);
+                if (relative.StartsWith("bin") || relative.StartsWith("obj")) continue;
+                string source = File.ReadAllText(file);
+                found.AddRange(ImGuiFormat.Matches(source).Select(m => $"{relative}: {m.Value}"));
+                // TreeNode and TreeNodeEx read a format after an ID
+                found.AddRange(System.Text.RegularExpressions.Regex.Matches(source, @"ImGui\.TreeNode(Ex)?\([^;]*,").Select(m => $"{relative}: {m.Value}"));
+                // A widget's own format (a slider's "%.0f%%") is a fixed text of ours, never built from anything
+                found.AddRange(System.Text.RegularExpressions.Regex.Matches(source, @"ImGui\.(Slider|Drag|Input)(Float|Int|Double|Scalar)\w*\([^;]*\$""").Select(m => $"{relative}: {m.Value}"));
+            }
+            Assert.Empty(found);
+            // UIText draws through TextUnformatted only, with the wrap and the color pushed around it
+            string helper = File.ReadAllText(Path.Combine(folder, "UIText.cs"));
+            Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(helper, @"ImGui\.TextUnformatted\(text\)|Colored\(ImGui\.GetStyle").Count);
+            Assert.Contains("ImGui.PushTextWrapPos(0);", helper);
+            Assert.Contains("ImGui.PushStyleColor(ImGuiCol.Text, color);", helper);
+            Assert.Contains("ImGui.PopStyleColor();", helper);
+            Assert.Contains("ImGui.PopTextWrapPos();", helper);
+            // And the client uses it where the texts come from outside
+            string online = File.ReadAllText(Path.Combine(folder, "GameScreen.Online.cs")), admin = File.ReadAllText(Path.Combine(folder, "GameScreen.Admin.cs"));
+            Assert.Contains("UIText.Wrapped($\"The connection ended: {_disconnectReason ?? room.ClosedReason ?? \"closed\"}.\")", online);
+            Assert.Contains("UIText.Disabled(session.Address)", admin);
+            Assert.Contains("UIText.Wrapped(_text)", File.ReadAllText(Path.Combine(folder, "Logging", "StrEntry.cs")));
         }
 
         [Fact]

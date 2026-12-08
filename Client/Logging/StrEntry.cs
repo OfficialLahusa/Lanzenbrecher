@@ -18,7 +18,7 @@ namespace Client.Logging
 
         public void Draw()
         {
-            ImGui.TextWrapped(_text);
+            UIText.Wrapped(_text);
         }
 
         public string GetText()

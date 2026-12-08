@@ -500,7 +500,7 @@ namespace Client
             if (!room.IsConnected)
             {
                 using (new ImGuiTextColor(new Color(255, 120, 120)))
-                    ImGui.TextWrapped($"The connection ended: {_disconnectReason ?? room.ClosedReason ?? "closed"}.");
+                    UIText.Wrapped($"The connection ended: {_disconnectReason ?? room.ClosedReason ?? "closed"}.");
                 if (_roomConnecting != null) ImGui.TextUnformatted("Reconnecting...");
                 else
                 {
@@ -510,7 +510,7 @@ namespace Client
                 }
                 return;
             }
-            ImGui.TextDisabled(room.Session?.Role == Role.Spectator ? "You are watching: hands stay hidden." : "A public game: you play your seat, the host starts the games.");
+            UIText.Disabled(room.Session?.Role == Role.Spectator ? "You are watching: hands stay hidden." : "A public game: you play your seat, the host starts the games.");
             ImGui.TextUnformatted(room.Link);
             ImGui.SameLine();
             if (ImGui.SmallButton("Copy")) ImGui.SetClipboardText(room.Link);
