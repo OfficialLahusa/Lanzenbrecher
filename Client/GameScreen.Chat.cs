@@ -130,7 +130,9 @@ namespace Client
                 ImGui.PopFont();
                 ImGui.SameLine();
                 ImGui.PushStyleColor(ImGuiCol.Text, ColorPalette.ColorToVec4(announcement ? ChatGold : Theme.TextSoft));
-                ImGui.TextWrapped(line.Text);
+                // Unformatted: ImGui.NET passes the text of Text and TextWrapped as a printf format, and a visitor's "%s" would
+                // crash the client. The wrap position pushed above wraps it all the same
+                ImGui.TextUnformatted(line.Text);
                 ImGui.PopStyleColor();
             }
             ImGui.PopTextWrapPos();

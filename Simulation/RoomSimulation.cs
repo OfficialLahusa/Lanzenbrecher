@@ -127,7 +127,7 @@ namespace Simulation
     /// a secret that brings it back to its seat), which gets the room's views and, during a game, the match's own events as
     /// its seat sees them (as on /match), and sends its moves and the room's commands. The client draws the lobby from Room.
     /// </summary>
-    public sealed class RoomSimulation : ISimulation
+    public sealed partial class RoomSimulation : ISimulation
     {
         private readonly ClientWebSocket _socket;
         // The room's views and its refusals, and the match's events, in the order they came
@@ -231,6 +231,17 @@ namespace Simulation
                 return [];
             }
         }
+
+        /// <summary>
+        /// The name the save dialog offers for a room's save file: the server's, if it is a plain name ending in .yaml (letters,
+        /// digits, spaces, dots, dashes and underscores), otherwise one of this client's. A server could otherwise propose any
+        /// file of the client's folder, a script or a path
+        /// </summary>
+        public static string SaveName(string? sent, string code) =>
+            sent is not null && SafeSaveName().IsMatch(sent) ? sent : $"lanzenbrecher-{code}.yaml";
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,80}\.[Yy][Aa][Mm][Ll]$")]
+        private static partial System.Text.RegularExpressions.Regex SafeSaveName();
 
         public static (Uri? Uri, string? Code, string? Error) Target(string server, string? codeOrLink)
         {
@@ -440,7 +451,7 @@ namespace Simulation
                             case "chat":
                                 _incoming.Enqueue(new ChatMessage([.. json!["messages"]!.AsArray().Select(l => ChatLine.Parse(l!))], (bool?)json["backlog"] ?? false));
                                 break;
-                            case "save": _incoming.Enqueue(new SaveMessage(Path.GetFileName((string?)json!["name"] ?? "lanzenbrecher.yaml"), (string?)json["text"] ?? "")); break;
+                            case "save": _incoming.Enqueue(new SaveMessage(SaveName((string?)json!["name"], Code), (string?)json["text"] ?? "")); break;
                             default: _incoming.Enqueue(Protocol.DeserializeEvent(text)); break;
                         }
                     }

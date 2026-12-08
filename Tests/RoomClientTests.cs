@@ -114,6 +114,36 @@ namespace Tests
             Assert.Empty(OpenGame.ParseList("[]"));
         }
 
+        [Theory]
+        [InlineData("lanzenbrecher-K7QX4-20261208-0130.yaml", "lanzenbrecher-K7QX4-20261208-0130.yaml")]
+        [InlineData("My game.YAML", "My game.YAML")]
+        [InlineData(null, "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("Client.runtimeconfig.json", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("run.cmd", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("desktop.ini", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("../../Client.dll.yaml", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData(@"C:\Windows\a.yaml", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("%s%n.yaml", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData(".yaml", "lanzenbrecher-K7QX4.yaml")]
+        [InlineData("game.yaml.cmd", "lanzenbrecher-K7QX4.yaml")]
+        public void AServersSaveNameIsKeptOnlyAsAPlainYamlName(string? sent, string kept)
+        {
+            Assert.Equal(kept, RoomSimulation.SaveName(sent, "K7QX4"));
+            // Nor a name longer than a file name should be
+            Assert.Equal("lanzenbrecher-K7QX4.yaml", RoomSimulation.SaveName(new string('a', 120) + ".yaml", "K7QX4"));
+        }
+
+        [Fact]
+        public void ChatLinesNeverReachAnImGuiFormat()
+        {
+            // ImGui.NET passes the text of Text, TextWrapped and the like as a printf format: a visitor's "%s%s%s" in the chat
+            // made every client in the room read arguments that aren't there and crash. Chat text goes through TextUnformatted
+            string chat = File.ReadAllText(Path.Combine(Directory.GetParent(TestUtil.SourceFixtureDirectory())!.Parent!.FullName, "Client", "GameScreen.Chat.cs"));
+            System.Text.RegularExpressions.Regex formatted = new(@"ImGui\.(Text|TextWrapped|TextDisabled|TextColored|BulletText|SetTooltip|LabelText)\((?!"")");
+            Assert.Empty(formatted.Matches(chat).Select(m => m.Value));
+            Assert.Contains("ImGui.TextUnformatted(line.Text)", chat);
+        }
+
         [Fact]
         public void AHiddenCodeShowsAsManyStarsWhereverItIsShown()
         {
