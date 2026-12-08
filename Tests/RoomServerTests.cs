@@ -303,6 +303,8 @@ namespace Tests
             Assert.NotNull(adaView["legal"]);
             Assert.Null(boView["legal"]);
             Assert.Equal($"Game #{code}", (string?)adaView["topBar"]!["network"]);
+            // The watcher's chip says it watches: it follows nobody's seat, not as the player of one
+            Assert.Equal($"Watching game #{code}", (string?)cyView["topBar"]!["network"]);
             // The seats are named by their members, for players and watchers alike; one's own seat reads as before
             Assert.Equal("Bo", (string?)adaView["seats"]![2]!["who"]);
             Assert.Equal("Blue, human", (string?)adaView["seats"]![0]!["who"]);
@@ -1296,6 +1298,72 @@ namespace Tests
             Assert.Equal((string?)joined["member"], (string?)(await ExpectClient(again, "joined"))["member"]);
             Assert.Equal(0, (await ExpectEvent<WelcomeEvent>(again)).Session.Seat);
             Assert.Equal(2, (await ExpectEvent<SnapshotEvent>(again)).History.Count);
+        }
+
+        /// <summary>
+        /// Whether a position shows nothing hidden: every development card in the hands and the bank unknown
+        /// </summary>
+        private static bool ShowsNoHiddenCard(GameState state) =>
+            state.DevelopmentBank.Get(DevelopmentCardType.Unknown) == state.DevelopmentBank.Count()
+            && state.Players.All(p => p.DevelopmentCards.Get(DevelopmentCardType.Unknown) == p.DevelopmentCards.Count()
+                && p.NewDevelopmentCards.Get(DevelopmentCardType.Unknown) == p.NewDevelopmentCards.Count() && p.VictoryPoints.DevelopmentCardPoints == 0);
+
+        [Fact]
+        public async Task AClientWatchingARoomsGameGetsWhatTheTableShowsNotTheHands()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket cli = await ConnectClient(server, ClientHello("Cli", room: code));
+            await ExpectClient(cli, "joined");
+            await Send(cli, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["watchers"]!.AsArray().Count == 1);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["watchers"]!.AsArray().Count == 2);
+            // Bots in every seat, as an admin starts it
+            Assert.Equal((true, null), server.Rooms!.StartByAdmin(code));
+
+            // The client watches from nobody's seat: the snapshot comes with the view of the history's start, as a seat's does
+            WelcomeEvent welcome = await ExpectEvent<WelcomeEvent>(cli);
+            Assert.Equal(Role.Spectator, welcome.Session.Role);
+            Assert.Equal(BeliefTracker.Public, welcome.Session.Seat);
+            SnapshotEvent first = await ExpectEvent<SnapshotEvent>(cli);
+            Assert.NotNull(first.Start);
+            Assert.True(ShowsNoHiddenCard(first.State));
+
+            // A game well under way, with development cards in the hands: the client gets it as the table shows it to
+            // everyone, every development card unknown and no stolen card or drawn card named
+            TestUtil.Seed(21);
+            GameState truth = TestUtil.NewGame();
+            List<Common.Actions.Action> played = [];
+            Assert.True(TestUtil.PlayUntil(truth, s => s.Players.Count(p => p.DevelopmentCards.Count() > 0) >= 2 && s.Players.Any(p => p.VictoryPoints.DevelopmentCardPoints > 0)
+                && played.OfType<Common.Actions.RobberAction>().Any(r => r.History?.StolenCard is ResourceCardType stolen && stolen != ResourceCardType.Unknown), played));
+            Assert.False(ShowsNoHiddenCard(truth));
+            Match game = server.Rooms!.MatchOf(code)!;
+            game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(truth), [.. played.Select(a => a.Clone())], []));
+            SnapshotEvent loaded = await ExpectEvent<SnapshotEvent>(cli, e => e.History.Count == played.Count);
+            Assert.True(ShowsNoHiddenCard(loaded.State));
+            Assert.True(ShowsNoHiddenCard(loaded.Start!));
+            // Exactly the view of nobody's seat, as the trackers of the whole history make it
+            GameRecord record = new(new GameState(truth));
+            record.Reset(new GameState(truth), played.Select(a => HistoryEntry.Of(a.Clone())), []);
+            Assert.Equal(RecordBeliefs.Of(record).View(truth, BeliefTracker.Public), loaded.State);
+            for (int seat = 0; seat < 4; seat++)
+                Assert.Equal(truth.Players[seat].ResourceCards.Count(), loaded.State.Players[seat].ResourceCards.Count());
+            foreach (HistoryEntry entry in loaded.History)
+            {
+                if (entry.Action is Common.Actions.RobberAction robber) Assert.Equal(ResourceCardType.Unknown, robber.History?.StolenCard ?? ResourceCardType.Unknown);
+                if (entry.Action is Common.Actions.BuyDevelopmentCardAction buy) Assert.Equal(DevelopmentCardType.Unknown, buy.History?.DrawnType);
+            }
+
+            // The bots' next moves come as views too, never as the full game's
+            for (int i = 0; i < 3; i++)
+            {
+                AppliedEvent applied = await ExpectEvent<AppliedEvent>(cli);
+                Assert.NotNull(applied.View);
+                if (!applied.View!.HasEnded) Assert.True(ShowsNoHiddenCard(applied.View));
+            }
         }
 
         [Fact]

@@ -72,7 +72,8 @@ namespace Simulation
         public const string Admins = "@admins";
 
         /// <summary>
-        /// The recipient for the agents' analysis: spectators and admins (for a player it would show what the bots plan)
+        /// The recipient for the agents' analysis: spectators and admins of the full game (for a player or a room's watcher it
+        /// would show what the bots plan, and the agents search the full game)
         /// </summary>
         public const string Watchers = "@watchers";
 
@@ -82,7 +83,8 @@ namespace Simulation
         public const string Full = "@full";
 
         /// <summary>
-        /// The recipient of a seat's view (see BeliefTracker): the player or agent bridge of that seat
+        /// The recipient of a seat's view (see BeliefTracker): the player or agent bridge of that seat, or for nobody's seat
+        /// (BeliefTracker.Public) a room's watcher
         /// </summary>
         public static string SeatView(int seat) => $"@seat{seat}";
 
@@ -93,16 +95,18 @@ namespace Simulation
         {
             null => true,
             Admins => session.Role == Role.Admin,
-            Watchers => session.Role is Role.Admin or Role.Spectator,
+            Watchers => session.Role == Role.Admin || session.Role == Role.Spectator && !SeesView(session),
             Full => !SeesView(session),
             _ when to.StartsWith("@seat") => SeesView(session) && to == SeatView(session.Seat!.Value),
             _ => to == session.Id
         };
 
         /// <summary>
-        /// Whether a session follows its seat's view instead of the full game: players and agent bridges
+        /// Whether a session follows a seat's view instead of the full game: players and agent bridges their seat's, a
+        /// spectator of nobody's seat (BeliefTracker.Public, a room's watcher) what the table shows everyone
         /// </summary>
-        public static bool SeesView(SessionInfo session) => session.Role is Role.Player or Role.Agent && session.Seat != null;
+        public static bool SeesView(SessionInfo session) => session.Seat is int seat
+            && (session.Role is Role.Player or Role.Agent && seat >= 0 || session.Role == Role.Spectator && seat == BeliefTracker.Public);
 
         /// <summary>
         /// A match of the state with the seats; externalAgents are the Open Seat Agents its seats may pick (from the host's
@@ -247,8 +251,8 @@ namespace Simulation
         }
 
         /// <summary>
-        /// The snapshot a session may see: the full game, or for a player or agent bridge its seat's view with redacted
-        /// entries and the view of the history's start
+        /// The snapshot a session may see: the full game, or for a player, an agent bridge or a room's watcher its seat's view
+        /// (nobody's for the watcher) with redacted entries and the view of the history's start
         /// </summary>
         public SnapshotEvent SnapshotFor(SessionInfo session)
         {
@@ -270,32 +274,34 @@ namespace Simulation
         }
 
         /// <summary>
-        /// A new position with its history: the snapshot for spectators and admins, each seat's view for its players
+        /// A new position with its history: the snapshot for spectators and admins, each seat's view for its players and
+        /// nobody's for a room's watchers
         /// </summary>
         private void PublishSnapshotsLocked()
         {
             Publish(SnapshotLocked(), Full);
-            for (int seat = 0; seat < _seats.Length; seat++) Publish(SeatSnapshotLocked(seat), SeatView(seat));
+            for (int observer = BeliefTracker.Public; observer < _seats.Length; observer++) Publish(SeatSnapshotLocked(observer), SeatView(observer));
         }
 
         /// <summary>
         /// Plays a move or makes an edit and tells everyone: the entry to spectators and admins, the redacted entry with the
-        /// view after it to each seat
+        /// view after it to each seat and to nobody's
         /// </summary>
         private void ApplyLocked(HistoryEntry entry, bool isRedo)
         {
             GameState before = new GameState(Record.State);
-            GameState[] viewsBefore = entry.Edit != null ? Enumerable.Range(0, _seats.Length).Select(seat => _beliefs.View(before, seat)).ToArray() : [];
+            // Each observer's view before an edit, at index observer + 1 (nobody's first)
+            GameState[] viewsBefore = entry.Edit != null ? Enumerable.Range(BeliefTracker.Public, _seats.Length + 1).Select(observer => _beliefs.View(before, observer)).ToArray() : [];
             Record.Apply(entry, isRedo);
             _beliefs.Apply(before, entry, Record.State);
 
             // A copy taken after applying, with the resolved outcome, so clients replay the same dice and cards
             Publish(new AppliedEvent(Copy(entry), isRedo), Full);
-            for (int seat = 0; seat < _seats.Length; seat++)
+            for (int observer = BeliefTracker.Public; observer < _seats.Length; observer++)
             {
-                GameState view = _beliefs.View(Record.State, seat);
-                HistoryEntry redacted = RecordBeliefs.Redact(entry, seat, entry.Edit != null ? viewsBefore[seat] : null!, view);
-                Publish(new AppliedEvent(redacted, isRedo, view), SeatView(seat));
+                GameState view = _beliefs.View(Record.State, observer);
+                HistoryEntry redacted = RecordBeliefs.Redact(entry, observer, entry.Edit != null ? viewsBefore[observer + 1] : null!, view);
+                Publish(new AppliedEvent(redacted, isRedo, view), SeatView(observer));
             }
         }
 
@@ -304,7 +310,8 @@ namespace Simulation
             Record.Undo();
             _beliefs.Undo();
             Publish(new UndoneEvent(), Full);
-            for (int seat = 0; seat < _seats.Length; seat++) Publish(new UndoneEvent(_beliefs.View(Record.State, seat)), SeatView(seat));
+            for (int observer = BeliefTracker.Public; observer < _seats.Length; observer++)
+                Publish(new UndoneEvent(_beliefs.View(Record.State, observer)), SeatView(observer));
         }
 
         private SnapshotEvent SnapshotLocked() => new(new GameState(Record.State), Record.History.Select(Copy).ToList(), Record.Redo.Select(Copy).ToList(),

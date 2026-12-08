@@ -107,8 +107,8 @@ namespace Tests
                            {"code": "AB2CD", "seated": 0, "bots": "hard", "decisionTime": 60}]}
                 """);
             Assert.Equal(["K7QX4", "AB2CD"], games.Select(g => g.Code));
-            Assert.Equal("1 of 4 seats taken. Bots: Easy. Decision time: No limit.", games[0].Text);
-            Assert.Equal("Nobody sits yet. Bots: Hard. Decision time: 1 min.", games[1].Text);
+            Assert.Equal("1 of 4 seats taken. Bots: Easy. Decision time for players: No limit.", games[0].Text);
+            Assert.Equal("Nobody sits yet. Bots: Hard. Decision time for players: 1 min.", games[1].Text);
             Assert.Empty(OpenGame.ParseList("not json"));
             Assert.Empty(OpenGame.ParseList("""{"games": 3}"""));
             Assert.Empty(OpenGame.ParseList("[]"));
@@ -151,6 +151,36 @@ namespace Tests
             Assert.Equal("https://play.lanzenbrecher.de/*****", RoomCodes.Mask("https://play.lanzenbrecher.de/K7QX4", "K7QX4", hidden: true));
             Assert.Equal("Game #K7QX4", RoomCodes.Mask("Game #K7QX4", "K7QX4", hidden: false));
             Assert.Equal("Local game", RoomCodes.Mask("Local game", "K7QX4", hidden: true));
+        }
+
+        [Fact]
+        public void APublicGamesCodeIsAlwaysShownAndTheSettingHidesTheOthers()
+        {
+            RoomInfo listed = RoomInfo.Parse(Room(r => r["public"] = true)), unlisted = RoomInfo.Parse(Room());
+            // The start pages list a public game's code anyway, so hiding it would only keep it from its own lobby
+            Assert.False(RoomCodes.Hidden(true, listed));
+            Assert.True(RoomCodes.Hidden(true, unlisted));
+            Assert.False(RoomCodes.Hidden(false, listed));
+            Assert.False(RoomCodes.Hidden(false, unlisted));
+            // Before the room's first view the setting holds
+            Assert.True(RoomCodes.Hidden(true, null));
+            Assert.False(RoomCodes.Hidden(false, null));
+        }
+
+        [Fact]
+        public void TheClientHidesARoomsCodeOnlyByTheRoomsRule()
+        {
+            // Every place the client shows a room's code asks whether the room hides it (a public game never does), none reads
+            // the setting alone. The lobby's button that hides it is drawn only where it would hide something
+            string client = Path.Combine(Directory.GetParent(TestUtil.SourceFixtureDirectory())!.Parent!.FullName, "Client");
+            string[] sources = [.. Directory.GetFiles(client, "*.cs").Select(File.ReadAllText)];
+            System.Text.RegularExpressions.Regex masks = new(@"RoomCodes\.Mask\((?:[^()]|\([^()]*\))*\)");
+            List<string> calls = [.. sources.SelectMany(source => masks.Matches(source).Select(m => m.Value))];
+            Assert.True(calls.Count >= 4, $"Found {calls.Count} places");
+            Assert.All(calls, call => Assert.Contains("CodeHidden(", call));
+            Assert.All(calls, call => Assert.DoesNotContain("HideCode", call));
+            string online = sources.Single(source => source.Contains("\"lobbyhidecode\""));
+            Assert.Contains("info?.Public != true && DrawButton(dl, \"lobbyhidecode\"", online);
         }
 
         [Fact]

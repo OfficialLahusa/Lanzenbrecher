@@ -37,3 +37,36 @@ test("a spot's tooltip: what a click does, what it costs, whom the robber could 
   // Only a tile without anyone to rob says so
   assert.equal(ghostTip([{ kind: "robber", victim: null }, { kind: "robber", victim: 1 }], legal).detail, "rob Red");
 });
+
+test("the network chip hides a room's code by the setting, never a public game's, and only then offers the click", async () => {
+  const { networkChipText, chipTogglesCode } = await import("../src/hud.js");
+  const { UIState } = await import("../src/input.js");
+  const view = { topBar: { network: "Game #K3TSD" } };
+  try {
+    UIState.hideCode = true;
+    UIState.roomPublic = false;
+    assert.equal(networkChipText(view), "Game #*****");
+    assert.equal(chipTogglesCode(view), true);
+    // A public game: the start pages list its code, so the chip shows it and a click changes nothing
+    UIState.roomPublic = true;
+    assert.equal(networkChipText(view), "Game #K3TSD");
+    assert.equal(chipTogglesCode(view), false);
+    UIState.hideCode = false;
+    UIState.roomPublic = false;
+    assert.equal(networkChipText(view), "Game #K3TSD");
+    assert.equal(chipTogglesCode(view), true);
+    // Without a code there is nothing to hide
+    assert.equal(chipTogglesCode({ topBar: { network: "Local game" } }), false);
+  } finally {
+    UIState.hideCode = false;
+    UIState.roomPublic = false;
+  }
+});
+
+test("the game learns from every room view whether its room is public (main.js, which no test loads, reads it there)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const room = main.slice(main.indexOf("    room(view) {"), main.indexOf("    setActive(on) {"));
+  assert.ok(room.length > 0, "main.js's room(view) is where it was");
+  assert.match(room, /UIState\.roomPublic = view\.public === true;/);
+});

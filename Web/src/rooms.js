@@ -5,7 +5,7 @@
 
 import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice,
-  maskedCode, maskedLink, openGameText } from "./roomlogic.js";
+  openGameText, lobbyCode } from "./roomlogic.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat, rectToCss, Tabs } from "./chat.js";
@@ -83,6 +83,7 @@ canvas[hidden] { display: none !important; }
 .rooms .segments button { border: none; border-radius: 15px; background: transparent; color: rgb(159, 176, 216); padding: 6px 18px; }
 .rooms .segments button.active { background: rgb(255, 165, 0); color: rgb(58, 38, 0); }
 .rooms .controls-stack { display: flex; flex-direction: column; gap: 10px; }
+.rooms .control-column { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .rooms .segments { flex-wrap: wrap; }
 .rooms .controls { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
 .rooms .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; color: rgb(201, 214, 245); margin: 0; font-family: "OS Regular", system-ui, sans-serif; }
@@ -643,7 +644,9 @@ function showLobby(ctx) {
   const link = el("input");
   link.readOnly = true;
   const webLink = room.link ?? ctx.link ?? "";
-  link.value = maskedLink(webLink, room.code, UIState.hideCode);
+  // A public game's code shows anyway: the start pages list it
+  const code = lobbyCode(room, webLink, UIState.hideCode);
+  link.value = code.link;
   link.addEventListener("focus", () => link.select());
   const inDiscord = !ctx.discord ? discordLink(ctx.config.discordClientId, room.code) : null;
   const second = ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code, inviteText(ctx.room)))
@@ -700,12 +703,13 @@ function showLobby(ctx) {
     controls = el("div", "controls-stack", null,
       el("div", "controls", null, el("span", "row", null, el("span", "muted", "Bots"), segments),
         el("label", "toggle", null, lock, el("span", null, "Nobody new can join"))),
-      el("div", "controls", null, el("span", "row", null, el("span", "muted", "Decision time"), times)),
+      // Its label over the choices, which keep one line then
+      el("div", "control-column", null, el("span", "muted", "Decision time for players"), times),
       el("div", "controls", null, el("label", "toggle", null, listed, el("span", null, "Public: listed on the start page while a seat is free"))));
   } else {
     const time = decisionLabels.find(([seconds]) => seconds === (room.decisionTime ?? 0))?.[1] ?? "No limit";
     controls = el("div", "controls", null, el("span", "muted",
-      `Bots: ${levelLabel(room.bots)}. Decision time: ${time}.${room.public ? " Public game." : ""}${room.locked ? " The room is locked." : ""}`));
+      `Bots: ${levelLabel(room.bots)}. Decision time for players: ${time}.${room.public ? " Public game." : ""}${room.locked ? " The room is locked." : ""}`));
   }
 
   // The room's map: the host changes it here, the others see it (the same element through the lobby's redraws)
@@ -717,9 +721,8 @@ function showLobby(ctx) {
   const shell = lobbyShell(ctx);
   shell.top.replaceChildren(...[
     brand(ctx, "brand"),
-    // The code hidden or shown with a click, as on the game's network chip
-    el("div", "title-row", null, el("h2", null, `Game #${maskedCode(room.code, UIState.hideCode)}`),
-      button(UIState.hideCode ? "Show code" : "Hide code", () => toggleCode(ctx), "small")),
+    // The code hidden or shown with a click, as on the game's network chip (a public game's has nothing to hide)
+    el("div", "title-row", null, el("h2", null, code.title), code.toggle ? button(code.toggle, () => toggleCode(ctx), "small") : null),
     el("p", "lead", model.status),
     staleBox(ctx),
     el("div", "section", "Invite"), invite,

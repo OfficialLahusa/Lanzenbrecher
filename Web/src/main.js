@@ -711,6 +711,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       }
       room = view;
       roomAt = performance.now();
+      UIState.roomPublic = view.public === true;
       render();
     },
     // Shown with the game, or hidden under a room's lobby

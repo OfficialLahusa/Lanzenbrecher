@@ -58,6 +58,11 @@ namespace Client
         /// </summary>
         private bool InRoomLobby => _sim is RoomSimulation room && room.IsConnected && (room.Room is not RoomInfo info || !info.Playing || room.Game.Version == 0);
 
+        /// <summary>
+        /// Whether the room's code shows as stars: by the setting, never in a public game (RoomCodes.Hidden)
+        /// </summary>
+        private bool CodeHidden(RoomSimulation room) => RoomCodes.Hidden(_settings.HideCode, room.Room);
+
         #region Connecting
         /// <summary>
         /// Opens a new game in the rooms, or joins the game of the code or invite link typed in. The server, the name and the
@@ -123,7 +128,7 @@ namespace Client
             if (_menuOpen) CloseMenu();
             _networkError = null;
             _disconnectReason = null;
-            _eventLog.WriteLine(new ColoredStrEntry(RoomCodes.Mask($"Joined game #{room.Code}", room.Code, _settings.HideCode), Color.Green));
+            _eventLog.WriteLine(new ColoredStrEntry(RoomCodes.Mask($"Joined game #{room.Code}", room.Code, CodeHidden(room)), Color.Green));
         }
 
         /// <summary>
@@ -279,10 +284,11 @@ namespace Client
             Theme.Glow(dl, min, max, Theme.BorderLight, 16, 0.8f);
             Theme.DrawPanel(dl, min, max, Theme.BorderLight, 16, new Color(15, 33, 86, 250), 2);
 
-            // The code hidden or shown with a click (the setting's), as on the page
-            string title = RoomCodes.Mask($"Game #{room.Code}", room.Code, _settings.HideCode);
+            // The code hidden or shown with a click (the setting's), as on the page. A public game's shows anyway: the start pages
+            // list it, so there is nothing to hide
+            string title = RoomCodes.Mask($"Game #{room.Code}", room.Code, CodeHidden(room));
             Theme.DrawText(dl, Theme.Bold22, min + new Vector2(28, 22), Theme.Text, title);
-            if (DrawButton(dl, "lobbyhidecode", min + new Vector2(28 + Theme.TextSize(Theme.Bold22, title).X + 14, 22), new Vector2(110, 30),
+            if (info?.Public != true && DrawButton(dl, "lobbyhidecode", min + new Vector2(28 + Theme.TextSize(Theme.Bold22, title).X + 14, 22), new Vector2(110, 30),
                 _settings.HideCode ? "Show code" : "Hide code", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold13))
             {
                 _settings.HideCode = !_settings.HideCode;
@@ -325,7 +331,7 @@ namespace Client
             dl.RoundRect(field, field + new Vector2(fieldWidth, 40), Theme.U32(Theme.Border), 8);
             dl.PushClipRect(field + new Vector2(12, 0), field + new Vector2(fieldWidth - 12, 40), true);
             Theme.DrawText(dl, Theme.SemiBold15, new Vector2(field.X + 12, Theme.TopForBaseline(Theme.SemiBold15, Theme.OpticalBaseline(Theme.SemiBold15, field.Y + 20))), Theme.Text,
-                RoomCodes.Mask(info.Link, info.Code, _settings.HideCode));
+                RoomCodes.Mask(info.Link, info.Code, CodeHidden(room)));
             dl.PopClipRect();
             bool copied = DateTime.UtcNow - _linkCopiedAt < TimeSpan.FromSeconds(2);
             if (DrawButton(dl, "lobbycopy", min + new Vector2(LobbyWidth - 28 - 120, y), new Vector2(120, 40), copied ? "Copied" : "Copy link", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
@@ -409,9 +415,11 @@ namespace Client
                 if (info.Locked) Theme.DrawText(dl, Theme.Regular15, min + new Vector2(LobbyWidth - 28 - Theme.TextSize(Theme.Regular15, "Nobody new can join").X, y + 9), Theme.TextMuted, "Nobody new can join");
             }
 
-            // The decision time (the host's to pick) and the map (its seed, chosen before the room opened or by the host on the page)
+            // The players' decision time (the host's to pick, bots take their own time) and the map (its seed, chosen before the
+            // room opened or by the host on the page)
             y += 46;
-            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Decision time");
+            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 1), Theme.TextSoft, "Decision time");
+            Theme.DrawText(dl, Theme.Regular13, min + new Vector2(28, y + 21), Theme.TextMuted, "for players");
             int time = Math.Max(0, Array.FindIndex(DecisionLabels, d => d.seconds == info.DecisionTime));
             if (info.IsHost)
             {

@@ -5,7 +5,7 @@
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable, openTrade } from "./input.js";
 import { drawDialogs, drawEndScreen, developmentPlayable, playDevelopment } from "./dialogs.js";
-import { presenceText, chipText } from "./roomlogic.js";
+import { presenceText, chipText, codeHidden } from "./roomlogic.js";
 import { Tabs } from "./chat.js";
 import { Anchors, boardToHUD } from "./effects.js";
 import {
@@ -217,13 +217,13 @@ function drawTopBar(ctx, view) {
 }
 
 // The chip that says where the game runs (GameScreen.DrawNetworkChip): its dot and its text, centered to the eye. A room's
-// code (after its #) hides at a click on it, kept with the settings
-const chipTextOf = (view) => chipText(view.topBar.network, UIState.hideCode);
-export const networkChipWidth = (ctx, view) => textSize(ctx, Fonts.SemiBold15, chipTextOf(view)).x + 40;
+// code (after its #) hides at a click on it, kept with the settings, except a public game's, which shows anyway
+export const networkChipText = (view) => chipText(view.topBar.network, codeHidden(UIState.hideCode, UIState.roomPublic));
+export const chipTogglesCode = (view) => /#\S/.test(view.topBar.network) && !UIState.roomPublic;
+export const networkChipWidth = (ctx, view) => textSize(ctx, Fonts.SemiBold15, networkChipText(view)).x + 40;
 
 export function drawNetworkChip(ctx, view, at, width, height, withTooltip) {
-  const hasCode = /#\S/.test(view.topBar.network);
-  const hovered = hasCode && hitArea(at, v2(width, height), () => {
+  const hovered = chipTogglesCode(view) && hitArea(at, v2(width, height), () => {
     UIState.hideCode = !UIState.hideCode;
     UIState.settingsChanged?.();
   }, UI.scale, "view");
@@ -232,7 +232,7 @@ export function drawNetworkChip(ctx, view, at, width, height, withTooltip) {
   const [r, g, b, a] = view.topBar.networkDot;
   circleFilled(ctx, at.x + 17, at.y + height / 2, 5, rgba(r, g, b, a));
   const font = Fonts.SemiBold15;
-  drawText(ctx, font, at.x + 29, topForBaseline(font, opticalBaseline(font, at.y + height / 2)), Theme.TextSoft, chipTextOf(view));
+  drawText(ctx, font, at.x + 29, topForBaseline(font, opticalBaseline(font, at.y + height / 2)), Theme.TextSoft, networkChipText(view));
   // Below the chip, which sits at the top of the window
   if (hovered && withTooltip) tooltip(v2(at.x + width / 2, at.y + height + 31), UIState.hideCode ? "Click to show the game's code" : "Click to hide the game's code");
 }

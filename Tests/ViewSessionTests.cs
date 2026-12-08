@@ -7,13 +7,15 @@ namespace Tests
 {
     /// <summary>
     /// Hidden information over the network: a player or agent bridge only ever receives its seat's view (positions as
-    /// BeliefTracker.View, moves redacted, edits as views), spectators and admins the full game. Undo, redo, edits, loading
-    /// and joining late keep every session in step.
+    /// BeliefTracker.View, moves redacted, edits as views), a room's watcher the view from nobody's seat, spectators and
+    /// admins the full game. Undo, redo, edits, loading and joining late keep every session in step.
     /// </summary>
     public class ViewSessionTests
     {
         private static readonly SessionInfo Admin = new("admin", "Admin", Role.Admin, null);
         private static readonly SessionInfo Spectator = new("spectator", "Spectator", Role.Spectator, null);
+        // A room's watcher: a spectator of nobody's seat, who follows what the table shows everyone
+        private static readonly SessionInfo Watcher = new("watcher", "Watcher", Role.Spectator, BeliefTracker.Public);
         private static SessionInfo PlayerAt(int seat) => new($"player{seat}", $"Player {seat}", Role.Player, seat);
         private static SessionInfo BridgeAt(int seat) => new($"bridge{seat}", $"Bridge {seat}", Role.Agent, seat);
         private static readonly SeatKind[] AllHuman = [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human];
@@ -53,7 +55,8 @@ namespace Tests
         }
 
         private static List<Follower> FollowAll(Match match) =>
-            [Follow(match, Admin), Follow(match, Spectator), .. Enumerable.Range(0, 4).Select(seat => Follow(match, PlayerAt(seat))), Follow(match, BridgeAt(2))];
+            [Follow(match, Admin), Follow(match, Spectator), Follow(match, Watcher), .. Enumerable.Range(0, 4).Select(seat => Follow(match, PlayerAt(seat))),
+                Follow(match, BridgeAt(2))];
 
         private static int Acting(GameState state)
         {
@@ -167,6 +170,76 @@ namespace Tests
             Assert.False(Match.IsFor(Match.Watchers, PlayerAt(0)));
             Assert.True(Match.IsFor("player3", PlayerAt(3)));
             Assert.False(Match.IsFor("player3", PlayerAt(2)));
+
+            // A room's watcher gets the view from nobody's seat: not the full game, no seat's view, not the analysis (the agents
+            // search the full game, so it would show what they know of the hands)
+            Assert.True(Match.SeesView(Watcher));
+            Assert.False(Match.SeesView(Spectator));
+            Assert.True(Match.IsFor(null, Watcher));
+            Assert.False(Match.IsFor(Match.Full, Watcher));
+            Assert.True(Match.IsFor(Match.SeatView(BeliefTracker.Public), Watcher));
+            Assert.False(Match.IsFor(Match.SeatView(0), Watcher));
+            Assert.False(Match.IsFor(Match.Watchers, Watcher));
+            Assert.False(Match.IsFor(Match.Admins, Watcher));
+            foreach (SessionInfo other in new[] { Admin, Spectator, PlayerAt(0), BridgeAt(3) })
+                Assert.False(Match.IsFor(Match.SeatView(BeliefTracker.Public), other));
+            // A spectator holds no seat's view, whatever seat it names: only nobody's
+            SessionInfo spectatorOfSeat = new("odd", "Odd", Role.Spectator, 2);
+            Assert.False(Match.SeesView(spectatorOfSeat));
+            Assert.False(Match.IsFor(Match.SeatView(2), spectatorOfSeat));
+            // A player with nobody's seat is no player of a seat
+            Assert.False(Match.SeesView(new SessionInfo("p", "P", Role.Player, BeliefTracker.Public)));
+            Assert.False(Match.IsFor(Match.SeatView(BeliefTracker.Public), new SessionInfo("p", "P", Role.Player, BeliefTracker.Public)));
+        }
+
+        /// <summary>
+        /// A page's watcher sees the same from the view of nobody's seat as from the full game it was built from before: the
+        /// server's copy for the page holds no hand it doesn't show
+        /// </summary>
+        [Theory]
+        [InlineData(8, false)]
+        [InlineData(9, true)]
+        public void APagesWatcherSeesTheSameFromThePublicView(int seed, bool freeTrade)
+        {
+            using Match match = NewMatch(seed, freeTrade);
+            Follower full = Follow(match, Spectator), watcher = Follow(match, Watcher);
+            WebViewer who = new(BeliefTracker.Public, Network: "Watching game #ABCDE", SeatNames: ["Ada", null, "Bo", null]);
+            void AssertSameView(string when)
+            {
+                System.Text.Json.Nodes.JsonObject expectedView = WebView.Build(full.Game, who), actualView = WebView.Build(watcher.Game, who);
+                // Once the game has ended every hand shows from either copy. The log and the last moves' card flights keep what
+                // the watcher's history never had (a card stolen between others, a card drawn), as a player's do
+                if (match.Record.State.HasEnded)
+                    foreach (string part in new[] { "log", "effects" })
+                    {
+                        expectedView.Remove(part);
+                        actualView.Remove(part);
+                    }
+                string expected = expectedView.ToJsonString(), actual = actualView.ToJsonString();
+                if (expected == actual) return;
+                // Where they part, with some of what comes before
+                int at = Enumerable.Range(0, Math.Min(expected.Length, actual.Length)).FirstOrDefault(i => expected[i] != actual[i]);
+                int from = Math.Max(0, at - 160);
+                Assert.Fail($"The watcher's page differs {when}:\n{expected[from..Math.Min(expected.Length, at + 160)]}\n{actual[from..Math.Min(actual.Length, at + 160)]}");
+            }
+            AssertSameView("at the start");
+            Random random = new Random(seed);
+            int i = 0;
+            for (; i < 2000 && !match.Record.State.HasEnded; i++)
+            {
+                double r = random.NextDouble();
+                if (r < 0.05) match.Handle(Admin, new UndoCommand());
+                else if (r < 0.07) match.Handle(Admin, new RedoCommand());
+                else match.Handle(Admin, new PlayMove(RandomMove(match, random)));
+                AssertSameView($"after step {i}");
+            }
+            Assert.True(match.Record.State.HasEnded, "The game should reach its end");
+            AssertSameView("at the end");
+            // A watcher who comes later sees the same as the one who watched it all, log and all (its copy counts one change)
+            System.Text.Json.Nodes.JsonObject late = WebView.Build(Follow(match, Watcher).Game, who), early = WebView.Build(watcher.Game, who);
+            late.Remove("stateVersion");
+            early.Remove("stateVersion");
+            Assert.Equal(early.ToJsonString(), late.ToJsonString());
         }
 
         [Theory]
@@ -229,12 +302,15 @@ namespace Tests
             GameState before = new GameState(match.Record.State), after = new GameState(match.Record.State);
             after.ResourceBank.Remove(ResourceCardType.Ore, 1);
             after.Players[1].ResourceCards.Add(ResourceCardType.Ore, 1);
+            // Each seat's and nobody's view of the position before the edit
+            Dictionary<int, GameState> viewsBefore = new[] { BeliefTracker.Public, 0, 1, 2, 3 }.ToDictionary(observer => observer, observer => match.Beliefs.View(before, observer));
             match.Handle(Admin, new ApplyEdit(new BoardEdit("gave Red an ore card", 1, before, after)));
             AssertInStep(match, followers);
             foreach (Follower follower in followers.Where(f => Match.SeesView(f.Session)))
             {
                 BoardEdit edit = follower.Game.Record.History[^1].Edit!;
                 Assert.Equal(match.Beliefs.View(match.Record.State, follower.Session.Seat!.Value), edit.After);
+                Assert.Equal(viewsBefore[follower.Session.Seat!.Value], edit.Before);
             }
             match.Handle(Admin, new UndoCommand());
             AssertInStep(match, followers);

@@ -72,11 +72,22 @@ export const decisionLabels = [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60,
 export const maskedCode = (code, hidden) => (hidden ? "*".repeat(code.length) : code);
 export const maskedLink = (link, code, hidden) => (hidden && link.endsWith(code) ? link.slice(0, link.length - code.length) + maskedCode(code, true) : link);
 
-// A public game on the start page: how many sit, its bots and its decision time (the server sends no names)
+// Whether a room's code shows as stars: by the setting, never in a public game, whose code the start pages list anyway
+// (RoomCodes.Hidden)
+export const codeHidden = (setting, isPublic) => setting && isPublic !== true;
+
+// The lobby's title and link with the code shown or hidden, and its button's label (none in a public game, which has
+// nothing to hide)
+export function lobbyCode(room, link, setting) {
+  const hidden = codeHidden(setting, room.public);
+  return { title: `Game #${maskedCode(room.code, hidden)}`, link: maskedLink(link, room.code, hidden), toggle: room.public === true ? null : setting ? "Show code" : "Hide code" };
+}
+
+// A public game on the start page: how many sit, its bots and the players' decision time (the server sends no names)
 export function openGameText(game) {
   const time = decisionLabels.find(([seconds]) => seconds === (game.decisionTime ?? 0))?.[1] ?? "No limit";
   const seated = game.seated > 0 ? `${game.seated} of 4 seats taken.` : "Nobody sits yet.";
-  return `${seated} Bots: ${levelLabel(game.bots)}. Decision time: ${time}.`;
+  return `${seated} Bots: ${levelLabel(game.bots)}. Decision time for players: ${time}.`;
 }
 
 // The network chip's text with a room's code hidden: "Game #K3TSD" as "Game #*****"

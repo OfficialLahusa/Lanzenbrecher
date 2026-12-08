@@ -58,7 +58,7 @@ namespace Client
             },
             RemoteSimulation => "Disconnected",
             RoomSimulation room when room.IsConnected => RoomCodes.Mask(room.Session?.Role == Role.Spectator && !InRoomLobby ? $"Watching game #{room.Code}" : $"Game #{room.Code}",
-                room.Code, _settings.HideCode),
+                room.Code, CodeHidden(room)),
             RoomSimulation => "Disconnected",
             _ when _hostServer != null => $"Hosting ({_hostServer.Sessions.Count} connected)",
             _ => "Local game"

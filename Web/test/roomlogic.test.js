@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText, codeHidden, lobbyCode } from "../src/roomlogic.js";
 
 test("a hidden code shows as many stars, in the lobby's title and at the end of its link", () => {
   assert.equal(maskedCode("K7QX4", true), "*****");
@@ -14,10 +14,28 @@ test("a hidden code shows as many stars, in the lobby's title and at the end of 
   assert.equal(maskedLink("https://play.lanzenbrecher.de/", "K7QX4", true), "https://play.lanzenbrecher.de/");
 });
 
-test("an open game on the start page reads how many sit, its bots and its decision time, never a name", () => {
-  assert.equal(openGameText({ code: "K7QX4", seated: 1, bots: "easy", decisionTime: 0 }), "1 of 4 seats taken. Bots: Easy. Decision time: No limit.");
-  assert.equal(openGameText({ code: "K7QX4", seated: 3, bots: "hard", decisionTime: 60 }), "3 of 4 seats taken. Bots: Hard. Decision time: 1 min.");
-  assert.equal(openGameText({ code: "K7QX4", seated: 0, bots: "medium", decisionTime: 15 }), "Nobody sits yet. Bots: Medium. Decision time: 15 s.");
+test("a public game's code always shows (the start pages list it anyway), the setting hides the others'", () => {
+  assert.equal(codeHidden(true, true), false);
+  assert.equal(codeHidden(true, false), true);
+  assert.equal(codeHidden(false, true), false);
+  assert.equal(codeHidden(false, false), false);
+  // A room whose view says nothing of it is no public game
+  assert.equal(codeHidden(true, undefined), true);
+});
+
+test("the lobby's title and link hide the code by the setting with a button to show it, a public game's show it without one", () => {
+  const link = "https://play.lanzenbrecher.de/K7QX4";
+  assert.deepEqual(lobbyCode({ code: "K7QX4", public: false }, link, true), { title: "Game #*****", link: "https://play.lanzenbrecher.de/*****", toggle: "Show code" });
+  assert.deepEqual(lobbyCode({ code: "K7QX4", public: false }, link, false), { title: "Game #K7QX4", link, toggle: "Hide code" });
+  assert.deepEqual(lobbyCode({ code: "K7QX4", public: true }, link, true), { title: "Game #K7QX4", link, toggle: null });
+  assert.deepEqual(lobbyCode({ code: "K7QX4", public: true }, link, false), { title: "Game #K7QX4", link, toggle: null });
+  assert.deepEqual(lobbyCode({ code: "K7QX4" }, link, true), { title: "Game #*****", link: "https://play.lanzenbrecher.de/*****", toggle: "Show code" });
+});
+
+test("an open game on the start page reads how many sit, its bots and the players' decision time, never a name", () => {
+  assert.equal(openGameText({ code: "K7QX4", seated: 1, bots: "easy", decisionTime: 0 }), "1 of 4 seats taken. Bots: Easy. Decision time for players: No limit.");
+  assert.equal(openGameText({ code: "K7QX4", seated: 3, bots: "hard", decisionTime: 60 }), "3 of 4 seats taken. Bots: Hard. Decision time for players: 1 min.");
+  assert.equal(openGameText({ code: "K7QX4", seated: 0, bots: "medium", decisionTime: 15 }), "Nobody sits yet. Bots: Medium. Decision time for players: 15 s.");
 });
 
 test("the rooms' art lies in the server's img folder, reached through Discord's proxy in the activity", () => {

@@ -42,8 +42,10 @@ export const UIState = {
   // The menu's open page ("main", "settings", "keys"), and the roll chart pinned by a click on the dice
   menu: null,
   rollChartPinned: false,
-  // The room's code hidden in the network chip (a setting), and what keeps the settings when the chip changes it
+  // The room's code hidden in the network chip (a setting), and what keeps the settings when the chip changes it. Whether
+  // the room's game is public, whose code shows anyway
   hideCode: false,
+  roomPublic: false,
   // In a room: the log window's tabs (chat.js Tabs: which shows, what came on the other), null elsewhere; and the rect the
   // chat tab's body takes this frame (HUD units at its scale), for the chat laid over it
   tabs: null,

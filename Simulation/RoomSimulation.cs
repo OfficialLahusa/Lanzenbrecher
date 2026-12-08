@@ -37,7 +37,7 @@ namespace Simulation
                 string seated = Seated > 0 ? $"{Seated} of 4 seats taken." : "Nobody sits yet.";
                 string bots = Bots.Length > 0 ? char.ToUpperInvariant(Bots[0]) + Bots[1..] : Bots;
                 string time = DecisionLabels.FirstOrDefault(d => d.seconds == DecisionTime).label ?? "No limit";
-                return $"{seated} Bots: {bots}. Decision time: {time}.";
+                return $"{seated} Bots: {bots}. Decision time for players: {time}.";
             }
         }
 

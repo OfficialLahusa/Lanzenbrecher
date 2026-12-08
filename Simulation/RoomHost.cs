@@ -657,14 +657,16 @@ namespace Simulation
         }
 
         /// <summary>
-        /// A page follows a game of its room: as a session of its own (the player of its member's seat, or a watcher), whose
-        /// events come to the page's queue, the first of them the welcome and the position as the session sees it
+        /// A page follows a game of its room: as a session of its own (the player of its member's seat, or a watcher of
+        /// nobody's seat, who gets only what the table shows everyone, as the page's watchers always saw it), whose events
+        /// come to the page's queue, the first of them the welcome and the position as the session sees it
         /// </summary>
         private (SessionInfo session, Action<MatchEvent, string?> listener) Follow(Page page, Match match)
         {
             RoomMember member = page.Member;
             int? seat = member.Seat;
-            SessionInfo following = new($"{member.Id}-{Interlocked.Increment(ref _sessions)}", member.Name, seat != null ? Role.Player : Role.Spectator, seat);
+            SessionInfo following = new($"{member.Id}-{Interlocked.Increment(ref _sessions)}", member.Name, seat != null ? Role.Player : Role.Spectator,
+                seat ?? Common.BeliefTracker.Public);
             // One delegate, so the page can unsubscribe the very one it subscribed
             Action<MatchEvent, string?> listener = (e, to) =>
             {
@@ -797,7 +799,7 @@ namespace Simulation
                         {
                             (session, listener) = Follow(page, current);
                             string?[] names = SeatNames(room);
-                            who = session.Seat is int s
+                            who = session.Role == Role.Player && session.Seat is int s
                                 ? new WebViewer(s, HumanSeat: s, Network: $"Game #{room.Code}", NetworkDot: Online, SeatNames: names)
                                 : new WebViewer(Common.BeliefTracker.Public, Network: $"Watching game #{room.Code}", NetworkDot: Online, SeatNames: names);
                             game = new ClientGame();

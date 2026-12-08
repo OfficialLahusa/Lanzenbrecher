@@ -48,5 +48,11 @@ namespace Simulation
         /// A text that shows a room's code (its title, its link), with the code as stars while it is hidden (on a stream)
         /// </summary>
         public static string Mask(string text, string code, bool hidden) => hidden && code.Length > 0 ? text.Replace(code, new string('*', code.Length)) : text;
+
+        /// <summary>
+        /// Whether a room's code is hidden: by the setting, except in a public game, whose code the start pages list anyway
+        /// (before the room's first view, by the setting alone)
+        /// </summary>
+        public static bool Hidden(bool setting, RoomInfo? room) => setting && room?.Public != true;
     }
 }
