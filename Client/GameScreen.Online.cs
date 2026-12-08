@@ -341,6 +341,8 @@ namespace Client
             y += 50;
             SectionLabel(dl, min + new Vector2(28, y), "CHAT");
             y += 24;
+            // The lobby's lines are seen here, so the next game's chat tab doesn't count them
+            CountUnread(room, shown: true);
             DrawChatBody(room, min + new Vector2(28, y), new Vector2(LobbyWidth - 56, LobbyChatBody), "lobby");
             y += LobbyChatBody + 16;
 

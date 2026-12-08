@@ -8,63 +8,83 @@ using Color = SFML.Graphics.Color;
 namespace Client
 {
     /// <summary>
-    /// The room's chat in the client, as the page has it (chat.js): a section of the room's lobby, and during the game a panel
-    /// in the left column between the seat panels and the hand, or a button that opens it where that column is too short.
-    /// Enter opens it, Enter sends. The server's announcements also show over the screen for a while. The lines live only in
-    /// the client and in the server's memory of the room.
+    /// The room's chat in the client, as the page has it (chat.js): a section of the room's lobby, and during the game the log
+    /// window's second tab, the tab not shown marked for what came meanwhile. Enter opens it, Enter sends. The server's
+    /// announcements also show over the screen for a while. The lines live only in the client and in the server's memory of
+    /// the room.
     /// </summary>
     public partial class GameScreen
     {
         private string _chatText = "";
-        // Enter asked for the field; the compact chat is open; the chat lines seen (for the unread count and the scroll)
-        private bool _chatFocus, _chatOpen, _chatActive;
+        // Enter asked for the field, the field has the keys, the chat lines seen and those not yet seen (for the chat tab's mark)
+        private bool _chatFocus, _chatActive;
         private int _chatSeen = -1, _chatUnread;
         private RoomSimulation? _chatRoom;
-        private const float ChatMinHeight = 120, ChatInputHeight = 36;
+        private const float ChatInputHeight = 36;
         private static readonly Color ChatGold = new(255, 226, 122);
 
-        // The column's rect between the seat panels and the hand panel, in the client's layout
-        private (Vector2 min, Vector2 size) ChatColumn()
+        // The log window's tabs in a room: which shows, and whether log lines came while the chat showed
+        private enum LogTab { Log, Chat }
+        private LogTab _logTab = LogTab.Log;
+        private bool _logUnread;
+        private int _logEntriesSeen = -1;
+
+        /// <summary>
+        /// The log window's header in a room: the game's log and the chat as tabs (as the page's), the one shown in white
+        /// and underlined, the other muted with a mark for what came there meanwhile (a count of chat lines, a dot for the
+        /// log). A click shows one
+        /// </summary>
+        private void DrawLogTabs(ImDrawListPtr dl, Vector2 at, float baseline, RoomSimulation room)
         {
-            float top = SeatTop + PLAYER_COUNT * (SeatHeight + SeatGap) + 12;
-            float bottom = Display.Y - Margin - 194 - 12;
-            return (new Vector2(Margin, top), new Vector2(ColumnWidth, bottom - top));
+            CountUnread(room, shown: _logTab == LogTab.Chat);
+            int entries = _eventLog.Count;
+            if (_logEntriesSeen >= 0 && entries > _logEntriesSeen && _logTab == LogTab.Chat) _logUnread = true;
+            _logEntriesSeen = entries;
+
+            float x = at.X;
+            foreach ((LogTab tab, string label) in new[] { (LogTab.Log, "Game log"), (LogTab.Chat, "Chat") })
+            {
+                float width = Theme.TextSize(Theme.Bold17, label).X;
+                bool active = _logTab == tab;
+                if (Theme.HitArea($"logtab{tab}", new Vector2(x - 6, at.Y - 6), new Vector2(width + 12, baseline - at.Y + 10), out _)) ShowLogTab(tab);
+                Theme.DrawText(dl, Theme.Bold17, new Vector2(x, at.Y), active ? Theme.Text : Theme.TextMuted, label);
+                if (active) dl.AddLine(new Vector2(x, baseline - 1.5f), new Vector2(x + width, baseline - 1.5f), Theme.U32(Theme.AccentBorder), 3);
+                int count = tab == LogTab.Chat ? _chatUnread : 0;
+                bool dot = tab == LogTab.Log && _logUnread;
+                if (!active && (count > 0 || dot))
+                {
+                    Vector2 badge = new(x + width + 6, at.Y + 2);
+                    if (count > 0)
+                    {
+                        string text = count > 99 ? "99+" : count.ToString();
+                        float w = MathF.Max(18, Theme.TextSize(Theme.Bold13, text).X + 10);
+                        dl.RoundRectFilled(badge, badge + new Vector2(w, 18), Theme.U32(new Color(214, 74, 74)), 9);
+                        Theme.TextCentered(dl, Theme.Bold13, badge + new Vector2(w / 2, 9), Theme.Text, text);
+                        x += w + 6;
+                    }
+                    else
+                    {
+                        dl.AddCircleFilled(badge + new Vector2(4, 5), 4, Theme.U32(new Color(214, 74, 74)), 12);
+                        x += 12;
+                    }
+                }
+                x += width + 22;
+            }
         }
 
         /// <summary>
-        /// The chat over the game: the panel in the left column, or its button with the panel it opens
+        /// The log window's tab a room's game opens with (log or chat), for screenshots of either
         /// </summary>
-        private void DrawChatPanel(RoomSimulation room)
-        {
-            (Vector2 min, Vector2 size) = ChatColumn();
-            CountUnread(room, shown: size.Y >= ChatMinHeight || _chatOpen);
-            if (size.Y < ChatMinHeight)
-            {
-                // Too short: a button at the column's top, and the panel above the hand while open
-                Vector2 buttonMin = new(Margin, MathF.Min(min.Y, Display.Y - Margin - 194 - 44));
-                ImDrawListPtr bl = Theme.BeginHUD("##chatbutton", buttonMin, new Vector2(140, 36));
-                string label = _chatOpen ? "Close chat" : _chatUnread > 0 ? $"Chat ({_chatUnread})" : "Chat";
-                if (DrawButton(bl, "chattoggle", buttonMin, new Vector2(140, 36), label, true, Theme.Panel, Theme.BorderLight, Theme.Bold15))
-                {
-                    _chatOpen = !_chatOpen;
-                    if (_chatOpen) _chatFocus = true;
-                }
-                ImGui.End();
-                if (!_chatOpen) return;
-                float height = MathF.Min(320, buttonMin.Y - 8 - SeatTop);
-                min = new Vector2(Margin, buttonMin.Y - 8 - height);
-                size = new Vector2(ColumnWidth, height);
-            }
+        public void ShowLogTabFromCommandLine(string tab) => ShowLogTab(tab == "chat" ? LogTab.Chat : LogTab.Log);
 
-            ImDrawListPtr dl = Theme.BeginHUD("##chat", min, size + new Vector2(0, 8));
-            Theme.DrawPanel(dl, min, min + size);
-            Theme.DrawText(dl, Theme.Bold17, min + new Vector2(20, 12), Theme.Text, "Chat");
-            dl.AddLine(min + new Vector2(16, 42), min + new Vector2(size.X - 16, 42), Theme.U32(Theme.Border));
-            DrawChatBody(room, min + new Vector2(16, 50), size - new Vector2(32, 62), "game");
-            ImGui.End();
+        private void ShowLogTab(LogTab tab)
+        {
+            _logTab = tab;
+            if (tab == LogTab.Chat) _chatUnread = 0;
+            else _logUnread = false;
         }
 
-        // Lines that came while the chat wasn't shown count as unread, for the compact button
+        // Lines that came while the chat wasn't shown count as unread, for its tab's mark
         private void CountUnread(RoomSimulation room, bool shown)
         {
             // A new room starts the count over, from the lines it brought already

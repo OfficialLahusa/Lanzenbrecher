@@ -285,7 +285,7 @@ namespace Client
             if (e.Code == Keyboard.Key.Enter && !repeat && _sim is RoomSimulation && _dialog == Dialog.None)
             {
                 _chatFocus = true;
-                _chatOpen = true;
+                ShowLogTab(LogTab.Chat);
                 return;
             }
 

@@ -73,6 +73,11 @@ namespace Client.Logging
         /// </summary>
         public IEnumerable<ILogEntry> Entries => _sections.SelectMany(section => section).Concat(_lines);
 
+        /// <summary>
+        /// How many lines there are, without walking them (asked every frame for the chat tab's view of the log)
+        /// </summary>
+        public int Count => _sections.Sum(section => section.Count) + _lines.Count;
+
         public void WriteLine(params ILogEntry[] entries)
         {
             if (entries.Length == 1)

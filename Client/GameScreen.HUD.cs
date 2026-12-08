@@ -98,7 +98,6 @@ namespace Client
             if (_sim is RoomSimulation chatRoom)
             {
                 FollowRoomSave(chatRoom);
-                DrawChatPanel(chatRoom);
                 DrawAnnouncement(chatRoom);
             }
             DrawDialogs();
@@ -550,9 +549,18 @@ namespace Client
 
             ImDrawListPtr dl = Theme.BeginHUD("##log", min, size + new Vector2(0, 8));
             Theme.DrawPanel(dl, min, min + size);
-            Theme.DrawText(dl, Theme.Bold17, min + new Vector2(20, 14), Theme.Text, "Game log");
+            // In a room the window has the chat as a second tab, elsewhere it is the log's alone
+            RoomSimulation? room = _sim as RoomSimulation;
+            if (room != null) DrawLogTabs(dl, min + new Vector2(20, 14), min.Y + 46, room);
+            else Theme.DrawText(dl, Theme.Bold17, min + new Vector2(20, 14), Theme.Text, "Game log");
             Theme.TextRight(dl, Theme.Regular13, min + new Vector2(size.X - 20, 18), Theme.TextMuted, $"Round {State.Turn.RoundCounter}");
             dl.AddLine(min + new Vector2(16, 46), min + new Vector2(size.X - 16, 46), Theme.U32(Theme.Border));
+            if (room != null && _logTab == LogTab.Chat)
+            {
+                DrawChatBody(room, min + new Vector2(16, 54), size - new Vector2(32, 64), "game");
+                ImGui.End();
+                return;
+            }
 
             ImGui.SetCursorScreenPos(min + new Vector2(16, 54));
             ImGui.PushStyleColor(ImGuiCol.ChildBg, Vector4.Zero);

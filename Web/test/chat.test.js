@@ -1,10 +1,10 @@
-// The room's chat on the page (chat.js): the lines kept, each line's name and colors, where the chat goes in each layout
-// (the left column between the seats and the hand at the client's size, a button on a phone or a low window), and when
-// Enter opens it. Run with: npm test
+// The room's chat on the page (chat.js): the lines kept, each line's name and colors, the chat as the log's second tab
+// (where it sits in CSS pixels, when each tab is marked for what came while the other was shown), and when Enter opens it.
+// Run with: npm test
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeLines, chatRow, chatPlacement, MaxLines, opensChat } from "../src/chat.js";
+import { mergeLines, chatRow, MaxLines, opensChat, rectToCss, Tabs } from "../src/chat.js";
 
 const line = (text, extra = {}) => ({ kind: "player", member: "m1", name: "Ada", seat: 0, text, at: "2026-12-08T01:00:00Z", ...extra });
 
@@ -25,28 +25,36 @@ test("a player's line is in their seat's color, a watcher's muted, the server's 
     { name: "Server", nameColor: "rgb(255, 226, 122)", text: "Restart at 2:00", announcement: true });
 });
 
-test("at the client's size the chat fills the left column between the seat panels and the hand", () => {
-  // 1920x1080 at scale 1: the seats end at 588, the hand starts at 866
-  const p = chatPlacement({ layout: "desktop", uiScale: 1, display: [1920, 1080] }, 1);
-  assert.deepEqual(p, { mode: "panel", left: 20, top: 600, width: 380, height: 254, scale: 1 });
-  // A window at twice the density: the same place in CSS pixels
-  assert.deepEqual(chatPlacement({ layout: "desktop", uiScale: 2, display: [3840, 2160] }, 2), p);
-  // 2560x1369 at 1.25: the HUD's units are 1.25 device pixels
-  const big = chatPlacement({ layout: "desktop", uiScale: 1.25, display: [2560, 1369] }, 1);
-  assert.equal(big.mode, "panel");
-  assert.equal(big.left, 25);
-  assert.equal(big.top, 750);
-  assert.equal(big.width, 475);
-  assert.equal(big.height, Math.round((1369 / 1.25 - 826) * 1.25));
+test("the chat sits where the log panel's body is, in CSS pixels", () => {
+  // The log's body at the client's size (scale 1, density 1), and the same at 1.25 on a screen of density 2
+  assert.deepEqual(rectToCss({ x: 1516, y: 74, w: 356, h: 464, scale: 1 }, 1), { left: 1516, top: 74, width: 356, height: 464, scale: 1 });
+  assert.deepEqual(rectToCss({ x: 100, y: 40, w: 200, h: 80, scale: 2.5 }, 2), { left: 125, top: 50, width: 250, height: 100, scale: 1.25 });
 });
 
-test("where the column is too short, a phone's layouts and a low window get a button instead", () => {
-  const low = chatPlacement({ layout: "desktop", uiScale: 1, display: [1600, 900] }, 1);
-  assert.equal(low.mode, "button");
-  assert.equal(low.left, 20);
-  assert.equal(low.top, 600);
-  assert.equal(chatPlacement({ layout: "mobile", uiScale: 2, display: [1170, 2532], insets: { top: 20, right: 0, bottom: 0, left: 0 } }, 3).mode, "button");
-  assert.equal(chatPlacement({ layout: "wide", uiScale: 2, display: [2532, 1170], insets: { top: 0, right: 0, bottom: 0, left: 0 } }, 3).mode, "button");
+test("the tab not shown is marked for what came: chat lines counted, new log lines as a dot, both cleared when shown", () => {
+  let tabs = Tabs.initial();
+  assert.deepEqual(tabs, { active: "log", chatUnread: 0, logUnread: false });
+  // Chat lines while the log shows: counted; the log's own lines while it shows: nothing to mark
+  tabs = Tabs.chatLines(tabs, 2, true);
+  tabs = Tabs.logLines(tabs, 3);
+  assert.deepEqual(tabs, { active: "log", chatUnread: 2, logUnread: false });
+  // Over to the chat: its count goes, log lines now mark the log tab
+  tabs = Tabs.show(tabs, "chat");
+  assert.equal(tabs.chatUnread, 0);
+  // A view without new log lines marks nothing
+  assert.equal(Tabs.logLines(tabs, 0).logUnread, false);
+  tabs = Tabs.logLines(tabs, 1);
+  tabs = Tabs.chatLines(tabs, 1, true);
+  assert.deepEqual(tabs, { active: "chat", chatUnread: 0, logUnread: true });
+  // Enter on the chat tab shows it again: the log's dot stays
+  assert.equal(Tabs.show(tabs, "chat").logUnread, true);
+  // On the chat tab but with the phone's sheet closed, lines aren't seen either
+  tabs = Tabs.chatLines(tabs, 4, false);
+  assert.equal(tabs.chatUnread, 4);
+  tabs = Tabs.show(tabs, "log");
+  assert.deepEqual(tabs, { active: "log", chatUnread: 4, logUnread: false });
+  // The recent lines a page gets when it comes in aren't news
+  assert.equal(Tabs.chatLines(Tabs.initial(), 0, true).chatUnread, 0);
 });
 
 test("Enter opens the chat unless something else takes the keys", () => {

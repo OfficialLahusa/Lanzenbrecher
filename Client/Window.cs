@@ -78,6 +78,7 @@ namespace Client
             if (args.Contains("--network")) gameScreen.ShowNetworkWindow();
             if (args.Contains("--menu")) gameScreen.ShowMenuPage(Option("--menu"));
             if (Option("--view") is string view) gameScreen.SetSpectateView(view);
+            if (Option("--log-tab") is string logTab) gameScreen.ShowLogTabFromCommandLine(logTab);
             if (args.Contains("--admin")) gameScreen.ShowAdminWindow(Option("--admin") is string tab && !tab.StartsWith("--") ? tab : null);
             string? selfTest = Option("--selftest");
             if (selfTest != null) gameScreen.StartSelfTest(int.Parse(selfTest), seed);

@@ -44,6 +44,10 @@ export const UIState = {
   rollChartPinned: false,
   // The room's code hidden in the network chip (a setting), and what keeps the settings when the chip changes it
   hideCode: false,
+  // In a room: the log window's tabs (chat.js Tabs: which shows, what came on the other), null elsewhere; and the rect the
+  // chat tab's body takes this frame (HUD units at its scale), for the chat laid over it
+  tabs: null,
+  chatRect: null,
   settingsChanged: null,
 };
 

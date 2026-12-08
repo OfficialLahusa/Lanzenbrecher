@@ -16,6 +16,7 @@ import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dialogs.js";
 import { UIState, beginFrame, overHUD, clickable, hitTest, catchRadius, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
+import { Tabs } from "./chat.js";
 import { startRooms } from "./rooms.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
@@ -341,6 +342,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     // In a room the end screen's way on is the room's (the host's back to the lobby)
     view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby"), save: requestSave } : null;
     beginTextFrame(NewTextsPerFrame);
+    UIState.chatRect = null;
     drawFrame(canvas, view, overlay);
     if (UIState.endDismissed !== shownDismissed) {
       shownDismissed = UIState.endDismissed;
@@ -639,6 +641,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   return {
     // A view of the game
     view(view) {
+      // The log grew: news for its tab while the chat shows (a new game's log starts over and marks nothing)
+      if (UIState.tabs && latest && view.log && latest.log) UIState.tabs = Tabs.logLines(UIState.tabs, view.log.lines.length - latest.log.lines.length);
       latest = view;
       // The moves since the last view: their cards, rings and sounds; an undo or a new game ends what still flies
       const { play, clear } = newEffects(seenHistory, view);
@@ -713,6 +717,10 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     },
     set onFrame(listener) {
       onFrame = listener;
+    },
+    // A frame now, after something outside the game changed what it shows (the log window's tab)
+    redraw() {
+      render();
     },
   };
 }

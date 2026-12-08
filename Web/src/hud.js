@@ -6,6 +6,7 @@ import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, clickable, openTrade } from "./input.js";
 import { drawDialogs, drawEndScreen, developmentPlayable, playDevelopment } from "./dialogs.js";
 import { presenceText, chipText } from "./roomlogic.js";
+import { Tabs } from "./chat.js";
 import { Anchors, boardToHUD } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
@@ -406,19 +407,55 @@ function drawBanner(ctx, view, display) {
   }
 }
 
+// The log window's tabs in a room (the game's log and the chat, as the C# client's): the one shown in white and underlined,
+// the other muted with a mark for what came there meanwhile (a count of chat lines, a dot for the log). Clicking one shows it
+export function drawLogTabs(ctx, at, baseline) {
+  const tabs = UIState.tabs;
+  let x = at.x;
+  for (const [which, label] of [["log", "Game log"], ["chat", "Chat"]]) {
+    const width = textSize(ctx, Fonts.Bold17, label).x;
+    const active = tabs.active === which;
+    hitArea(v2(x - 6, at.y - 6), v2(width + 12, baseline - at.y + 10), () => { UIState.tabs = Tabs.show(UIState.tabs, which); }, UI.scale, "view");
+    drawText(ctx, Fonts.Bold17, x, at.y, active ? Theme.Text : Theme.TextMuted, label);
+    if (active) line(ctx, x, baseline - 1.5, x + width, baseline - 1.5, Theme.AccentBorder, 3);
+    const count = which === "chat" ? tabs.chatUnread : 0, dot = which === "log" && tabs.logUnread;
+    if (!active && (count > 0 || dot)) {
+      const badge = v2(x + width + 6, at.y + 2);
+      if (count > 0) {
+        const text = count > 99 ? "99+" : String(count);
+        const w = Math.max(18, textSize(ctx, Fonts.Bold13, text).x + 10);
+        roundRectFilled(ctx, badge, v2(badge.x + w, badge.y + 18), rgba(214, 74, 74), 9);
+        textCentered(ctx, Fonts.Bold13, badge.x + w / 2, badge.y + 9, Theme.Text, text);
+        x += w + 6;
+      } else {
+        circleFilled(ctx, badge.x + 4, badge.y + 5, 4, rgba(214, 74, 74));
+        x += 12;
+      }
+    }
+    x += width + 22;
+  }
+}
+
 function drawLogPanel(ctx, view, display, top, bottom) {
   const x = display.x - Margin - ColumnWidth;
   bottom = Math.max(top + 160, bottom);
   const min = v2(x, top), size = v2(ColumnWidth, bottom - top);
   block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y));
-  drawText(ctx, Fonts.Bold17, min.x + 20, min.y + 14, Theme.Text, "Game log");
+  // In a room the window has the chat as a second tab, elsewhere it is the log's alone
+  if (UIState.tabs) drawLogTabs(ctx, v2(min.x + 20, min.y + 14), min.y + 46);
+  else drawText(ctx, Fonts.Bold17, min.x + 20, min.y + 14, Theme.Text, "Game log");
   textRight(ctx, Fonts.Regular13, min.x + size.x - 20, min.y + 18, Theme.TextMuted, `Round ${view.log.round}`);
   line(ctx, min.x + 16, min.y + 46 + 0.5, min.x + size.x - 16, min.y + 46 + 0.5, Theme.Border, 1);
 
   // The log's child window: lines 15 high with 5 between, separators taking no height, a scrollbar on the right when the
   // lines don't fit. The wheel and the scrollbar move it, new lines bring it to the end (scroll.js)
   const child = v2(min.x + 16, min.y + 54), childSize = v2(size.x - 24, size.y - 64);
+  // The chat tab: its body is the chat's (laid over it by chat.js), the log isn't drawn
+  if (UIState.tabs?.active === "chat") {
+    UIState.chatRect = { x: child.x, y: child.y, w: childSize.x - 8, h: childSize.y - 4, scale: UI.scale };
+    return;
+  }
   const lineHeight = 15, spacing = 5, scrollbar = 14;
   let content = 0;
   const items = [];

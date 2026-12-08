@@ -7,7 +7,7 @@
 
 import { Sprite, spriteRect, tinted } from "./atlas.js";
 import { UIState, hitArea, block, sendMove, toggleBuildMode, clearInput, Scrolls, openTrade } from "./input.js";
-import { bannerContent, drawButton, drawNetworkChip, networkChipWidth } from "./hud.js";
+import { bannerContent, drawButton, drawNetworkChip, networkChipWidth, drawLogTabs } from "./hud.js";
 import { presenceShort } from "./roomlogic.js";
 import { Anchors } from "./effects.js";
 import {
@@ -117,6 +117,8 @@ function drawTopRow(ctx, view, display, rows) {
   roundRectFilled(ctx, min, v2(min.x + w, min.y + 32), hovered ? Theme.PanelRaised : Theme.Panel, 16);
   roundRect(ctx, min, v2(min.x + w, min.y + 32), UIState.logOpen ? Theme.AccentBorder : Theme.Border, 16);
   textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 16, Theme.TextSoft, label);
+  // Chat lines nobody has seen yet: a red dot on the button
+  if (!UIState.logOpen && UIState.tabs?.chatUnread > 0) circleFilled(ctx, min.x + w - 6, min.y + 6, 5, rgba(214, 74, 74));
   // The round left of it, where it fits beside the chip
   const round = `Round ${view.log.round}`;
   if (min.x - 10 - textSize(ctx, Fonts.Regular13, round).x >= chip.x + width + 8) textRight(ctx, Fonts.Regular13, min.x - 10, rows.topY + 9, Theme.TextMuted, round);
@@ -299,8 +301,14 @@ function drawLogSheet(ctx, view, display, rows) {
   const min = v2(rows.sheet.x, rows.sheet.y), size = v2(rows.sheet.w, rows.sheet.h);
   block(min, size);
   drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), Theme.BorderLight, 14, rgba(15, 33, 86, 250), 1.5);
-  drawText(ctx, Fonts.Bold17, min.x + 16, min.y + 12, Theme.Text, "Game log");
+  if (UIState.tabs) drawLogTabs(ctx, v2(min.x + 16, min.y + 12), min.y + 42);
+  else drawText(ctx, Fonts.Bold17, min.x + 16, min.y + 12, Theme.Text, "Game log");
   drawButton(ctx, v2(min.x + size.x - 16 - 80, min.y + 8), v2(80, 30), "Close", true, Theme.PanelRaised, Theme.BorderLight, Fonts.Bold13, null, () => { UIState.logOpen = false; });
+  // The chat tab: the sheet's body below the tabs is the chat's (chat.js lays it over), no bank and no log
+  if (UIState.tabs?.active === "chat") {
+    UIState.chatRect = { x: min.x + 16, y: min.y + 50, w: size.x - 32, h: size.y - 62, scale: UI.scale };
+    return;
+  }
 
   // The bank in a row
   let x = min.x + 16;

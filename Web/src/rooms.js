@@ -6,7 +6,8 @@
 import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice } from "./roomlogic.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
-import { createChat, opensChat } from "./chat.js";
+import { createChat, opensChat, rectToCss, Tabs } from "./chat.js";
+import { UIState } from "./input.js";
 import { createMapPicker } from "./mappicker.js";
 import { randomSeed } from "./mapgen.js";
 
@@ -229,9 +230,16 @@ export function startRooms(canvas, config, discord) {
     const target = event.target;
     const free = target === document.body || target === document.documentElement || target instanceof HTMLCanvasElement;
     const typing = target instanceof Element && Boolean(target.closest("input, textarea, [contenteditable]"));
-    if (free && ctx.room && opensChat(event, { typing, ...(ctx.game?.latest && ctx.room.phase === "playing" ? ctx.ui : { menu: false, dialog: false }) })
-      && ctx.chat.focus())
+    const inGame = ctx.root.hidden && ctx.game?.latest && ctx.room?.phase === "playing";
+    if (!free || !ctx.room || !opensChat(event, { typing, ...(inGame ? ctx.ui : { menu: false, dialog: false }) })) return;
+    if (inGame && UIState.tabs) {
+      // The log window's chat tab (on a phone its sheet opens), its field taking the keys once it is laid out
       event.preventDefault();
+      UIState.tabs = Tabs.show(UIState.tabs, "chat");
+      UIState.logOpen = true;
+      ctx.focusChat = true;
+      ctx.game.redraw();
+    } else if (ctx.chat.focus()) event.preventDefault();
   });
   root.style.setProperty("--board", `url("${ctx.art.board}")`);
   window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
@@ -404,6 +412,11 @@ function openRoom(ctx, hello, back) {
         break;
       case "chat":
         ctx.chat.add(data.messages ?? [], data.backlog === true);
+        // During the game, lines that come while the chat tab isn't in sight mark it (the recent lines of a newcomer don't)
+        if (UIState.tabs && ctx.room?.phase === "playing" && data.backlog !== true) {
+          UIState.tabs = Tabs.chatLines(UIState.tabs, (data.messages ?? []).length, ctx.chat.inSight);
+          ctx.game?.redraw();
+        }
         break;
       case "save":
         deliverSave(ctx, data.name, data.text);
@@ -413,12 +426,20 @@ function openRoom(ctx, hello, back) {
         if (!ctx.game) {
           ctx.game = createGame(ctx.canvas, (move) => send(ctx, { type: "move", move }), (what) => send(ctx, { type: "room", do: what }), () => askSave(ctx));
           ctx.game.onEndScreen = () => showRoom(ctx);
-          // The chat over the game where the frame's layout has room for it, out of the way while the menu covers the game
+          // The log window has the chat as a second tab in the room's games
+          UIState.tabs = Tabs.initial();
+          // The chat over the chat tab's body where the frame drew it, out of the way while the menu, a dialog or the end
+          // screen lies over the game (they take the clicks)
           ctx.game.onFrame = (view, dpr, ui) => {
             ctx.ui = ui;
             if (ctx.room?.phase !== "playing" || !ctx.root.hidden) return;
-            if (ui.menu) ctx.chat.hide();
-            else ctx.chat.float(view, dpr, ui.dialog || ui.end);
+            if (ui.menu || ui.dialog || ui.end) ctx.chat.hide();
+            else ctx.chat.place(UIState.chatRect ? rectToCss(UIState.chatRect, dpr) : null);
+            // Enter's focus for the field in the frame it asked for, dropped where that frame has no chat to show
+            if (ctx.focusChat) {
+              ctx.chat.focus();
+              ctx.focusChat = false;
+            }
           };
           if (ctx.room) ctx.game.room(ctx.room);
         }
