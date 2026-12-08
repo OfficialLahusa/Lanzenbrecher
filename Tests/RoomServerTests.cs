@@ -1883,6 +1883,34 @@ namespace Tests
         }
 
         [Fact]
+        public async Task APlayerOutOfTimeInARoomOnlyEndsTheirTurn()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), rules: RoomRules.Default with { DecisionUnit = TimeSpan.FromMilliseconds(10) });
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "time", ["seconds"] = 15 });
+            await Expect(ada, "room", r => (int?)r["decisionTime"] == 15);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            Match game = server.Rooms!.MatchOf(code)!;
+
+            // Ada's turn after the roll, with cards to build: once her time is out the room's bot only ends her turn, and
+            // the seat is hers again
+            TestUtil.Seed(31);
+            GameState position = TestUtil.NewGame();
+            Assert.True(TestUtil.PlayUntil(position, s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && s.Turn.PlayerIndex == 0 && !s.Turn.MustRoll
+                && !s.Turn.MustDiscard && !s.Turn.MustMoveRobber && s.Turn.PendingTrade == null && s.Players[0].ResourceCards.Count() >= 6));
+            int loaded = 0;
+            game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(position), [], []));
+            await WaitFor(() => game.Record.History.Skip(loaded).Any(e => e.Action is Common.Actions.EndTurnAction { PlayerIndex: 0 }));
+            List<Common.Actions.Action> hers = [.. game.Record.History.Skip(loaded).Select(e => e.Action).OfType<Common.Actions.Action>()
+                .Where(a => a.PlayerIndex == 0).TakeWhile(a => a is not Common.Actions.EndTurnAction)];
+            Assert.Empty(hers);
+            await WaitFor(() => game.Seats[0] == SeatKind.Human);
+        }
+
+        [Fact]
         public async Task WithoutADecisionTimeAConnectedPlayerIsWaitedFor()
         {
             using Match match = NewMatch();

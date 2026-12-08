@@ -340,6 +340,225 @@ namespace Tests
             match.Start();
             Assert.True(WaitFor(() => match.Record.State.HasEnded, 60000));
         }
+
+        /// <summary>
+        /// A game with free trade played at random until a position the condition picks (with the seat it picks), maybe
+        /// changed by prepare, then that seat's player is out of time there: the seat is a player's, the others Random bots
+        /// at no pace. The seat's moves until it was its player's again, the kinds the seat showed meanwhile, the position
+        /// before, and the last move of anyone before the seat was its player's again.
+        /// </summary>
+        private static (List<Action> moves, List<SeatKind> shown, GameState before, Action last) RunOutOfTime(Func<GameState, int> pick, Action<GameState, int>? prepare = null)
+        {
+            for (int seed = 1; seed < 400; seed++)
+            {
+                TestUtil.Seed(seed);
+                GameState state = TestUtil.NewGame();
+                state.Settings.FreeTrade = true;
+                int seat = -1;
+                if (!TestUtil.PlayUntil(state, s => (seat = pick(s)) >= 0)) continue;
+                prepare?.Invoke(state, seat);
+                GameState before = new(state);
+                SeatKind[] kinds = [.. Enumerable.Range(0, 4).Select(s => s == seat ? SeatKind.Human : SeatKind.Random)];
+                using Match match = new(state, kinds, valueNetAvailable: false);
+                match.Handle(Admin, new SetPlayback(new PlaybackState(false, false, 0)));
+                // Each kind the seat shows, and the history's length when it is its player's again (read as it is published)
+                List<SeatKind> shown = [];
+                int back = -1;
+                match.Published += (e, to) =>
+                {
+                    if (e is not SeatsEvent seats) return;
+                    shown.Add(seats.Seats[seat]);
+                    if (seats.Seats[seat] == SeatKind.Human && back < 0) back = match.Record.History.Count;
+                };
+                match.Start();
+                int start = match.Record.History.Count;
+                Assert.True(match.FinishTurn(seat, SeatKind.Random));
+                // A second call while the seat is out of time changes nothing
+                Assert.False(match.FinishTurn(seat, SeatKind.Random));
+                Assert.True(WaitFor(() => Volatile.Read(ref back) >= 0, 20000), "the seat never was its player's again");
+                lock (shown)
+                {
+                    List<Action> all = [.. match.Record.History.Skip(start).Take(back - start).Select(e => e.Action).OfType<Action>()];
+                    return ([.. all.Where(a => a.PlayerIndex == seat)], [.. shown], before, all[^1]);
+                }
+            }
+            Assert.Fail("no such position came up");
+            return default!;
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeAfterTheRollOnlyEndsTheTurn()
+        {
+            // On turn after the roll with cards to build or trade with: the bot only ends the turn, then the seat is the
+            // player's again (it showed the bot meanwhile)
+            (List<Action> moves, List<SeatKind> shown, _, Action last) = RunOutOfTime(s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && !s.Turn.MustRoll
+                && !s.Turn.MustDiscard && !s.Turn.MustMoveRobber && s.Turn.PendingTrade == null && s.Players[s.Turn.PlayerIndex].ResourceCards.Count() >= 6
+                && s.Players[s.Turn.PlayerIndex].BuildingStock.FreeRoads == 0 ? s.Turn.PlayerIndex : -1);
+            Assert.Equal([typeof(EndTurnAction)], moves.Select(m => m.GetType()));
+            Assert.Equal([SeatKind.Random, SeatKind.Human], shown);
+            Assert.Same(moves[0], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeBeforeTheRollRollsThenEndsTheTurn()
+        {
+            // The roll first, though a knight could be played; a seven brings the robber (the bot's choice) and maybe a
+            // discard, nothing else
+            (List<Action> moves, _, _, Action last) = RunOutOfTime(s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && s.Turn.MustRoll && !s.Turn.MustMoveRobber
+                && !s.Turn.HasPlayedDevelopmentCard && s.DevelopmentBank.Get(DevelopmentCardType.Knight) > 0 ? s.Turn.PlayerIndex : -1,
+                (s, seat) =>
+                {
+                    s.DevelopmentBank.Remove(DevelopmentCardType.Knight, 1);
+                    s.Players[seat].DevelopmentCards.Add(DevelopmentCardType.Knight, 1);
+                    Assert.Contains(LegalActionProvider.GetActionsForState(s, (sbyte)seat), a => a is KnightAction);
+                });
+            Assert.IsType<RollAction>(moves[0]);
+            Assert.IsType<EndTurnAction>(moves[^1]);
+            Assert.All(moves, m => Assert.True(m is RollAction or DiscardAction or RobberAction or EndTurnAction, m.GetType().Name));
+            Assert.Equal(moves[0] is RollAction { History.TriggeredRobber: true } ? 3 : 2, moves.Count(m => m is not DiscardAction));
+            Assert.Same(moves[^1], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeOnTurnStaysOutOfTimeWhileOthersDiscard()
+        {
+            // The seat rolled a seven and two others halve their hands: the game doesn't wait on the seat meanwhile (also not
+            // after the first discard), but its turn goes on, so after the discards the bot moves the robber and ends the turn
+            (List<Action> moves, List<SeatKind> shown, GameState before, Action last) = RunOutOfTime(s => s.Turn.MustDiscard && !s.Turn.AwaitedPlayerDiscards[s.Turn.PlayerIndex]
+                && s.Turn.AwaitedPlayerDiscards.Count(a => a) >= 2 ? s.Turn.PlayerIndex : -1);
+            Assert.False(before.CanPlayerAct(before.Turn.PlayerIndex));
+            Assert.Same(moves[^1], last);
+            Assert.Equal([typeof(RobberAction), typeof(EndTurnAction)], moves.Select(m => m.GetType()));
+            Assert.Equal([SeatKind.Random, SeatKind.Human], shown);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeForADiscardOnlyDiscardsAndHasTheSeatBackInTheSameTurn()
+        {
+            // Not on turn: only the discard, and the seat is the player's again at once, while the other's turn goes on
+            int turn = -1;
+            (List<Action> moves, List<SeatKind> shown, GameState before, Action last) = RunOutOfTime(s => Enumerable.Range(0, 4)
+                .FirstOrDefault(p => p != s.Turn.PlayerIndex && s.Turn.MustDiscard && s.Turn.AwaitedPlayerDiscards[p], -1));
+            turn = before.Turn.PlayerIndex;
+            Assert.Equal([typeof(DiscardAction)], moves.Select(m => m.GetType()));
+            Assert.Equal([SeatKind.Random, SeatKind.Human], shown);
+            Assert.NotEqual(moves[0].PlayerIndex, turn);
+            // The seat is the player's again right after the discard, not at the end of the other's turn
+            Assert.Same(moves[0], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeOnTheRobberMovesItThenEndsTheTurn()
+        {
+            (List<Action> moves, _, _, Action last) = RunOutOfTime(s => s.Turn.MustMoveRobber && !s.Turn.MustDiscard && s.Turn.PendingTrade == null ? s.Turn.PlayerIndex : -1);
+            Assert.IsType<RobberAction>(moves[0]);
+            Assert.IsType<EndTurnAction>(moves[^1]);
+            // A knight before the roll: the roll comes between
+            Assert.All(moves.Skip(1).SkipLast(1), m => Assert.IsType<RollAction>(m));
+            Assert.Same(moves[^1], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeInThePlacementsPlacesOnly()
+        {
+            // The rules force the settlement and its road: the bot places both, and the seat is the player's again once the
+            // turn passes on
+            (List<Action> moves, List<SeatKind> shown, _, Action last) = RunOutOfTime(s => s.Turn.TypeOfRound == TurnState.RoundType.FirstInitial && s.Turn.PlayerIndex == 1 ? 1 : -1);
+            Assert.Equal([typeof(FirstInitialSettlementAction), typeof(FirstInitialRoadAction)], moves.Select(m => m.GetType()));
+            Assert.Equal([SeatKind.Random, SeatKind.Human], shown);
+            Assert.Same(moves[^1], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeDeclinesAnOfferMadeToThem()
+        {
+            // The player on turn offers wool for grain to everyone: the next one to answer runs out of time and declines
+            (List<Action> moves, _, GameState before, Action last) = RunOutOfTime(
+                s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && !s.Turn.MustRoll && !s.Turn.MustDiscard && !s.Turn.MustMoveRobber
+                    && s.Turn.PendingTrade == null && s.Players[s.Turn.PlayerIndex].ResourceCards.Get(ResourceCardType.Wool) > 0
+                    && Enumerable.Range(0, 4).All(p => p == s.Turn.PlayerIndex || s.Players[p].ResourceCards.Get(ResourceCardType.Grain) > 0)
+                    ? (s.Turn.PlayerIndex + 1) % 4 : -1,
+                (s, seat) => Offer(s, s.Turn.PlayerIndex));
+            Assert.Equal(before.Turn.PendingTrade!.NextResponder, moves[0].PlayerIndex);
+            Assert.Equal([typeof(RespondToTradeAction)], moves.Select(m => m.GetType()));
+            Assert.False(((RespondToTradeAction)moves[0]).Accept);
+            Assert.Same(moves[0], last);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeWithTheirOfferAnsweredTakesItBackAndEndsTheTurn()
+        {
+            // The seat's own offer, answered by everyone: the bot neither trades nor waits, it takes the offer back and ends
+            (List<Action> moves, _, GameState before, Action last) = RunOutOfTime(
+                s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && !s.Turn.MustRoll && !s.Turn.MustDiscard && !s.Turn.MustMoveRobber
+                    && s.Turn.PendingTrade == null && s.Players[s.Turn.PlayerIndex].ResourceCards.Get(ResourceCardType.Wool) > 0
+                    && Enumerable.Range(0, 4).All(p => p == s.Turn.PlayerIndex || s.Players[p].ResourceCards.Get(ResourceCardType.Grain) > 0)
+                    ? s.Turn.PlayerIndex : -1,
+                (s, seat) =>
+                {
+                    Offer(s, seat);
+                    // Everyone accepts, so the bot could trade
+                    while (s.Turn.PendingTrade!.NextResponder is sbyte next) new RespondToTradeAction(next, true).Apply(s);
+                });
+            Assert.True(before.CanPlayerAct(before.Turn.PlayerIndex));
+            Assert.Equal([typeof(CancelTradeAction), typeof(EndTurnAction)], moves.Select(m => m.GetType()));
+            Assert.Same(moves[^1], last);
+        }
+
+        // An offer of the player's wool for grain to everyone
+        private static void Offer(GameState state, int offerer)
+        {
+            CardSet<ResourceCardType> give = new(), get = new();
+            give.Add(ResourceCardType.Wool, 1);
+            get.Add(ResourceCardType.Grain, 1);
+            OfferTradeAction offer = new((sbyte)offerer, give, get, OfferTradeAction.Everyone(state, offerer));
+            Assert.True(offer.IsValidFor(state));
+            offer.Apply(state);
+        }
+
+        [Fact]
+        public void APlayerOutOfTimeMayOnlyBeOneTheGameWaitsOnOrOnTurn()
+        {
+            using Match match = NewMatch(AllHuman, 13);
+            // Seat 0 places first: the others aren't on turn and nothing waits on them
+            Assert.False(match.FinishTurn(2, SeatKind.Random));
+            Assert.False(match.FinishTurn(0, SeatKind.Human));
+            Assert.False(match.FinishTurn(0, SeatKind.OpenSeatAgent));
+            Assert.False(match.FinishTurn(7, SeatKind.Random));
+            Assert.Equal(AllHuman, match.Seats);
+            // A seat a bot plays already isn't a player's
+            match.Handle(Admin, new SetSeat(0, SeatKind.Builder));
+            Assert.False(match.FinishTurn(0, SeatKind.Random));
+            Assert.Equal(SeatKind.Builder, match.Seats[0]);
+        }
+
+        [Fact]
+        public void ASeatChosenWhileOutOfTimeKeepsTheChoice()
+        {
+            // An admin's choice of the seat (or the room's bot for a player who left) ends the player's time out: the seat
+            // keeps that kind once the turn passes on, and the bot in it plays fully
+            using Match match = NewMatch([SeatKind.Human, SeatKind.Random, SeatKind.Random, SeatKind.Random], 14);
+            match.Handle(Admin, new SetPlayback(new PlaybackState(true, false, 0)));
+            match.Start();
+            Assert.True(match.FinishTurn(0, SeatKind.Random));
+            match.Handle(Admin, new SetSeat(0, SeatKind.Builder));
+            match.Handle(Admin, new SetPlayback(new PlaybackState(false, false, 0)));
+            Assert.True(WaitFor(() => match.Record.History.Count >= 12));
+            Assert.Equal(SeatKind.Builder, match.Seats[0]);
+        }
+
+        [Fact]
+        public void ANewGameEndsAPlayersTimeOut()
+        {
+            using Match match = NewMatch(AllHuman, 15);
+            match.Handle(Admin, new SetPlayback(new PlaybackState(true, false, 0)));
+            Assert.True(match.FinishTurn(0, SeatKind.Random));
+            match.Handle(Admin, new NewGame(AllHuman, false, false, false));
+            Assert.Equal(AllHuman, match.Seats);
+            // Nothing of it is left: the new game's first player may run out of time again, and only that seat shows the bot
+            Assert.True(match.FinishTurn(0, SeatKind.Random));
+            Assert.Equal([SeatKind.Random, SeatKind.Human, SeatKind.Human, SeatKind.Human], match.Seats);
+        }
         #endregion
 
         #region Protocol

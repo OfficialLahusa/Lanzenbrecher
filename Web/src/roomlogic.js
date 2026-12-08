@@ -97,12 +97,12 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).p
 
 // The seat panel's line for it (the name is the panel's title already), and the phone's short one
 export function presenceText(presence) {
-  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `Time to decide ${clock(presence.decideIn)}` : "Out of time, a bot moves";
+  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `Time to decide ${clock(presence.decideIn)}` : "Out of time, a bot finishes the turn";
   return presence.botIn <= 0 ? "Bot plays until they return" : `Left, bot takes over in ${clock(presence.botIn)}`;
 }
 
 export function presenceShort(presence) {
-  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `${clock(presence.decideIn)} left` : "Bot moves";
+  if (presence.decideIn !== undefined) return presence.decideIn > 0 ? `${clock(presence.decideIn)} left` : "Out of time";
   return presence.botIn <= 0 ? "Bot plays" : `Left ${clock(presence.botIn)}`;
 }
 

@@ -116,5 +116,33 @@ namespace Tests
             match.Handle(Admin, new LoadGame(new GameState(match.Record.State), match.Record.ActionsSinceLastEdit(), []));
             AssertBeliefs();
         }
+
+        [SkippableFact]
+        public void AFairBotFinishingAPlayersTurnKnowsOnlyWhatTheSeatKnows()
+        {
+            // A player out of time in the middle of a game: the room's fair bot that makes the forced choices for the seat
+            // gets the seat's beliefs, also after an undo, not the hands of the position
+            TestUtil.SkipWithoutModel();
+            TestUtil.Seed(44);
+            using Match match = new Match(TestUtil.NewGame(), [SeatKind.Human, SeatKind.Human, SeatKind.Human, SeatKind.Human], valueNetAvailable: true);
+            Random random = new Random(44);
+            while (match.Record.History.Count < 120 || match.Record.State.Turn.TypeOfRound != TurnState.RoundType.Normal)
+            {
+                GameState state = match.Record.State;
+                List<Action> legal = LegalActionProvider.GetActionsForState(state, TestUtil.ActingPlayer(state));
+                match.Handle(Admin, new PlayMove(legal[random.Next(legal.Count)]));
+            }
+            int seat = match.ActingPlayer;
+            Assert.True(match.FinishTurn(seat, SeatKind.PIMCEasy));
+            void AssertBeliefs()
+            {
+                Match.TurnFinisher finisher = Assert.IsType<Match.TurnFinisher>(match.AgentOf(seat));
+                InformationSetMCTSAgent fair = Assert.IsType<InformationSetMCTSAgent>(finisher.Bot);
+                Assert.Equal(match.Beliefs.For(seat), fair.Beliefs);
+            }
+            AssertBeliefs();
+            match.Handle(Admin, new UndoCommand());
+            if (match.Seats[seat] != SeatKind.Human) AssertBeliefs();
+        }
     }
 }

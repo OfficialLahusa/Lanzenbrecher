@@ -39,6 +39,46 @@ namespace Simulation
         private readonly List<Agent> _failedAgents = [];
 
         /// <summary>
+        /// A seat whose player ran out of decision time (FinishTurn): the kind it goes back to, whether the player was on
+        /// turn, and that turn
+        /// </summary>
+        private sealed record OutOfTime(SeatKind Previous, bool OnTurn, (int player, int round, TurnState.RoundType type) Turn);
+
+        // Per seat, while its player is out of time
+        private OutOfTime?[] _outOfTime;
+
+        /// <summary>
+        /// The agent of a seat whose player is out of time: it passes wherever the rules let it (ends the turn, rolls first,
+        /// takes back its own answered offer, declines an offer made to it) and leaves to the bot only the choices the rules
+        /// force (a discard, the robber, a placement)
+        /// </summary>
+        internal sealed class TurnFinisher(Agent bot) : Agent(bot.PlayerIndex)
+        {
+            public Agent Bot { get; } = bot;
+
+            public override Action Act(GameState state) => Act(state, CancellationToken.None);
+
+            public override Action Act(GameState state, CancellationToken cancellation) => PassMove(state, PlayerIndex) ?? Bot.Act(state, cancellation);
+
+            public override void HandleAction(Action action) => Bot.HandleAction(action);
+
+            public override void ResetToState(GameState state) => Bot.ResetToState(state);
+        }
+
+        /// <summary>
+        /// The move by which a player gives up a decision, or null where the rules force a choice: ending the turn, rolling
+        /// before it, taking back their own offer once it is answered, declining an offer made to them
+        /// </summary>
+        internal static Action? PassMove(GameState state, int seat)
+        {
+            sbyte player = (sbyte)seat;
+            Action[] passes = [new EndTurnAction(player), new CancelTradeAction(player), new RespondToTradeAction(player, false), new RollAction(player)];
+            return passes.FirstOrDefault(pass => pass.IsValidFor(state));
+        }
+
+        private static (int player, int round, TurnState.RoundType type) TurnOf(GameState state) => (state.Turn.PlayerIndex, state.Turn.RoundCounter, state.Turn.TypeOfRound);
+
+        /// <summary>
         /// A seat's Open Seat Agent while its process starts and answers hello, which happens beside the match (not under its
         /// lock, so commands go on): the seat takes no moves meanwhile
         /// </summary>
@@ -120,6 +160,7 @@ namespace Simulation
             Record = new GameRecord(state);
             _beliefs = new RecordBeliefs(state, state.Players.Length);
             _seats = (SeatKind[])seats.Clone();
+            _outOfTime = new OutOfTime?[seats.Length];
             // Locked like every other change of the agents, since an agent may start in the background
             lock (_lock) _agents = CreateAgents();
         }
@@ -178,6 +219,58 @@ namespace Simulation
         public bool HasEnded
         {
             get { lock (_lock) return Record.State.HasEnded; }
+        }
+
+        /// <summary>
+        /// A player out of decision time (a room's): the bot plays their seat only as far as the game needs. It ends their
+        /// turn (rolling first if they haven't, taking back their answered offer), declines an offer made to them and makes
+        /// only the choices the rules force (a discard, the robber, a placement). The seat shows the bot meanwhile and is the
+        /// player's again once their turn has passed on, or, for a seat not on turn, once the game no longer waits on it.
+        /// Only for a player's seat the game waits on or whose turn it is, not twice. Whether it began.
+        /// </summary>
+        public bool FinishTurn(int seat, SeatKind bot)
+        {
+            lock (_lock)
+            {
+                GameState state = Record.State;
+                if (seat < 0 || seat >= _seats.Length || !Enum.IsDefined(bot) || bot is SeatKind.Human or SeatKind.OpenSeatAgent) return false;
+                if (_outOfTime[seat] != null || _seats[seat] != SeatKind.Human || state.HasEnded) return false;
+                bool onTurn = state.Turn.PlayerIndex == seat;
+                if (!onTurn && !state.CanPlayerAct(seat)) return false;
+                _outOfTime[seat] = new OutOfTime(_seats[seat], onTurn, TurnOf(state));
+                _seats[seat] = bot;
+                ReplaceAgentLocked(seat);
+                Publish(new SeatsEvent((SeatKind[])_seats.Clone()));
+            }
+            _runner?.Wake();
+            return true;
+        }
+
+        /// <summary>
+        /// Which seats' players are out of time now (FinishTurn)
+        /// </summary>
+        public bool[] OutOfTimeSeats
+        {
+            get { lock (_lock) return [.. _outOfTime.Select(o => o != null)]; }
+        }
+
+        // A seat out of time whose turn has passed on (or, not on turn, that the game no longer waits on) is its player's
+        // again, after every change of the position
+        private void EndTimeOutsLocked()
+        {
+            GameState state = Record.State;
+            bool changed = false;
+            for (int seat = 0; seat < _outOfTime.Length; seat++)
+            {
+                if (_outOfTime[seat] is not OutOfTime timeOut) continue;
+                bool over = state.HasEnded || (timeOut.OnTurn ? TurnOf(state) != timeOut.Turn : !state.CanPlayerAct(seat));
+                if (!over) continue;
+                _outOfTime[seat] = null;
+                _seats[seat] = timeOut.Previous;
+                ReplaceAgentLocked(seat);
+                changed = true;
+            }
+            if (changed) Publish(new SeatsEvent((SeatKind[])_seats.Clone()));
         }
 
         /// <summary>
@@ -361,6 +454,7 @@ namespace Simulation
                         if (Record.History.Count == 0) { Publish(new ErrorEvent("There is nothing to undo."), sender.Id); return; }
                         UndoLocked();
                         ResetAgentsLocked();
+                        EndTimeOutsLocked();
                         positionChanged = true;
                         break;
 
@@ -376,6 +470,7 @@ namespace Simulation
                         }
                         ApplyLocked(HistoryEntry.Of(edit.Edit), false);
                         ResetAgentsLocked();
+                        EndTimeOutsLocked();
                         positionChanged = true;
                         break;
 
@@ -401,6 +496,8 @@ namespace Simulation
                                 Publish(new AgentsEvent(AgentSettings));
                             }
                             _seats = (SeatKind[])newGame.Seats.Clone();
+                            // A player out of time in the old game isn't in the new one
+                            Array.Clear(_outOfTime);
                             Record.Reset(state);
                             _beliefs = RecordBeliefs.Of(Record);
                             _agents = CreateAgents();
@@ -430,6 +527,7 @@ namespace Simulation
                         }
                         ResetAgentsLocked();
                         PublishSnapshotsLocked();
+                        EndTimeOutsLocked();
                         positionChanged = true;
                         break;
 
@@ -439,6 +537,8 @@ namespace Simulation
                             Publish(new ErrorEvent($"There is no seat {seat.Seat + 1} or seat kind {seat.Kind}."), sender.Id);
                             return;
                         }
+                        // The seat's kind is chosen: a time out of its player ends with it
+                        _outOfTime[seat.Seat] = null;
                         _seats[seat.Seat] = seat.Kind;
                         ReplaceAgentLocked(seat.Seat);
                         Publish(new SeatsEvent((SeatKind[])_seats.Clone()));
@@ -517,6 +617,7 @@ namespace Simulation
 
             ApplyLocked(HistoryEntry.Of(played), false);
             NotifyAgentsLocked(played);
+            EndTimeOutsLocked();
             return true;
         }
 
@@ -537,6 +638,7 @@ namespace Simulation
             ApplyLocked(entry, isRedo: true);
             if (entry.Action is Action replayed) NotifyAgentsLocked(replayed);
             else ResetAgentsLocked();
+            EndTimeOutsLocked();
             return true;
         }
 
@@ -555,6 +657,8 @@ namespace Simulation
         /// </summary>
         private void ResetAgentLocked(Agent agent)
         {
+            // The bot of a seat out of time, which the finisher only passes the position on to
+            if (agent is TurnFinisher finisher) agent = finisher.Bot;
             if (agent is InformationSetMCTSAgent fair) fair.ResetTo(Record.State, _beliefs.For(fair.PlayerIndex));
             else if (agent is OpenSeatAgentProxy external) external.ResetTo(Record.State, _beliefs.For(external.PlayerIndex));
             else agent.ResetToState(Record.State);
@@ -570,7 +674,8 @@ namespace Simulation
             Agent agent = Simulation.Seats.CreateAgent(_seats[seat], (sbyte)seat, Record.State, AgentSettings, _valueNetAvailable, _externalAgents,
                 gameId, _beliefs.For(seat), out string? error);
             if (error != null) Publish(new ErrorEvent(error));
-            return agent;
+            // A player out of time: the bot only finishes the turn
+            return _outOfTime[seat] != null ? new TurnFinisher(agent) : agent;
         }
 
         // An Open Seat Agent's start (its process and its hello take a while) outside the lock: the seat waits meanwhile and
@@ -636,7 +741,7 @@ namespace Simulation
         /// <summary>
         /// The MCTS search of an agent, also inside a fair one
         /// </summary>
-        private static MCTSAgent? SearchOf(Agent? agent) => agent as MCTSAgent ?? (agent as InformationSetMCTSAgent)?.Search;
+        private static MCTSAgent? SearchOf(Agent? agent) => agent is TurnFinisher finisher ? SearchOf(finisher.Bot) : agent as MCTSAgent ?? (agent as InformationSetMCTSAgent)?.Search;
 
         /// <summary>
         /// The agent of a seat, for tests

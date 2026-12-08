@@ -115,9 +115,10 @@ namespace Simulation
             // The ended game's save file, made once for everyone who asks
             public (Match match, Task<string> text)? EndSave;
             // The decision clock (on the timer's thread only): since when the game waits on each seat (and at which position),
-            // the seats out of time that the room's bot plays until the game no longer waits on them, and their game
+            // the seats whose clock ran out, those the match finishes the turn of (Match.FinishTurn), and their game
             public readonly Dictionary<int, (DateTime since, int version)> Deciding = [];
             public readonly HashSet<int> OutOfTime = [];
+            public readonly HashSet<int> Finishing = [];
             public Match? ClockMatch;
             // The game's record in the match log while it runs, and the record's version and time when it was last saved
             public string? MatchId;
@@ -1111,18 +1112,28 @@ namespace Simulation
         #endregion
 
         #region Timer and admins
-        // The decision time: each seat the game waits on gets the room's decision time per position (a move anywhere starts
-        // it over), and once it runs out the room's bot plays that seat until the game no longer waits on it. Only for a
-        // player who is there (one who left gets the bot by the graces anyway)
-        private void DecisionClock(Entry entry, Match match, int[] waiting, SeatKind[] desired, DateTime now)
+        // The decision time: each seat the game waits on gets the room's decision time (its own moves start it over), and
+        // once it runs out the room's bot finishes that player's turn (Match.FinishTurn: it ends the turn, declines an offer
+        // and makes only the choices the rules force), after which the seat is the player's again. Only for a player who is
+        // there (one who left gets the bot by the graces anyway). finishing: the seats whose turn the match finishes now
+        private void DecisionClock(Entry entry, Match match, int[] waiting, SeatKind[] desired, bool[] finishing, DateTime now)
         {
             if (entry.ClockMatch != match)
             {
                 entry.ClockMatch = match;
                 entry.Deciding.Clear();
                 entry.OutOfTime.Clear();
+                entry.Finishing.Clear();
             }
             (int version, int mover) = match.LastMove();
+            // A seat whose turn the bot finished starts over with a clock of its own, also if the game waits on it again
+            // already (a discard after the next player's seven): the clock that ran out is spent
+            foreach (int seat in entry.Finishing.Where(s => !finishing[s]).ToList())
+            {
+                entry.Finishing.Remove(seat);
+                entry.Deciding.Remove(seat);
+                entry.OutOfTime.Remove(seat);
+            }
             foreach (int seat in entry.Deciding.Keys.Where(s => !waiting.Contains(s)).ToList())
             {
                 entry.Deciding.Remove(seat);
@@ -1133,10 +1144,13 @@ namespace Simulation
             {
                 // A seat's clock starts when the game begins to wait on it and again with each of its own moves (another
                 // seat's move, an answer to a trade or a discard, doesn't give it more time)
-                if (!entry.Deciding.TryGetValue(seat, out var clock) || clock.version != version && mover == seat) entry.Deciding[seat] = clock = (now, version);
+                if (!entry.Deciding.TryGetValue(seat, out var clock) || clock.version != version && mover == seat)
+                {
+                    entry.Deciding[seat] = clock = (now, version);
+                    entry.OutOfTime.Remove(seat);
+                }
                 if (limit > TimeSpan.Zero && desired[seat] == SeatKind.Human && now - clock.since > limit) entry.OutOfTime.Add(seat);
             }
-            foreach (int seat in entry.OutOfTime) desired[seat] = entry.Room.Bots;
         }
 
         // A running game's save in the match log, once the checkpoint's time has passed and it changed since the last
@@ -1183,9 +1197,20 @@ namespace Simulation
                             // several at once (the discards after a seven)
                             int[] waiting = match.WaitingOn;
                             SeatKind[] desired = entry.Room.DesiredSeats(now, waiting), seats = match.Seats;
-                            DecisionClock(entry, match, waiting, desired, now);
+                            bool[] finishing = match.OutOfTimeSeats;
+                            DecisionClock(entry, match, waiting, desired, finishing, now);
                             for (int seat = 0; seat < seats.Length; seat++)
-                                if (desired[seat] != seats[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
+                            {
+                                // A player who left gets the room's bot for good (also in the middle of a turn out of time)
+                                if (desired[seat] != SeatKind.Human)
+                                {
+                                    if (desired[seat] != seats[seat] || finishing[seat]) match.Handle(RoomSession, new SetSeat(seat, desired[seat]));
+                                }
+                                // A player out of time: the bot finishes the turn, and the match gives the seat back
+                                else if (finishing[seat]) continue;
+                                else if (seats[seat] != SeatKind.Human) match.Handle(RoomSession, new SetSeat(seat, SeatKind.Human));
+                                else if (entry.OutOfTime.Contains(seat) && match.FinishTurn(seat, entry.Room.Bots)) entry.Finishing.Add(seat);
+                            }
                         }
                         if (changed) Signal(entry);
                         Checkpoint(entry, now);
