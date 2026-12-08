@@ -288,19 +288,32 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
   const camera = createCamera(), held = new Set();
   let fit = null, movedAt = performance.now();
+  // A pinch, a drag or the wheel ask for the next frame instead of drawing at once: a phone's touch screen reports each finger
+  // at 120 times a second or more, which drew several whole frames per frame the screen shows. While the board moves (and a
+  // moment after) its sprites come from sizes near the screen's (board.js), and the frame after that draws them as at rest
+  let renderDue = false, cameraMovedAt = -Infinity;
+  const MovingFor = 150, SettledAfter = 300;
+  const renderSoon = (camera = true) => {
+    renderDue = true;
+    if (camera) cameraMovedAt = performance.now();
+  };
   // The safe area's insets in CSS pixels, read again on every resize (a phone turned) and once a second (Discord may set them
   // later)
   let insets = safeInsets(), insetsSecond = -1;
   const started = performance.now();
   const render = () => {
     if (!latest || !active) return;
+    renderDue = false;
     const dpr = window.devicePixelRatio || 1;
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
     const laid = layoutFor(latest, width, height, dpr, null, { top: insets.top * dpr, right: insets.right * dpr, bottom: insets.bottom * dpr, left: insets.left * dpr });
     fit = laid.mapView;
     // W, A, S and D move the board while held, unless a dialog takes the keys (the client: while ImGui has them)
     const nowMoved = performance.now(), direction = moveDirection(held);
-    if ((direction.x || direction.y) && !UIState.dialog && !UIState.menu) camera.move(direction, Math.min(0.1, (nowMoved - movedAt) / 1000), fit, width, dpr);
+    if ((direction.x || direction.y) && !UIState.dialog && !UIState.menu) {
+      camera.move(direction, Math.min(0.1, (nowMoved - movedAt) / 1000), fit, width, dpr);
+      cameraMovedAt = nowMoved;
+    }
     movedAt = nowMoved;
     const view = { ...laid, mapView: camera.mapView(fit, width, height) };
     const uiScale = view.uiScale;
@@ -313,7 +326,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     effects.update((now - effectsAt) / 1000, place);
     effectsAt = now;
     const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
-      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings, center: () => camera.reset() } };
+      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings, center: () => camera.reset() },
+      moving: now - cameraMovedAt < MovingFor };
     canvas.style.cursor = UIState.hovered ? "pointer" : "default";
     beginFrame();
     // The roll's rings flash on arrival, the thinking agent's time counts up in the banner's chip
@@ -368,7 +382,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
         render();
       }
     }
-    const moving = held.size > 0 || hudAnimating() || textBehind();
+    const moving = held.size > 0 || hudAnimating() || textBehind() || renderDue || performance.now() - cameraMovedAt < SettledAfter;
     if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || moving || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
   };
   requestAnimationFrame(loop);
@@ -409,7 +423,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     event.preventDefault();
     const notches = event.deltaMode === 1 ? -event.deltaY / 3 : event.deltaMode === 2 ? -event.deltaY : -event.deltaY / 100;
     camera.zoom(notches, fit, current.display[0], window.devicePixelRatio || 1);
-    render();
+    renderSoon();
   }, { passive: false });
   // The right mouse button drags the board, so the browser's menu stays shut over it
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -460,7 +474,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       camera.pinch(now.distance / Math.max(1, pinch.distance), pinch.middle, now.middle, current.display, fit, dpr);
       pinch = now;
       swallowClick = true;
-      render();
+      renderSoon();
       return;
     }
     if (pan && current) {
@@ -470,11 +484,11 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
         camera.drag(at.x - pan.x, at.y - pan.y, fit, current.display[0], dpr);
         pan.x = at.x;
         pan.y = at.y;
-        render();
+        renderSoon();
       }
       return;
     }
-    if (Sliders.move(at) || Scrolls.move(at)) render();
+    if (Sliders.move(at) || Scrolls.move(at)) renderSoon(false);
   });
   const release = (event) => {
     touches.delete(event.pointerId);

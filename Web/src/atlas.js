@@ -42,6 +42,30 @@ export function tinted(sprite, tint) {
   return canvas;
 }
 
+// The sizes a sprite is also kept at, each half the one before: a moving board (a pinch, a drag, the wheel) draws each
+// sprite from the smallest of them at least as large as on the screen, scaled once with the best filter, instead of
+// filtering the whole 512 pixel cell anew for every sprite in every frame. A board at rest draws from the cell as before
+export const SpriteBuckets = [32, 64, 128, 256];
+export const spriteBucket = (pixels) => SpriteBuckets.find((bucket) => bucket >= pixels) ?? Cell;
+const scaled = new Map();
+
+export function tintedAt(sprite, tint, pixels) {
+  const source = tinted(sprite, tint);
+  const bucket = spriteBucket(pixels);
+  if (bucket >= Cell) return source;
+  const key = `${sprite}:${tint.r},${tint.g},${tint.b}:${bucket}`;
+  let canvas = scaled.get(key);
+  if (canvas) return canvas;
+  canvas = document.createElement("canvas");
+  canvas.width = canvas.height = bucket;
+  const g = canvas.getContext("2d");
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(source, 0, 0, Cell, Cell, 0, 0, bucket, bucket);
+  scaled.set(key, canvas);
+  return canvas;
+}
+
 const isWhite = (tint) => tint.r === 255 && tint.g === 255 && tint.b === 255;
 
 // Pixels as 32-bit words put red in the low byte on every platform the page runs on (little-endian)

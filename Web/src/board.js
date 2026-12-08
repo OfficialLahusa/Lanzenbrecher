@@ -2,7 +2,7 @@
 // map coordinates (tile centers, road points, building spots) and the map view's center and size, which map it onto the
 // screen as the client's SFML view does.
 
-import { Sprite, spriteRect, tinted } from "./atlas.js";
+import { Sprite, spriteRect, tinted, tintedAt } from "./atlas.js";
 import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor, roundEven } from "./theme.js";
 
 const TokenFace = rgba(230, 230, 120), TokenRim = rgba(200, 196, 100);
@@ -21,14 +21,25 @@ function hexPoints(center, radius) {
   return [0, 1, 2, 3, 4, 5].map((i) => add(center, dir(30 + 60 * i), radius));
 }
 
+// Whether the frame's board moves (atlas.js tintedAt): its sprites then come from sizes near the screen's
+let fastSprites = false;
+
 // A sprite stretched over a rect in map coordinates, tinted (the board's RectangleShapes and overlay quads)
 function sprite(ctx, id, x, y, size, tint) {
-  const rect = spriteRect(id);
   ctx.save();
   ctx.globalAlpha = tint.a / 255;
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(tinted(id, tint), 0, 0, rect.w, rect.h, x, y, size, size);
+  if (fastSprites) {
+    // From the kept size at most twice the screen's, which the plain filter scales well enough while it moves
+    const m = ctx.getTransform();
+    const source = tintedAt(id, tint, size * Math.hypot(m.a, m.b));
+    ctx.imageSmoothingQuality = "low";
+    ctx.drawImage(source, 0, 0, source.width, source.height, x, y, size, size);
+  } else {
+    const rect = spriteRect(id);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(tinted(id, tint), 0, 0, rect.w, rect.h, x, y, size, size);
+  }
   ctx.restore();
 }
 
@@ -154,6 +165,7 @@ function drawGhosts(ctx, overlay, side, iconSize) {
 }
 
 export function drawBoard(ctx, view, overlay = null) {
+  fastSprites = overlay?.moving === true;
   const board = view.board;
   const [width, height] = view.display;
   const center = pt(view.mapView.center), size = pt(view.mapView.size);

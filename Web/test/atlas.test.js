@@ -3,7 +3,19 @@
 // parity with the client was measured with.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tintPixels } from "../src/atlas.js";
+import { tintPixels, spriteBucket } from "../src/atlas.js";
+
+test("a moving board draws each sprite from the smallest kept size at least as large as on the screen", () => {
+  assert.equal(spriteBucket(10), 32);
+  assert.equal(spriteBucket(32), 32);
+  assert.equal(spriteBucket(32.5), 64);
+  assert.equal(spriteBucket(100), 128);
+  assert.equal(spriteBucket(200), 256);
+  assert.equal(spriteBucket(256), 256);
+  // Larger than the largest kept size: the cell itself
+  assert.equal(spriteBucket(257), 512);
+  assert.equal(spriteBucket(1400), 512);
+});
 
 // The plain formula: each channel times the tint's over 255, stored as a clamped byte (rounded to the nearest, halves to
 // the even neighbor)
