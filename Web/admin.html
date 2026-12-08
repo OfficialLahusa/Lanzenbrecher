@@ -60,6 +60,7 @@
   .room-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .room-actions button { padding: 4px 10px; font-size: 13px; }
   #announce input { flex: 1; }
+  select { background: var(--raised); border: 1px solid var(--border-light); border-radius: 8px; color: var(--text); font: inherit; padding: 7px 10px; }
 </style>
 </head>
 <body>
@@ -76,6 +77,11 @@
     <div class="controls-row"><span class="label">Bots players may pick</span><span class="controls-row" id="levels"></span></div>
     <div class="controls-row"><span class="label">New games</span>
       <label><input type="checkbox" id="paused"> Maintenance mode (no new rooms or starts, running games go on)</label></div>
+    <form class="controls-row" id="create"><span class="label">New game</span>
+      <select id="create-bots" aria-label="Bots of the new game"><option value="easy">Easy bots</option><option value="medium">Medium bots</option><option value="hard">Hard bots</option></select>
+      <label><input type="checkbox" id="create-public"> Public (listed on the start page)</label>
+      <label><input type="checkbox" id="create-start"> Start at once, bots only</label>
+      <button type="submit">Open it</button></form>
     <form class="controls-row" id="announce"><span class="label">Announce</span>
       <input id="announce-text" maxlength="300" placeholder="A line for every room's chat, e.g. a restart in 5 minutes" aria-label="Announcement">
       <button type="submit">Send to every room</button></form>

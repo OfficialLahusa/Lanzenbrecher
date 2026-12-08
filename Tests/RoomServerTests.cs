@@ -44,7 +44,8 @@ namespace Tests
         };
 
         private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
-            Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null, TimeSpan? tick = null)
+            Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null, TimeSpan? tick = null,
+            TimeSpan? publicList = null)
         {
             return await SimulationServer.StartAsync(match, config, configPath, new RoomHostOptions
             {
@@ -54,6 +55,7 @@ namespace Tests
                 NewMatch = newMatch,
                 MatchLogDirectory = matchLog,
                 CheckpointInterval = checkpoint,
+                PublicListCache = publicList ?? TimeSpan.Zero,
             });
         }
 
@@ -1591,6 +1593,168 @@ namespace Tests
             await WaitFor(() => Volatile.Read(ref trims) == 1);
             await Task.Delay(300);
             Assert.Equal(1, Volatile.Read(ref trims));
+        }
+        #endregion
+
+        #region Admin games and public games
+        [Fact]
+        public async Task AnAdminOpensAGameWithoutPlayersWhichOutlivesTheLobbysGraceAndTheFirstWhoComesHostsIt()
+        {
+            using Match match = NewMatch();
+            // A lobby nobody is in goes after 200 ms here
+            await using SimulationServer server = await Start(match, Config(), rules: RoomRules.Default with { LobbyGrace = TimeSpan.FromMilliseconds(200) });
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+
+            // Without an admin's token nothing opens
+            HttpResponseMessage anonymous = await http.PostAsync("/api/admin/rooms/create", new StringContent("{}", Encoding.UTF8, "application/json"));
+            Assert.NotEqual(HttpStatusCode.OK, anonymous.StatusCode);
+            // Nor with settings that aren't offered
+            foreach (JsonObject wrong in new[] { new JsonObject { ["bots"] = "impossible" }, new JsonObject { ["map"] = new JsonObject { ["seed"] = -1 } },
+                new JsonObject { ["decisionTime"] = 7 }, new JsonObject { ["public"] = "yes" }, new JsonObject { ["start"] = 1 } })
+                Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, "/api/admin/rooms/create", wrong)).status);
+            Assert.Equal(0, server.Rooms!.Count);
+
+            // A public lobby with the admin's map, bots and decision time, and nobody in it
+            (HttpStatusCode status, JsonNode made) = await Admin(http, HttpMethod.Post, "/api/admin/rooms/create",
+                new JsonObject { ["public"] = true, ["bots"] = "medium", ["map"] = new JsonObject { ["seed"] = 2026, ["centerDesert"] = true }, ["decisionTime"] = 30 });
+            Assert.Equal(HttpStatusCode.OK, status);
+            string code = (string)made["code"]!;
+            Assert.Equal($"https://play.lanzenbrecher.test/{code}", (string?)made["link"]);
+            // It outlives the lobby's grace, which closes a player's lobby once nobody is in it
+            using (ClientWebSocket ada = await Connect(server, Guest("Ada", create: true)))
+                await Expect(ada, "joined");
+            await Task.Delay(1000);
+            JsonNode listed = Assert.Single((await Admin(http, HttpMethod.Get, "/api/admin/rooms")).answer["rooms"]!.AsArray())!;
+            Assert.Equal(code, (string?)listed["code"]);
+            Assert.True((bool)listed["admin"]!);
+            Assert.True((bool)listed["public"]!);
+            Assert.Empty(listed["members"]!.AsArray());
+            Assert.Null(listed["host"]);
+
+            // The first who comes hosts it, with the admin's settings
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            JsonNode room = await Expect(bo, "room");
+            Assert.Equal((string?)room["you"], (string?)room["host"]);
+            Assert.True((bool)room["public"]!);
+            Assert.Equal("medium", (string?)room["bots"]);
+            Assert.Equal(30, (int?)room["decisionTime"]);
+            Assert.Equal(2026u, (uint?)room["map"]!["seed"]);
+            Assert.True((bool)room["map"]!["centerDesert"]!);
+        }
+
+        [Fact]
+        public async Task AnAdminStartsAGameWithBotsOnlyWhichAHostCannot()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config());
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+
+            // Opened and started at once: every seat the room's bot, and the game runs
+            (HttpStatusCode status, JsonNode made) = await Admin(http, HttpMethod.Post, "/api/admin/rooms/create", new JsonObject { ["bots"] = "easy", ["start"] = true });
+            Assert.Equal(HttpStatusCode.OK, status);
+            string code = (string)made["code"]!;
+            Match game = server.Rooms!.MatchOf(code)!;
+            Assert.Equal([SeatKind.PIMCEasy, SeatKind.PIMCEasy, SeatKind.PIMCEasy, SeatKind.PIMCEasy], game.Seats);
+            await WaitFor(() => game.Record.History.Count > 0);
+            // Once only, and only a room there is
+            Assert.Equal(HttpStatusCode.BadRequest, (await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{code}/start")).status);
+            Assert.Equal(HttpStatusCode.NotFound, (await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{(code == "22222" ? "33333" : "22222")}/start")).status);
+
+            // A player's lobby where the host only watches: the host can't start it, an admin can
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string lobby = (string)(await Expect(ada, "joined"))["code"]!;
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["seats"]!.AsArray().All(s => s == null));
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            Assert.Equal("Somebody needs to take a seat first.", (string?)(await Expect(ada, "error"))["message"]);
+            Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, $"/api/admin/rooms/{lobby}/start")).status);
+            await Expect(ada, "room", r => (string?)r["phase"] == "playing");
+            Assert.Equal([SeatKind.PIMCEasy, SeatKind.PIMCEasy, SeatKind.PIMCEasy, SeatKind.PIMCEasy], server.Rooms.MatchOf(lobby)!.Seats);
+        }
+
+        [Fact]
+        public async Task PublicLobbiesAreListedWithoutNamesWhileANewcomerCanTakeASeat()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), publicList: TimeSpan.Zero);
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            async Task<JsonArray> Listed() => JsonNode.Parse(await http.GetStringAsync("/api/rooms/public"))!["games"]!.AsArray();
+
+            using ClientWebSocket ada = await Connect(server, Guest("Adelheid", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            Assert.False((bool)(await Expect(ada, "room"))["public"]!);
+            Assert.Empty(await Listed());
+
+            // Only the host makes it public
+            using ClientWebSocket bo = await Connect(server, Guest("Bonifaz", room: code));
+            await Expect(bo, "joined");
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = true });
+            Assert.Equal("Only the host can do that.", (string?)(await Expect(bo, "error"))["message"]);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = "yes" });
+            Assert.Equal("Public is on or off.", (string?)(await Expect(ada, "error"))["message"]);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = true });
+            await Expect(bo, "room", r => (bool)r["public"]!);
+
+            // Listed: its code, how many sit, the bots, the decision time and the map, never a name
+            string text = await http.GetStringAsync("/api/rooms/public");
+            Assert.DoesNotContain("Adelheid", text);
+            Assert.DoesNotContain("Bonifaz", text);
+            JsonNode game = Assert.Single(JsonNode.Parse(text)!["games"]!.AsArray())!;
+            Assert.Equal(code, (string?)game["code"]);
+            Assert.Equal(2, (int?)game["seated"]);
+            Assert.Equal("easy", (string?)game["bots"]);
+            Assert.Equal(0, (int?)game["decisionTime"]);
+            Assert.NotNull(game["map"]!["seed"]);
+
+            // Locked it isn't listed, unlocked it is again
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "lock" });
+            await Expect(ada, "room", r => (bool)r["locked"]!);
+            Assert.Empty(await Listed());
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "unlock" });
+            await Expect(ada, "room", r => !(bool)r["locked"]!);
+            Assert.Single(await Listed());
+
+            // With every seat taken it isn't listed, with one free again it is
+            using ClientWebSocket cy = await Connect(server, Guest("Cyprian", room: code));
+            using ClientWebSocket dee = await Connect(server, Guest("Dietlinde", room: code));
+            await Expect(dee, "room", r => r["seats"]!.AsArray().All(s => s != null));
+            Assert.Empty(await Listed());
+            await Send(dee, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["seats"]!.AsArray().Count(s => s != null) == 3);
+            Assert.Equal(3, (int?)Assert.Single(await Listed())!["seated"]);
+
+            // Neither once its game runs, nor once the host made it private again
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "room", r => (string?)r["phase"] == "playing");
+            Assert.Empty(await Listed());
+            using ClientWebSocket eve = await Connect(server, Guest("Eve", create: true));
+            await Expect(eve, "joined");
+            await Send(eve, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = true });
+            await Expect(eve, "room", r => (bool)r["public"]!);
+            Assert.Single(await Listed());
+            await Send(eve, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = false });
+            await Expect(eve, "room", r => !(bool)r["public"]!);
+            Assert.Empty(await Listed());
+        }
+
+        [Fact]
+        public async Task ThePublicListIsKeptForAWhileSoAskingOftenCostsLittle()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), publicList: TimeSpan.FromMinutes(10));
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            HttpResponseMessage first = await http.GetAsync("/api/rooms/public");
+            Assert.Equal("application/json", first.Content.Headers.ContentType?.MediaType);
+            Assert.Empty(JsonNode.Parse(await first.Content.ReadAsStringAsync())!["games"]!.AsArray());
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            await Expect(ada, "joined");
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "public", ["on"] = true });
+            await Expect(ada, "room", r => (bool)r["public"]!);
+            // The list of a moment ago, not asked anew
+            Assert.Empty(JsonNode.Parse(await http.GetStringAsync("/api/rooms/public"))!["games"]!.AsArray());
+            // Only GET
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, (await http.PostAsync("/api/rooms/public", new StringContent("{}"))).StatusCode);
         }
         #endregion
 

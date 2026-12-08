@@ -43,5 +43,10 @@ namespace Simulation
             string? code = text?.Trim().ToUpperInvariant();
             return code is { Length: Length } && code.All(c => Alphabet.Contains(c)) ? code : null;
         }
+
+        /// <summary>
+        /// A text that shows a room's code (its title, its link), with the code as stars while it is hidden (on a stream)
+        /// </summary>
+        public static string Mask(string text, string code, bool hidden) => hidden && code.Length > 0 ? text.Replace(code, new string('*', code.Length)) : text;
     }
 }

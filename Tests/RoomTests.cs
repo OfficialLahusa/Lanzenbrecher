@@ -509,5 +509,58 @@ namespace Tests
             Assert.Equal((false, (double?)null), playing.CheckStale(T0.AddHours(3).AddMinutes(20), waiting: true, after, warning));
             Assert.True(playing.CheckStale(T0.AddHours(3).AddMinutes(30).AddSeconds(1), waiting: true, after, warning).close);
         }
+
+        [Fact]
+        public void AnAdminsRoomHasNobodyUntilTheFirstWhoComesHostsIt()
+        {
+            Room room = new("K7QX4", null, SeatKind.PIMCEasy, Rules, T0, (7, true), admin: true, isPublic: true, decisionSeconds: 30);
+            Assert.True(room.AdminMade);
+            Assert.True(room.Public);
+            Assert.Equal(30, room.DecisionSeconds);
+            Assert.Equal((7u, true), (room.MapSeed, room.CenterDesert));
+            Assert.Empty(room.Members);
+            Assert.Null(room.HostId);
+            RoomMember ada = Arrive(room, "guest:a", "Ada");
+            Assert.Equal(ada.Id, room.HostId);
+            // A player's room is neither, and a decision time that isn't offered is refused at once
+            Assert.False(NewRoom().AdminMade);
+            Assert.False(NewRoom().Public);
+            Assert.Throws<ArgumentException>(() => new Room("K7QX4", null, SeatKind.PIMCEasy, Rules, T0, decisionSeconds: 7));
+        }
+
+        [Fact]
+        public void OnlyTheHostMakesTheGamePublic()
+        {
+            Room room = NewRoom();
+            RoomMember ada = Arrive(room, "guest:a", "Ada"), bo = Arrive(room, "guest:b", "Bo");
+            int version = room.Version;
+            Assert.Equal("Only the host can do that.", room.SetPublic(bo.Id, true));
+            Assert.False(room.Public);
+            Assert.Equal(version, room.Version);
+            Assert.Null(room.SetPublic(ada.Id, true));
+            Assert.True(room.Public);
+            Assert.True(room.Version > version);
+            Assert.Null(room.SetPublic(ada.Id, false));
+            Assert.False(room.Public);
+        }
+
+        [Fact]
+        public void AnAdminStartsAGameWithNobodySeatedWhereTheHostCannot()
+        {
+            Room room = NewRoom();
+            RoomMember ada = Arrive(room, "guest:a", "Ada");
+            Assert.Null(room.Watch(ada.Id));
+            Assert.Equal("Somebody needs to take a seat first.", room.Start(ada.Id).refusal);
+            Assert.Equal(RoomPhase.Lobby, room.Phase);
+            (SeatKind[]? seats, string? refusal) = room.StartByAdmin();
+            Assert.Null(refusal);
+            Assert.Equal([SeatKind.PIMCMedium, SeatKind.PIMCMedium, SeatKind.PIMCMedium, SeatKind.PIMCMedium], seats);
+            Assert.Equal(RoomPhase.Playing, room.Phase);
+            Assert.Equal("The game is already running.", room.StartByAdmin().refusal);
+            // Players who sit play their seats in an admin's start too
+            Room seated = NewRoom();
+            Arrive(seated, "guest:a", "Ada");
+            Assert.Equal([SeatKind.Human, SeatKind.PIMCMedium, SeatKind.PIMCMedium, SeatKind.PIMCMedium], seated.StartByAdmin().seats);
+        }
 }
 }

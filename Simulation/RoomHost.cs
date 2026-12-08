@@ -24,6 +24,8 @@ namespace Simulation
         // The match log's folder in place of the configuration's, and how often a running game is saved
         public string? MatchLogDirectory { get; init; }
         public TimeSpan? CheckpointInterval { get; init; }
+        // How long the public list is kept before it is made anew
+        public TimeSpan? PublicListCache { get; init; }
     }
 
     /// <summary>
@@ -36,7 +38,9 @@ namespace Simulation
     ///
     /// The server is public, so a visitor gets only so much of it: rooms per address (an IPv6 address with its /64),
     /// connections per address, pages per member, messages per second and answers waiting to be sent, before the page is
-    /// refused or closed. A lobby nobody is in closes after the lobby's grace, so rooms can't be held without being there.
+    /// refused or closed. A lobby nobody is in closes after the lobby's grace, so rooms can't be held without being there
+    /// (a room an admin opened excepted: it waits for its players, or its bots play, until nothing happened for a while). A
+    /// host may list the lobby on the start pages (public), which shows its code and settings but no names.
     /// </summary>
     public sealed partial class RoomHost : IAsyncDisposable
     {
@@ -165,6 +169,9 @@ namespace Simulation
         private readonly MatchLog? _log;
         private readonly TimeSpan _checkpoint;
         private DateTime _pruned;
+        // The public games' list as last made, and when: anyone may ask for it, so it is made at most so often
+        private readonly TimeSpan _publicCache;
+        private (string json, DateTime at)? _publicList;
 
         internal RoomHost(ServerConfig server, LoginThrottle throttle, RoomHostOptions? options, Action? save = null, string? matchLog = null)
         {
@@ -184,6 +191,7 @@ namespace Simulation
             }
             _newMatch = options?.NewMatch is Func<SeatKind[], Match> make ? (seats, _) => make(seats) : NewMatch;
             _checkpoint = options?.CheckpointInterval ?? TimeSpan.FromSeconds(30);
+            _publicCache = options?.PublicListCache ?? TimeSpan.FromSeconds(2);
             _trim = options?.Trim ?? (() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
             _trimInterval = options?.TrimInterval ?? TimeSpan.FromMinutes(5);
             if ((options?.MatchLogDirectory ?? matchLog) is string folder)
@@ -507,12 +515,15 @@ namespace Simulation
             return ((uint)seed, centerDesert);
         }
 
-        private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now, (uint seed, bool centerDesert)? map = null)
+        private Entry? CreateLocked(string? instance, IPAddress? creator, DateTime now, (uint seed, bool centerDesert)? map = null, AdminGame? admin = null)
         {
             if (_disposed || _rooms.Count >= _config.MaxRooms) return null;
             string code;
             do code = RoomCodes.New(); while (_rooms.ContainsKey(code));
-            Entry entry = new(new Room(code, instance, Allowed(_config.DefaultBots), _rules, now, map), creator, now);
+            Room room = admin is AdminGame made
+                ? new Room(code, null, made.Bots, _rules, now, made.Map, admin: true, isPublic: made.Public, decisionSeconds: made.DecisionSeconds)
+                : new Room(code, instance, Allowed(_config.DefaultBots), _rules, now, map);
+            Entry entry = new(room, creator, now);
             _rooms[code] = entry;
             if (instance != null)
             {
@@ -904,6 +915,7 @@ namespace Simulation
                 "time" => message["seconds"] is JsonValue time && time.TryGetValue(out int seconds) ? room.SetDecisionTime(member.Id, seconds) : "There is no such decision time.",
                 // Anyone keeps a quiet room open (its notice that it closes asks for it)
                 "keep" => room.Members.Any(m => m.Id == member.Id) ? null : "You aren't in this game.",
+                "public" => message["on"] is JsonValue on && on.TryGetValue(out bool listed) ? room.SetPublic(member.Id, listed) : "Public is on or off.",
                 "lock" => room.SetLocked(member.Id, true),
                 "unlock" => room.SetLocked(member.Id, false),
                 "kick" => Kick(entry, member, Text(message["member"])),
@@ -933,10 +945,12 @@ namespace Simulation
             return refusal;
         }
 
-        private string? Start(Entry entry, RoomMember member)
+        private string? Start(Entry entry, RoomMember member) => _config.Paused ? PausedRefusal : StartGame(entry, entry.Room.Start(member.Id));
+
+        // The game of a start the room allowed: its match made with the seats it gave (or its refusal passed on)
+        private string? StartGame(Entry entry, (SeatKind[]? seats, string? refusal) start)
         {
-            if (_config.Paused) return PausedRefusal;
-            (SeatKind[]? seats, string? refusal) = entry.Room.Start(member.Id);
+            (SeatKind[]? seats, string? refusal) = start;
             if (seats == null) return refusal;
             // A level an admin switched off just now goes as everywhere else
             seats = [.. seats.Select(s => Room.BotLevels.Contains(s) ? Allowed(s) : s)];
@@ -1077,6 +1091,7 @@ namespace Simulation
                 ["botLevels"] = new JsonArray([.. _config.BotLevels.Select(l => (JsonNode)LevelName(l))]),
                 ["paused"] = _config.Paused,
                 ["locked"] = room.Locked,
+                ["public"] = room.Public,
                 ["discord"] = room.InstanceId != null,
                 ["map"] = new JsonObject { ["seed"] = room.MapSeed, ["centerDesert"] = room.CenterDesert },
                 // The decision time (seconds, 0 for no limit)
@@ -1174,8 +1189,9 @@ namespace Simulation
                         Checkpoint(entry, now);
                         // A lobby nobody is in goes after the lobby's grace, a game after the idle time (its players may come
                         // back)
+                        // (not a room an admin opened, which waits for its players or plays with bots only)
                         TimeSpan idle = entry.Room.Phase == RoomPhase.Lobby ? _rules.LobbyGrace : TimeSpan.FromMinutes(_config.IdleMinutes);
-                        if (Close(entry, null, ifIdle: (now, idle))) continue;
+                        if (!entry.Room.AdminMade && Close(entry, null, ifIdle: (now, idle))) continue;
                         // A room without a game (its lobby, or its game ended) closes after a while without anything happening,
                         // saying so a few minutes before
                         bool withoutGame = entry.Room.Phase == RoomPhase.Lobby || match?.HasEnded == true;
@@ -1275,6 +1291,8 @@ namespace Simulation
                     ["discord"] = room.InstanceId != null,
                     ["bots"] = LevelName(room.Bots),
                     ["locked"] = room.Locked,
+                    ["public"] = room.Public,
+                    ["admin"] = room.AdminMade,
                     ["host"] = room.HostId,
                     ["members"] = new JsonArray([.. room.Members.Select(m => (JsonNode)new JsonObject
                     {
@@ -1360,6 +1378,109 @@ namespace Simulation
             }
             return null;
         }
+
+        // An admin's new game: its bots, map, decision time and whether it is listed
+        private sealed record AdminGame(SeatKind Bots, (uint seed, bool centerDesert)? Map, int DecisionSeconds, bool Public);
+
+        /// <summary>
+        /// Opens a game for an admin, with nobody in it ({"public": true, "bots": "easy", "map": {"seed": 7, "centerDesert":
+        /// true}, "decisionTime": 30, "start": true}, each optional): its code, or why it was refused (as for a bad request).
+        /// Started, its seats are all the room's bots. Also while new games are paused, which keeps only the players' out
+        /// </summary>
+        public (string? code, string? refusal) CreateByAdmin(JsonNode? request)
+        {
+            if (request is not JsonObject body) return (null, "Send the game as a JSON object.");
+            SeatKind bots = Allowed(_config.DefaultBots);
+            if (body["bots"] is JsonNode level)
+            {
+                int index = Array.IndexOf(LevelNames, Text(level));
+                if (index < 0) return (null, "There is no such bot.");
+                if (!_config.BotLevels.Contains(Room.BotLevels[index])) return (null, "That bot level is switched off right now.");
+                bots = Room.BotLevels[index];
+            }
+            (uint seed, bool centerDesert)? map = null;
+            if (body["map"] is JsonNode chosen)
+            {
+                if (ParseMap(chosen) is not (uint, bool) parsed) return (null, SeedRefusal);
+                map = parsed;
+            }
+            int seconds = 0;
+            if (body["decisionTime"] is JsonNode time && (time is not JsonValue value || !value.TryGetValue(out seconds) || !Room.DecisionTimes.Contains(seconds)))
+                return (null, "There is no such decision time.");
+            bool listed = false, start = false;
+            if (body["public"] is JsonNode publicFlag && (publicFlag is not JsonValue p || !p.TryGetValue(out listed))) return (null, "public is true or false.");
+            if (body["start"] is JsonNode startFlag && (startFlag is not JsonValue s || !s.TryGetValue(out start))) return (null, "start is true or false.");
+            Entry? created;
+            lock (_lock) created = CreateLocked(null, null, DateTime.UtcNow, admin: new AdminGame(bots, map, seconds, listed));
+            if (created == null) return (null, "All tables are taken right now.");
+            if (start && StartByAdmin(created.Room.Code) is (_, string refusal)) return (created.Room.Code, refusal);
+            return (created.Room.Code, null);
+        }
+
+        /// <summary>
+        /// An admin starts a room's game, also with nobody seated (the room's bots then play every seat): whether there was such
+        /// a room, and why the start was refused
+        /// </summary>
+        public (bool found, string? refusal) StartByAdmin(string code)
+        {
+            Entry? entry;
+            lock (_lock) _rooms.TryGetValue(code, out entry);
+            if (entry == null) return (false, null);
+            string? refusal;
+            entry.Gate.Wait();
+            try
+            {
+                refusal = StartGame(entry, entry.Room.StartByAdmin());
+            }
+            finally
+            {
+                entry.Gate.Release();
+            }
+            if (refusal == null)
+            {
+                entry.Room.Touch(DateTime.UtcNow);
+                Signal(entry);
+            }
+            return (true, refusal);
+        }
+
+        /// <summary>
+        /// The public games a newcomer can take a seat in (listed, in their lobby, not locked, a seat free), oldest first, as
+        /// anyone may see them: code, how many sit, bots, decision time and map, never a name. Kept for a moment, so many
+        /// pages asking cost little
+        /// </summary>
+        public string PublicGames()
+        {
+            DateTime now = DateTime.UtcNow;
+            lock (_lock)
+            {
+                if (_publicList is (string json, DateTime at) && now - at < _publicCache) return json;
+            }
+            List<Entry> entries;
+            lock (_lock) entries = [.. _rooms.Values.OrderBy(e => e.Created)];
+            JsonArray games = [];
+            foreach (Entry entry in entries)
+            {
+                Room room = entry.Room;
+                if (!room.Public || room.Locked || room.Phase != RoomPhase.Lobby) continue;
+                int seated = room.Members.Count(m => m.Seat != null);
+                if (seated >= Room.SeatCount) continue;
+                games.Add(new JsonObject
+                {
+                    ["code"] = room.Code,
+                    ["seated"] = seated,
+                    ["bots"] = LevelName(room.Bots),
+                    ["decisionTime"] = room.DecisionSeconds,
+                    ["map"] = new JsonObject { ["seed"] = room.MapSeed, ["centerDesert"] = room.CenterDesert },
+                });
+                if (games.Count >= MaxPublicGames) break;
+            }
+            string made = new JsonObject { ["games"] = games }.ToJsonString();
+            lock (_lock) _publicList = (made, now);
+            return made;
+        }
+
+        private const int MaxPublicGames = 20;
 
         /// <summary>
         /// Closes the rooms still in their lobby, or all of them (running games too). How many closed

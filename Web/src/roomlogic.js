@@ -68,6 +68,17 @@ export function staleNotice(room, receivedAt, now) {
 // The decision times a host may set, with their labels (Room.DecisionTimes)
 export const decisionLabels = [[0, "No limit"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]];
 
+// A room's code and link while the code is hidden (the setting the network chip's click toggles): its characters as stars
+export const maskedCode = (code, hidden) => (hidden ? "*".repeat(code.length) : code);
+export const maskedLink = (link, code, hidden) => (hidden && link.endsWith(code) ? link.slice(0, link.length - code.length) + maskedCode(code, true) : link);
+
+// A public game on the start page: how many sit, its bots and its decision time (the server sends no names)
+export function openGameText(game) {
+  const time = decisionLabels.find(([seconds]) => seconds === (game.decisionTime ?? 0))?.[1] ?? "No limit";
+  const seated = game.seated > 0 ? `${game.seated} of 4 seats taken.` : "Nobody sits yet.";
+  return `${seated} Bots: ${levelLabel(game.bots)}. Decision time: ${time}.`;
+}
+
 // The network chip's text with a room's code hidden: "Game #K3TSD" as "Game #*****"
 export const chipText = (network, hidden) => (hidden ? network.replace(/#(\S+)/, (_, code) => `#${"*".repeat(code.length)}`) : network);
 

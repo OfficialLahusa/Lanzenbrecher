@@ -18,6 +18,9 @@ namespace Client
         // Cards flying between the board, the hands and the bank
         public bool Particles { get; set; } = true;
 
+        // A room's code as stars wherever the client shows it (on a stream), as the page's setting
+        public bool HideCode { get; set; }
+
         // Pause between two agent moves in a local game, in seconds, so they can be followed
         public float BotPace { get; set; } = 0.6f;
 

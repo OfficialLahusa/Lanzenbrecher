@@ -76,6 +76,7 @@ namespace Client
                     Option("--fingerprint"));
             if (Option("--online") is string online) gameScreen.OnlineFromCommandLine(online, Option("--code"), Option("--name"));
             if (args.Contains("--network")) gameScreen.ShowNetworkWindow();
+            if (Option("--online-server") is string onlineServer) gameScreen.UseOnlineServer(onlineServer);
             if (args.Contains("--menu")) gameScreen.ShowMenuPage(Option("--menu"));
             if (Option("--view") is string view) gameScreen.SetSpectateView(view);
             if (Option("--log-tab") is string logTab) gameScreen.ShowLogTabFromCommandLine(logTab);

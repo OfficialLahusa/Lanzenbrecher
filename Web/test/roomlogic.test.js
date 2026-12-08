@@ -3,7 +3,22 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText } from "../src/roomlogic.js";
+
+test("a hidden code shows as many stars, in the lobby's title and at the end of its link", () => {
+  assert.equal(maskedCode("K7QX4", true), "*****");
+  assert.equal(maskedCode("K7QX4", false), "K7QX4");
+  assert.equal(maskedLink("https://play.lanzenbrecher.de/K7QX4", "K7QX4", true), "https://play.lanzenbrecher.de/*****");
+  assert.equal(maskedLink("https://play.lanzenbrecher.de/K7QX4", "K7QX4", false), "https://play.lanzenbrecher.de/K7QX4");
+  // A link that doesn't end in the code stays as it is (nothing else of it is a secret)
+  assert.equal(maskedLink("https://play.lanzenbrecher.de/", "K7QX4", true), "https://play.lanzenbrecher.de/");
+});
+
+test("an open game on the start page reads how many sit, its bots and its decision time, never a name", () => {
+  assert.equal(openGameText({ code: "K7QX4", seated: 1, bots: "easy", decisionTime: 0 }), "1 of 4 seats taken. Bots: Easy. Decision time: No limit.");
+  assert.equal(openGameText({ code: "K7QX4", seated: 3, bots: "hard", decisionTime: 60 }), "3 of 4 seats taken. Bots: Hard. Decision time: 1 min.");
+  assert.equal(openGameText({ code: "K7QX4", seated: 0, bots: "medium", decisionTime: 15 }), "Nobody sits yet. Bots: Medium. Decision time: 15 s.");
+});
 
 test("the rooms' art lies in the server's img folder, reached through Discord's proxy in the activity", () => {
   assert.deepEqual(roomArt(false), { board: "/img/board.webp", emblem: "/img/emblem.png" });

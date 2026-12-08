@@ -101,17 +101,37 @@ namespace Simulation
         public string? HostId { get; private set; }
 
         /// <summary>
+        /// Listed on the start pages while a newcomer can take a seat in its lobby (the host's choice, or the admin's who
+        /// opened it)
+        /// </summary>
+        public bool Public { get; private set; }
+
+        /// <summary>
+        /// Opened by an admin, with nobody in it at first: the first who comes hosts it, it doesn't close for being empty, and
+        /// an admin may start it with bots only
+        /// </summary>
+        public bool AdminMade { get; }
+
+        /// <summary>
         /// Counts the changes, so a page gets a new lobby view only when something changed
         /// </summary>
         public int Version { get; private set; }
 
         /// <param name="map">The map chosen before the room opened, or null for a random seed</param>
-        public Room(string code, string? instanceId, SeatKind bots, RoomRules rules, DateTime now, (uint seed, bool centerDesert)? map = null)
+        /// <param name="admin">Opened by an admin (AdminMade)</param>
+        /// <param name="isPublic">Listed from the start (Public)</param>
+        /// <param name="decisionSeconds">The decision time from the start, one of DecisionTimes</param>
+        public Room(string code, string? instanceId, SeatKind bots, RoomRules rules, DateTime now, (uint seed, bool centerDesert)? map = null,
+            bool admin = false, bool isPublic = false, int decisionSeconds = 0)
         {
             if (!BotLevels.Contains(bots)) throw new ArgumentException($"{bots} is no bot a room can have.", nameof(bots));
+            if (!DecisionTimes.Contains(decisionSeconds)) throw new ArgumentException($"{decisionSeconds} s is no decision time a room can have.", nameof(decisionSeconds));
             Code = code;
             InstanceId = instanceId;
             Bots = bots;
+            AdminMade = admin;
+            Public = isPublic;
+            DecisionSeconds = decisionSeconds;
             (MapSeed, CenterDesert) = map ?? (BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)), false);
             _rules = rules;
             _emptySince = now;
@@ -278,6 +298,20 @@ namespace Simulation
             }
         }
 
+        /// <summary>
+        /// The host lists the game on the start pages, or not any more
+        /// </summary>
+        public string? SetPublic(string memberId, bool listed)
+        {
+            lock (_lock)
+            {
+                if (HostOnly(memberId) is string refusal) return refusal;
+                Public = listed;
+                Version++;
+                return null;
+            }
+        }
+
         public string? SetLocked(string memberId, bool locked)
         {
             lock (_lock)
@@ -314,13 +348,26 @@ namespace Simulation
             lock (_lock)
             {
                 if (HostOnly(memberId) is string refusal) return (null, refusal);
-                if (Phase != RoomPhase.Lobby) return (null, "The game is already running.");
-                if (!_members.Any(m => m.Seat != null)) return (null, "Somebody needs to take a seat first.");
-                Phase = RoomPhase.Playing;
-                foreach (RoomMember m in _members) m.BotStandsIn = false;
-                Version++;
-                return (SeatsLocked(_ => true), null);
+                if (Phase == RoomPhase.Lobby && !_members.Any(m => m.Seat != null)) return (null, "Somebody needs to take a seat first.");
+                return StartLocked();
             }
+        }
+
+        /// <summary>
+        /// An admin starts the game, also with nobody seated (bots only): the seats with a member are played by them
+        /// </summary>
+        public (SeatKind[]? seats, string? refusal) StartByAdmin()
+        {
+            lock (_lock) return StartLocked();
+        }
+
+        private (SeatKind[]? seats, string? refusal) StartLocked()
+        {
+            if (Phase != RoomPhase.Lobby) return (null, "The game is already running.");
+            Phase = RoomPhase.Playing;
+            foreach (RoomMember m in _members) m.BotStandsIn = false;
+            Version++;
+            return (SeatsLocked(_ => true), null);
         }
 
         /// <summary>

@@ -20,12 +20,57 @@ namespace Simulation
     public sealed record RoomPerson(string Member, string Name, bool Connected, bool Discord, double? GoneFor, bool BotPlays);
 
     /// <summary>
+    /// A public game with a free seat as the server lists it (RoomHost.PublicGames): its code, how many sit, its bots and its
+    /// decision time, no names
+    /// </summary>
+    public sealed record OpenGame(string Code, int Seated, string Bots, int DecisionTime)
+    {
+        private static readonly (int seconds, string label)[] DecisionLabels = [(0, "No limit"), (15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
+
+        /// <summary>
+        /// Its line as the page has it (roomlogic.js openGameText)
+        /// </summary>
+        public string Text
+        {
+            get
+            {
+                string seated = Seated > 0 ? $"{Seated} of 4 seats taken." : "Nobody sits yet.";
+                string bots = Bots.Length > 0 ? char.ToUpperInvariant(Bots[0]) + Bots[1..] : Bots;
+                string time = DecisionLabels.FirstOrDefault(d => d.seconds == DecisionTime).label ?? "No limit";
+                return $"{seated} Bots: {bots}. Decision time: {time}.";
+            }
+        }
+
+        /// <summary>
+        /// The games of the server's answer, leaving out what isn't one; none for an answer that can't be read
+        /// </summary>
+        public static List<OpenGame> ParseList(string json)
+        {
+            List<OpenGame> games = [];
+            try
+            {
+                if (JsonNode.Parse(json)?["games"] is not JsonArray list) return games;
+                foreach (JsonNode? game in list)
+                {
+                    if (game is not JsonObject g || RoomCodes.Normalize((string?)g["code"]) is not string code) continue;
+                    games.Add(new OpenGame(code, (int?)g["seated"] ?? 0, (string?)g["bots"] ?? "", (int?)g["decisionTime"] ?? 0));
+                }
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException)
+            {
+                games.Clear();
+            }
+            return games;
+        }
+    }
+
+    /// <summary>
     /// A room's view (RoomHost.RoomView) and the lobby's rules as the page has them (roomlogic.js lobbyModel): who may take
     /// which seat, remove whom, watch and start, and the lobby's line of status
     /// </summary>
     public sealed record RoomInfo(string Code, string Link, bool Playing, string You, string? Host, string Bots, string[] BotLevels, bool Paused, bool Locked,
         bool Discord, RoomPerson?[] Seats, RoomPerson[] Watchers, double TurnGrace, double GameGrace, uint? MapSeed = null, bool CenterDesert = false,
-        int DecisionTime = 0, double? ClosesIn = null)
+        int DecisionTime = 0, double? ClosesIn = null, bool Public = false)
     {
         /// <summary>
         /// When this view came, by this computer's clock (a quiet room's notice counts down from there)
@@ -50,7 +95,8 @@ namespace Simulation
                 (string?)json["bots"] ?? "", [.. json["botLevels"]?.AsArray().Select(l => (string)l!) ?? []], (bool?)json["paused"] ?? false, (bool?)json["locked"] ?? false,
                 (bool?)json["discord"] ?? false, [.. json["seats"]!.AsArray().Select(s => s == null ? null : Person(s))],
                 [.. json["watchers"]?.AsArray().Select(w => Person(w!)) ?? []], (double?)json["graces"]?["turn"] ?? 0, (double?)json["graces"]?["game"] ?? 0,
-                (uint?)json["map"]?["seed"], (bool?)json["map"]?["centerDesert"] ?? false, (int?)json["decisionTime"] ?? 0, (double?)json["closesIn"]);
+                (uint?)json["map"]?["seed"], (bool?)json["map"]?["centerDesert"] ?? false, (int?)json["decisionTime"] ?? 0, (double?)json["closesIn"],
+                (bool?)json["public"] ?? false);
         }
 
         public bool IsHost => Host == You;
@@ -159,6 +205,33 @@ namespace Simulation
         /// name without a port, ws:// for an address with one or for this computer, as a scheme says otherwise) and the code
         /// (null to open a new game). An invite link names its own server. Or why the text can't be read.
         /// </summary>
+        /// <summary>
+        /// Where the server of a room connection lists its open games (http or https as the connection is plain or encrypted)
+        /// </summary>
+        public static Uri PublicGamesUri(Uri room)
+        {
+            UriBuilder list = new(room) { Scheme = room.Scheme == "wss" ? "https" : "http", Path = "/api/rooms/public", Query = "", Fragment = "" };
+            if (room.IsDefaultPort) list.Port = -1;
+            return list.Uri;
+        }
+
+        private static readonly HttpClient ListClient = new() { Timeout = TimeSpan.FromSeconds(5) };
+
+        /// <summary>
+        /// The open games of a room connection's server; none if it doesn't answer
+        /// </summary>
+        public static async Task<List<OpenGame>> PublicGamesAsync(Uri room)
+        {
+            try
+            {
+                return OpenGame.ParseList(await ListClient.GetStringAsync(PublicGamesUri(room)));
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
+            {
+                return [];
+            }
+        }
+
         public static (Uri? Uri, string? Code, string? Error) Target(string server, string? codeOrLink)
         {
             string text = codeOrLink?.Trim() ?? "";
@@ -285,10 +358,11 @@ namespace Simulation
             if (!_outgoing.Writer.TryWrite(new JsonObject { ["type"] = "save" }.ToJsonString())) _incoming.Enqueue(new RoomRefusal("Not connected."));
         }
 
-        public void SendRoom(string what, int? seat = null, string? level = null, string? member = null, int? seconds = null)
+        public void SendRoom(string what, int? seat = null, string? level = null, string? member = null, int? seconds = null, bool? on = null)
         {
             JsonObject message = new() { ["type"] = "room", ["do"] = what };
             if (seconds != null) message["seconds"] = seconds;
+            if (on != null) message["on"] = on;
             if (seat != null) message["seat"] = seat;
             if (level != null) message["level"] = level;
             if (member != null) message["member"] = member;

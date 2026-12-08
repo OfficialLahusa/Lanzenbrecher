@@ -1,6 +1,7 @@
 // The admins' page (/admin): every room on the server, polled every two seconds from /api/admin/rooms with an admin token,
-// a button to close a room, and the server's settings to spare the machine: the bot levels players may pick, a pause of
-// new games, and closing all lobbies or all rooms. Below them the games of the match log (/api/admin/matches), newest
+// a button to close a room (and to start a lobby's game, with bots only if nobody sits), and the server's settings to spare
+// the machine: the bot levels players may pick, a pause of new games, and closing all lobbies or all rooms. A new game
+// with nobody in it opens from here too, public or not, waiting for players or started with bots only. Below them the games of the match log (/api/admin/matches), newest
 // first, each with its save file to open in the C# client and its moves. The token stays in this tab's session storage
 // only. Every name comes from a visitor, so all text is set as text, never as HTML.
 
@@ -94,13 +95,28 @@ function room(r) {
       status.textContent = error.message;
     }
   });
+  // A lobby's game started by the admin: the seated players play, the room's bots take the other seats (all of them if
+  // nobody sits)
+  const startGame = r.phase === "lobby" ? action("Start the game", async () => {
+    const seated = r.members.filter((m) => m.seat !== null).length;
+    if (!confirm(seated === 0 ? `Start game ${r.code} with bots only?` : `Start game ${r.code} for the ${seated} seated, bots on the other seats?`)) return;
+    try {
+      await call("POST", `/api/admin/rooms/${r.code}/start`);
+    } catch (error) {
+      status.className = "sub error";
+      status.textContent = error.message;
+    }
+    refresh();
+  }) : null;
   const actions = el("div", "room-actions", null, action("Join", () => open(`/${r.code}`)), action("Watch", () => open(`/${r.code}?watch`)), unseen,
-    action("Copy join link", (b) => copy(b, `${location.origin}/${r.code}`)), action("Copy watch link", (b) => copy(b, `${location.origin}/${r.code}?watch`)));
+    action("Copy join link", (b) => copy(b, `${location.origin}/${r.code}`)), action("Copy watch link", (b) => copy(b, `${location.origin}/${r.code}?watch`)), startGame);
   const head = el("div", "room-head", null, code,
     el("span", "tag", r.phase === "lobby" ? "Lobby" : "Playing"),
     el("span", "tag", `Bots: ${r.bots}`),
     r.discord ? el("span", "tag", "Discord activity") : null,
     r.locked ? el("span", "tag", "Locked") : null,
+    r.public ? el("span", "tag", "Public") : null,
+    r.admin ? el("span", "tag", "Opened by an admin") : null,
     el("span", "note", `opened ${since(r.opened)}`),
     el("span", "grow"),
     close);
@@ -311,6 +327,21 @@ document.getElementById("announce").addEventListener("submit", async (event) => 
     status.className = "sub error";
     status.textContent = error.message;
   }
+});
+// A new game with nobody in it: its bots, listed or not, waiting for players or started with bots only
+document.getElementById("create").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = { bots: document.getElementById("create-bots").value, public: document.getElementById("create-public").checked,
+    start: document.getElementById("create-start").checked };
+  try {
+    const { code } = await call("POST", "/api/admin/rooms/create", body);
+    status.className = "sub";
+    status.textContent = `Opened game ${code}${body.start ? ", started with bots only" : ""}.`;
+  } catch (error) {
+    status.className = "sub error";
+    status.textContent = error.message;
+  }
+  refresh();
 });
 document.getElementById("close-lobbies").addEventListener("click", () =>
   closeRooms("lobbies", "Close every room still in its lobby? Everyone in them is sent away. Running games go on."));

@@ -31,8 +31,21 @@ namespace Client
         private const float LobbyWidth = 560, LobbyRow = 46;
         // The lobby's chat: its lines and field, and what its section adds to the lobby's height
         private const float LobbyChatBody = 150, LobbyChat = 50 + 24 + LobbyChatBody + 16 - 62;
-        // The decision time and the map's line in the game's section
-        private const float LobbyGameExtra = 2 * 46;
+        // The decision time, the map's and the public line in the game's section
+        private const float LobbyGameExtra = 3 * 46;
+
+        // The public games of the online page's server: asked for when the page shows and every few seconds after, shown only
+        // while there are some
+        private Task<List<OpenGame>>? _openGamesLoading;
+        private string? _openGamesLoadingFor;
+        private List<OpenGame> _openGames = [];
+        private (string Server, DateTime At) _openGamesAsked = ("", DateTime.MinValue);
+        // The server field as last seen and since when, so a name being typed isn't asked letter by letter
+        private (string Server, DateTime Since) _openGamesTyped = ("", DateTime.MinValue);
+        private static readonly TimeSpan OpenGamesTypingPause = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan OpenGamesEvery = TimeSpan.FromSeconds(15);
+        private const int MaxOpenGamesShown = 5;
+        private const float OpenGameRow = 52;
         private static readonly (int seconds, string label)[] DecisionLabels = [(0, "No limit"), (15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min")];
 
         /// <summary>
@@ -110,7 +123,7 @@ namespace Client
             if (_menuOpen) CloseMenu();
             _networkError = null;
             _disconnectReason = null;
-            _eventLog.WriteLine(new ColoredStrEntry($"Joined game #{room.Code}", Color.Green));
+            _eventLog.WriteLine(new ColoredStrEntry(RoomCodes.Mask($"Joined game #{room.Code}", room.Code, _settings.HideCode), Color.Green));
         }
 
         /// <summary>
@@ -131,6 +144,12 @@ namespace Client
         }
 
         /// <summary>
+        /// The online page's server for this run only (--online-server SERVER), the settings' left as they are unless the
+        /// page is used
+        /// </summary>
+        public void UseOnlineServer(string server) => _settings.OnlineServer = server;
+
+        /// <summary>
         /// Opens a game or joins one from the command line (--online SERVER [--code CODE or LINK] [--name NAME])
         /// </summary>
         public void OnlineFromCommandLine(string server, string? code, string? name)
@@ -144,6 +163,45 @@ namespace Client
         #endregion
 
         #region Menu page
+        /// <summary>
+        /// Keeps the online page's list of open games: the last answer taken in, a new question once the server changed or a
+        /// while has passed (one at a time)
+        /// </summary>
+        private void FollowOpenGames()
+        {
+            string server = _settings.OnlineServer.Trim();
+            if (_openGamesLoading is { IsCompleted: true } done)
+            {
+                // An answer for the server still typed in, nothing for one typed over meanwhile
+                _openGames = done.IsCompletedSuccessfully && _openGamesLoadingFor == server ? done.Result : [];
+                _openGamesLoading = null;
+            }
+            // Another server typed in: the last one's games go (a Join would go to the new server)
+            if (_openGamesTyped.Server != server)
+            {
+                _openGamesTyped = (server, DateTime.UtcNow);
+                _openGames = [];
+            }
+            if (_openGamesLoading != null || DateTime.UtcNow - _openGamesTyped.Since < OpenGamesTypingPause && _openGamesAsked.At != DateTime.MinValue
+                || _openGamesAsked.Server == server && DateTime.UtcNow - _openGamesAsked.At < OpenGamesEvery) return;
+            _openGamesAsked = (server, DateTime.UtcNow);
+            if (RoomSimulation.Target(server, null) is not (Uri uri, _, null))
+            {
+                _openGames = [];
+                return;
+            }
+            _openGamesLoadingFor = server;
+            _openGamesLoading = RoomSimulation.PublicGamesAsync(uri);
+        }
+
+        // What the open games add to the online page: nothing while there are none
+        private float OpenGamesHeight()
+        {
+            FollowOpenGames();
+            int shown = Math.Min(_openGames.Count, MaxOpenGamesShown);
+            return shown == 0 ? 0 : 30 + shown * OpenGameRow;
+        }
+
         private void DrawMenuOnline(ImDrawListPtr dl, Vector2 min)
         {
             MenuHeader(dl, min, "Play online", "With friends in the browser, in Discord or in their client.");
@@ -180,6 +238,26 @@ namespace Client
             if (DrawButton(dl, "onlinejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Join" : "Joining...",
                 idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17) || enter && idle && _onlineCode.Trim().Length > 0)
                 ConnectOnline(create: false);
+
+            // The public games with a free seat, each joined with a click (only while there are some)
+            if (_openGames.Count == 0) return;
+            y += 66;
+            SectionLabel(dl, min + new Vector2(MenuLabelX, y), "OPEN GAMES");
+            y += 22;
+            foreach (OpenGame game in _openGames.Take(MaxOpenGamesShown))
+            {
+                Vector2 row = min + new Vector2(MenuLabelX, y);
+                dl.AddLine(row, row + new Vector2(MenuWidth - 2 * MenuLabelX, 0), Theme.U32(Theme.Border));
+                Theme.DrawText(dl, Theme.Bold15, row + new Vector2(0, 7), Theme.Text, $"Game #{game.Code}");
+                Theme.DrawText(dl, Theme.Regular13, row + new Vector2(0, 28), Theme.TextMuted, game.Text);
+                if (DrawButton(dl, $"opengame{game.Code}", row + new Vector2(MenuWidth - 2 * MenuLabelX - 100, 9), new Vector2(100, 34), "Join", idle,
+                    Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+                {
+                    _onlineCode = game.Code;
+                    ConnectOnline(create: false);
+                }
+                y += OpenGameRow;
+            }
         }
         #endregion
 
@@ -201,7 +279,15 @@ namespace Client
             Theme.Glow(dl, min, max, Theme.BorderLight, 16, 0.8f);
             Theme.DrawPanel(dl, min, max, Theme.BorderLight, 16, new Color(15, 33, 86, 250), 2);
 
-            Theme.DrawText(dl, Theme.Bold22, min + new Vector2(28, 22), Theme.Text, $"Game #{room.Code}");
+            // The code hidden or shown with a click (the setting's), as on the page
+            string title = RoomCodes.Mask($"Game #{room.Code}", room.Code, _settings.HideCode);
+            Theme.DrawText(dl, Theme.Bold22, min + new Vector2(28, 22), Theme.Text, title);
+            if (DrawButton(dl, "lobbyhidecode", min + new Vector2(28 + Theme.TextSize(Theme.Bold22, title).X + 14, 22), new Vector2(110, 30),
+                _settings.HideCode ? "Show code" : "Hide code", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold13))
+            {
+                _settings.HideCode = !_settings.HideCode;
+                _settingsError = _settings.Save();
+            }
             if (!lobby || info == null)
             {
                 Theme.DrawText(dl, Theme.Regular15, min + new Vector2(28, 58), Theme.TextMuted, info == null ? "Coming into the room..." : "The game is starting...");
@@ -238,7 +324,8 @@ namespace Client
             dl.RoundRectFilled(field, field + new Vector2(fieldWidth, 40), Theme.U32(Theme.PanelRaised), 8);
             dl.RoundRect(field, field + new Vector2(fieldWidth, 40), Theme.U32(Theme.Border), 8);
             dl.PushClipRect(field + new Vector2(12, 0), field + new Vector2(fieldWidth - 12, 40), true);
-            Theme.DrawText(dl, Theme.SemiBold15, new Vector2(field.X + 12, Theme.TopForBaseline(Theme.SemiBold15, Theme.OpticalBaseline(Theme.SemiBold15, field.Y + 20))), Theme.Text, info.Link);
+            Theme.DrawText(dl, Theme.SemiBold15, new Vector2(field.X + 12, Theme.TopForBaseline(Theme.SemiBold15, Theme.OpticalBaseline(Theme.SemiBold15, field.Y + 20))), Theme.Text,
+                RoomCodes.Mask(info.Link, info.Code, _settings.HideCode));
             dl.PopClipRect();
             bool copied = DateTime.UtcNow - _linkCopiedAt < TimeSpan.FromSeconds(2);
             if (DrawButton(dl, "lobbycopy", min + new Vector2(LobbyWidth - 28 - 120, y), new Vector2(120, 40), copied ? "Copied" : "Copy link", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
@@ -336,6 +423,16 @@ namespace Client
             Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Map");
             string map = info.MapSeed is uint seed ? $"Seed {seed}, desert {(info.CenterDesert ? "in the center" : "anywhere")}" : "Random";
             Theme.DrawText(dl, Theme.Regular15, min + new Vector2(150, y + 9), Theme.Text, map);
+            // Public: listed on the start pages while a seat is free (the host's to switch)
+            y += 46;
+            Theme.DrawText(dl, Theme.SemiBold15, min + new Vector2(28, y + 9), Theme.TextSoft, "Public");
+            if (info.IsHost)
+            {
+                bool listed = info.Public;
+                DrawToggle(dl, "lobbypublic", min + new Vector2(150, y + 3), "Listed on the start pages while a seat is free", ref listed);
+                if (listed != info.Public) room.SendRoom("public", on: listed);
+            }
+            else Theme.DrawText(dl, Theme.Regular15, min + new Vector2(150, y + 9), Theme.Text, info.Public ? "Yes, listed on the start pages" : "No");
 
             // The room's chat
             y += 50;

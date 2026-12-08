@@ -182,6 +182,9 @@ namespace Simulation
                 app.Map("/api/admin/rooms", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/settings", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/close", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/create", server.HandleAdminRoomsAsync);
+                app.Map("/api/admin/rooms/{code}/start", server.HandleAdminRoomsAsync);
+                app.Map("/api/rooms/public", server.HandlePublicGamesAsync);
                 app.Map("/api/admin/rooms/{code}/close", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/rooms/{code}/watch", server.HandleAdminRoomsAsync);
                 app.Map("/api/admin/announce", server.HandleAdminRoomsAsync);
@@ -404,6 +407,22 @@ namespace Simulation
                     _ => (400, new JsonObject { ["error"] = "Close which rooms: lobbies or all?" }),
                 };
             }
+            else if (HttpMethods.IsPost(context.Request.Method) && path == "/api/admin/rooms/create")
+            {
+                // A game with nobody in it, listed or not, started with bots only or waiting for players
+                (string? made, string? wrong) = _rooms!.CreateByAdmin(await ReadSmallJsonAsync(context));
+                (status, answer) = made == null ? (400, new JsonObject { ["error"] = wrong })
+                    : wrong != null ? (500, new JsonObject { ["code"] = made, ["error"] = wrong })
+                    : (200, new JsonObject { ["code"] = made, ["link"] = _rooms.Link(context.Request, made) });
+            }
+            else if (HttpMethods.IsPost(context.Request.Method) && path.EndsWith("/start", StringComparison.Ordinal) && context.Request.RouteValues["code"] is string started
+                && RoomCodes.Normalize(started) is string startCode)
+            {
+                (bool found, string? wrong) = _rooms!.StartByAdmin(startCode);
+                (status, answer) = !found ? (404, new JsonObject { ["error"] = "There is no game with this code." })
+                    : wrong != null ? (400, new JsonObject { ["error"] = wrong })
+                    : (200, new JsonObject { ["started"] = startCode });
+            }
             else if (HttpMethods.IsPost(context.Request.Method) && path.EndsWith("/watch", StringComparison.Ordinal) && context.Request.RouteValues["code"] is string watched
                 && RoomCodes.Normalize(watched) is string watchCode)
             {
@@ -424,6 +443,21 @@ namespace Simulation
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(answer.ToJsonString());
+        }
+
+        /// <summary>
+        /// The public games anyone may join (GET /api/rooms/public): codes and settings, no names, from a list kept for a moment
+        /// </summary>
+        private async Task HandlePublicGamesAsync(HttpContext context)
+        {
+            if (!HttpMethods.IsGet(context.Request.Method))
+            {
+                context.Response.StatusCode = 405;
+                return;
+            }
+            context.Response.Headers.CacheControl = "no-cache";
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(_rooms!.PublicGames());
         }
 
         /// <summary>

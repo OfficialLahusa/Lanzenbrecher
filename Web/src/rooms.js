@@ -4,7 +4,9 @@
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
-import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice } from "./roomlogic.js";
+import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice,
+  maskedCode, maskedLink, openGameText } from "./roomlogic.js";
+import { loadSettings, saveSettings } from "./settings.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat, rectToCss, Tabs } from "./chat.js";
 import { UIState } from "./input.js";
@@ -85,6 +87,12 @@ canvas[hidden] { display: none !important; }
 .rooms .controls { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
 .rooms .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; color: rgb(201, 214, 245); margin: 0; font-family: "OS Regular", system-ui, sans-serif; }
 .rooms .toggle input { width: 18px; height: 18px; accent-color: rgb(42, 91, 215); }
+.rooms .title-row { display: flex; align-items: center; gap: 12px; }
+.rooms .title-row h2 { margin: 0; }
+.rooms .open-game { display: flex; align-items: center; gap: 12px; border-top: 1px solid rgb(44, 69, 136); padding: 8px 0; }
+.rooms .open-game:first-of-type { border-top: none; }
+.rooms .open-game .what { flex: 1; min-width: 0; }
+.rooms .open-game .game-code { color: #fff; font: 16px "OS Bold", system-ui, sans-serif; letter-spacing: 1px; }
 @media (max-width: 480px) {
   .rooms .panel { padding: 18px 16px 22px; }
   .rooms .emblem { width: 72px; height: 72px; }
@@ -179,6 +187,22 @@ function button(label, onClick, className = "", disabled = false) {
 }
 
 // The browser's storage may be off (or missing in Discord's frame): then nothing is kept
+function browserStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// The room's code shown or hidden, through the game's settings once a game exists (which keep it), else kept here
+function toggleCode(ctx) {
+  UIState.hideCode = !UIState.hideCode;
+  if (UIState.settingsChanged) UIState.settingsChanged();
+  else saveSettings(browserStorage(), { ...loadSettings(browserStorage()), hideCode: UIState.hideCode });
+  showRoom(ctx);
+}
+
 function stored(key) {
   try {
     return localStorage.getItem(key);
@@ -219,6 +243,8 @@ export function startRooms(canvas, config, discord) {
   const ctx = { canvas, config, discord, root, extra, game: null, socket: null, room: null, link: null, sdk: null,
     watch: query.has("watch"), ticket: query.get("ticket") };
   ctx.art = roomArt(Boolean(discord));
+  // Whether the room's code is hidden (the game's setting, which its network chip and the lobby toggle), kept in the browser
+  UIState.hideCode = loadSettings(browserStorage()).hideCode;
   // The room's chat: a section of the lobby, a panel over the game; Enter opens it (unless something else takes the keys)
   ctx.chat = createChat((text) => send(ctx, { type: "chat", text }));
   // The map of a new game (a random seed at first), and the room's map in the lobby (the host's to change)
@@ -301,6 +327,9 @@ function showStart(ctx, message = "") {
   };
   code.addEventListener("keydown", (event) => event.key === "Enter" && join());
   const about = outLink(ctx, "What is Lanzenbrecher?", "https://lanzenbrecher.de");
+  // The public games with a free seat, shown only while there are some (asked again now and then while this page shows)
+  const open = el("div");
+  if (!ctx.discord) followOpenGames(ctx, open, name);
   screen(ctx,
     emblem(ctx, 96, "emblem"),
     el("h1", null, "Lanzenbrecher"),
@@ -312,7 +341,31 @@ function showStart(ctx, message = "") {
     el("div", "or", "or join a game"),
     el("div", "row", null, code, button("Join", join)),
     error,
+    open,
     el("div", "foot", null, about), legalLinks(ctx));
+}
+
+const OpenGamesEvery = 15000;
+
+// The open games under the start page's join row: asked for at once and every few seconds while the element is on the
+// page, nothing shown while there are none (or the server doesn't answer)
+async function followOpenGames(ctx, open, name) {
+  let games = [];
+  try {
+    const response = await fetch("/api/rooms/public", { cache: "no-store" });
+    if (response.ok) games = (await response.json()).games ?? [];
+  } catch {
+    games = [];
+  }
+  // The start page was left meanwhile
+  if (!open.isConnected) return;
+  open.replaceChildren(...(games.length === 0 ? [] : [el("div", "or", "or take a seat in an open game"),
+    ...games.map((game) => el("div", "open-game", null,
+      el("div", "what", null, el("div", "game-code", `Game #${game.code}`), el("div", "muted", openGameText(game))),
+      button("Join", () => openRoom(ctx, { type: "hello", room: game.code, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m)))))]));
+  setTimeout(() => {
+    if (open.isConnected) followOpenGames(ctx, open, name);
+  }, OpenGamesEvery);
 }
 
 // A room's link: a name, then in
@@ -590,7 +643,7 @@ function showLobby(ctx) {
   const link = el("input");
   link.readOnly = true;
   const webLink = room.link ?? ctx.link ?? "";
-  link.value = webLink;
+  link.value = maskedLink(webLink, room.code, UIState.hideCode);
   link.addEventListener("focus", () => link.select());
   const inDiscord = !ctx.discord ? discordLink(ctx.config.discordClientId, room.code) : null;
   const second = ctx.sdk ? button("Share in Discord", () => shareGame(ctx.sdk, room.code, inviteText(ctx.room)))
@@ -638,15 +691,21 @@ function showLobby(ctx) {
     lock.type = "checkbox";
     lock.checked = room.locked;
     lock.addEventListener("change", () => command(lock.checked ? "lock" : "unlock"));
+    const listed = el("input");
+    listed.type = "checkbox";
+    listed.checked = room.public === true;
+    listed.addEventListener("change", () => command("public", { on: listed.checked }));
     const times = el("span", "segments", null, ...decisionLabels.map(([seconds, label]) =>
       button(label, () => command("time", { seconds }), seconds === (room.decisionTime ?? 0) ? "active" : "")));
     controls = el("div", "controls-stack", null,
       el("div", "controls", null, el("span", "row", null, el("span", "muted", "Bots"), segments),
         el("label", "toggle", null, lock, el("span", null, "Nobody new can join"))),
-      el("div", "controls", null, el("span", "row", null, el("span", "muted", "Decision time"), times)));
+      el("div", "controls", null, el("span", "row", null, el("span", "muted", "Decision time"), times)),
+      el("div", "controls", null, el("label", "toggle", null, listed, el("span", null, "Public: listed on the start page while a seat is free"))));
   } else {
     const time = decisionLabels.find(([seconds]) => seconds === (room.decisionTime ?? 0))?.[1] ?? "No limit";
-    controls = el("div", "controls", null, el("span", "muted", `Bots: ${levelLabel(room.bots)}. Decision time: ${time}.${room.locked ? " The room is locked." : ""}`));
+    controls = el("div", "controls", null, el("span", "muted",
+      `Bots: ${levelLabel(room.bots)}. Decision time: ${time}.${room.public ? " Public game." : ""}${room.locked ? " The room is locked." : ""}`));
   }
 
   // The room's map: the host changes it here, the others see it (the same element through the lobby's redraws)
@@ -658,7 +717,9 @@ function showLobby(ctx) {
   const shell = lobbyShell(ctx);
   shell.top.replaceChildren(...[
     brand(ctx, "brand"),
-    el("h2", null, `Game #${room.code}`),
+    // The code hidden or shown with a click, as on the game's network chip
+    el("div", "title-row", null, el("h2", null, `Game #${maskedCode(room.code, UIState.hideCode)}`),
+      button(UIState.hideCode ? "Show code" : "Hide code", () => toggleCode(ctx), "small")),
     el("p", "lead", model.status),
     staleBox(ctx),
     el("div", "section", "Invite"), invite,

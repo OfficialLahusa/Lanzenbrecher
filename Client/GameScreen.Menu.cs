@@ -140,7 +140,8 @@ namespace Client
             {
                 MenuPage.Main => 140 + EmblemSpace + (_menuIsStartScreen ? 7 : 8) * 56,
                 MenuPage.Local => 534,
-                MenuPage.Online => 362,
+                MenuPage.Online => 362 + OpenGamesHeight(),
+                MenuPage.Settings => 410,
                 MenuPage.Host => 662,
                 MenuPage.Join => 486,
                 _ => 356
@@ -317,12 +318,17 @@ namespace Client
                 changed = true;
             }
 
+            bool hideCode = _settings.HideCode;
+            DrawToggle(dl, "menuhidecode", min + new Vector2(MenuLabelX, 280), "Hide the game's code", ref hideCode);
+            changed |= hideCode != _settings.HideCode;
+            _settings.HideCode = hideCode;
+
             if (_settingsError != null)
-                WrapCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 268), MenuWidth - 56, new Color(255, 120, 120), $"Could not save the settings: {_settingsError}");
+                WrapCentered(dl, Theme.Regular15, min + new Vector2(MenuWidth / 2, 322), MenuWidth - 56, new Color(255, 120, 120), $"Could not save the settings: {_settingsError}");
 
             if (changed) ApplySettings();
 
-            Vector2 back = min + new Vector2(MenuLabelX, 286);
+            Vector2 back = min + new Vector2(MenuLabelX, 340);
             if (DrawButton(dl, "menusettingsback", back, new Vector2(140, 46), "Back", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15)) MenuBack();
         }
 

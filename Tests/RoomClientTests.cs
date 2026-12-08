@@ -85,6 +85,42 @@ namespace Tests
             Assert.Equal((20.0, 60.0), (info.TurnGrace, info.GameGrace));
             Assert.False(info.Locked);
             Assert.False(info.Paused);
+            Assert.False(info.Public);
+            Assert.True(RoomInfo.Parse(Room(r => r["public"] = true)).Public);
+        }
+
+        [Theory]
+        [InlineData("wss://play.lanzenbrecher.de/room", "https://play.lanzenbrecher.de/api/rooms/public")]
+        [InlineData("ws://localhost:17099/room", "http://localhost:17099/api/rooms/public")]
+        [InlineData("wss://games.example:8443/room", "https://games.example:8443/api/rooms/public")]
+        public void TheOpenGamesComeFromTheRoomsServer(string room, string list)
+        {
+            Assert.Equal(list, RoomSimulation.PublicGamesUri(new Uri(room)).ToString());
+        }
+
+        [Fact]
+        public void TheOpenGamesAreReadWithoutNamesAndWhatIsntAGameIsLeftOut()
+        {
+            List<OpenGame> games = OpenGame.ParseList("""
+                {"games": [{"code": "K7QX4", "seated": 1, "bots": "easy", "decisionTime": 0, "map": {"seed": 7, "centerDesert": true}},
+                           {"code": "no!", "seated": 1, "bots": "easy", "decisionTime": 0},
+                           {"code": "AB2CD", "seated": 0, "bots": "hard", "decisionTime": 60}]}
+                """);
+            Assert.Equal(["K7QX4", "AB2CD"], games.Select(g => g.Code));
+            Assert.Equal("1 of 4 seats taken. Bots: Easy. Decision time: No limit.", games[0].Text);
+            Assert.Equal("Nobody sits yet. Bots: Hard. Decision time: 1 min.", games[1].Text);
+            Assert.Empty(OpenGame.ParseList("not json"));
+            Assert.Empty(OpenGame.ParseList("""{"games": 3}"""));
+            Assert.Empty(OpenGame.ParseList("[]"));
+        }
+
+        [Fact]
+        public void AHiddenCodeShowsAsManyStarsWhereverItIsShown()
+        {
+            Assert.Equal("Game #*****", RoomCodes.Mask("Game #K7QX4", "K7QX4", hidden: true));
+            Assert.Equal("https://play.lanzenbrecher.de/*****", RoomCodes.Mask("https://play.lanzenbrecher.de/K7QX4", "K7QX4", hidden: true));
+            Assert.Equal("Game #K7QX4", RoomCodes.Mask("Game #K7QX4", "K7QX4", hidden: false));
+            Assert.Equal("Local game", RoomCodes.Mask("Local game", "K7QX4", hidden: true));
         }
 
         [Fact]
