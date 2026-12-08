@@ -23,6 +23,9 @@ namespace Simulation
         private Agent[] _agents;
         private AgentRunner? _runner;
         private AnalysisRunner? _analysis;
+        // The searches of all rooms at once (Start), and whether the bots keep their trees between moves
+        private SearchGate? _gate;
+        private bool _reuseTrees = true;
 
         // The analysis of the current position, for listeners that join later
         private readonly List<MatchEvent> _analysisEvents = [];
@@ -283,12 +286,19 @@ namespace Simulation
 
         /// <summary>
         /// Lets the agents play their seats from now on, and analyzes the positions for spectators and admins unless told not
-        /// to (the public rooms, whose pages show no analysis, spare the machine the extra net and searches)
+        /// to (the public rooms, whose pages show no analysis, spare the machine the extra net and searches). A gate shared by
+        /// matches lets their bots search only so many at once, and without reuseTrees each search starts a tree of its own
+        /// instead of going on with the last one's, so a bot holds one search's tree at most (the rooms, whose trees grew
+        /// with every move otherwise)
         /// </summary>
-        public void Start(bool analysis = true)
+        public void Start(bool analysis = true, SearchGate? gate = null, bool reuseTrees = true)
         {
             lock (_lock)
             {
+                _gate = gate;
+                _reuseTrees = reuseTrees;
+                foreach (Agent agent in _agents)
+                    if (SearchOf(agent) is MCTSAgent search) search.ReuseTree = reuseTrees;
                 _runner ??= new AgentRunner(this);
                 if (analysis) _analysis ??= new AnalysisRunner(this, _valueNetAvailable);
             }
@@ -674,6 +684,7 @@ namespace Simulation
             Agent agent = Simulation.Seats.CreateAgent(_seats[seat], (sbyte)seat, Record.State, AgentSettings, _valueNetAvailable, _externalAgents,
                 gameId, _beliefs.For(seat), out string? error);
             if (error != null) Publish(new ErrorEvent(error));
+            if (SearchOf(agent) is MCTSAgent search) search.ReuseTree = _reuseTrees;
             // A player out of time: the bot only finishes the turn
             return _outOfTime[seat] != null ? new TurnFinisher(agent) : agent;
         }
@@ -770,6 +781,25 @@ namespace Simulation
         }
 
         #region For the agent runner
+        /// <summary>
+        /// The agent's turn to search, from the gate the match was started with: at once without a gate, for an agent that
+        /// doesn't search (a rule-based bot, the pass of a player out of time), and null if cancelled while waiting
+        /// </summary>
+        internal IDisposable? EnterSearch(Agent agent, GameState state, CancellationToken cancellation)
+        {
+            SearchGate? gate;
+            SeatKind kind;
+            lock (_lock) (gate, kind) = (_gate, _seats[agent.PlayerIndex]);
+            if (gate == null || SearchOf(agent) == null || agent is TurnFinisher && PassMove(state, agent.PlayerIndex) != null) return NoTurn.Instance;
+            return gate.Enter(kind, cancellation);
+        }
+
+        private sealed class NoTurn : IDisposable
+        {
+            public static readonly NoTurn Instance = new();
+            public void Dispose() { }
+        }
+
         /// <summary>
         /// Whether an agent should move now: its turn (or a human's turn with stand-ins), not paused unless it's a step, and the
         /// game not over

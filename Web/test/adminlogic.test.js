@@ -73,4 +73,6 @@ test("the moves' lines: a round header as a heading, a sentence as its colored p
 test("the server process in a line: memory, the GC's heap and its committed memory, uptime", () => {
   assert.equal(serverText({ memoryMB: 3172, gcHeapMB: 812, gcCommittedMB: 2048, uptimeMinutes: 164 }), "3.1 GB in use (GC heap 812 MB, 2.0 GB committed), up 2 h 44 min");
   assert.equal(serverText({ memoryMB: 380, gcHeapMB: 40, gcCommittedMB: 120, uptimeMinutes: 5 }), "380 MB in use (GC heap 40 MB, 120 MB committed), up 5 min");
+  // And the .NET it runs on, where the server says
+  assert.equal(serverText({ memoryMB: 380, gcHeapMB: 40, gcCommittedMB: 120, uptimeMinutes: 5, runtime: "10.0.15" }), "380 MB in use (GC heap 40 MB, 120 MB committed), up 5 min, .NET 10.0.15");
 });

@@ -5,13 +5,14 @@
 
 import { createGame, showMessage } from "./main.js";
 import { normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, CodeLength, discordLink, linkedCode, inviteText, endBar, roomArt, decisionLabels, staleNotice,
-  openGameText, lobbyCode } from "./roomlogic.js";
+  openGameText, lobbyCode, hostingNotice } from "./roomlogic.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { connectDiscord, signInWithDiscord, shareGame } from "./discord.js";
 import { createChat, opensChat, rectToCss, Tabs } from "./chat.js";
 import { UIState } from "./input.js";
 import { createMapPicker } from "./mappicker.js";
 import { randomSeed } from "./mapgen.js";
+import { roomAddress } from "./debug.js";
 
 const SeatNames = ["Blue", "Red", "Green", "Orange"];
 const SeatFill = ["rgb(0, 0, 255)", "rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(255, 165, 0)"];
@@ -303,18 +304,26 @@ function takeName(input) {
   return name;
 }
 
-// A new game, or a game's code
-function showStart(ctx, message = "") {
+// A new game, or a game's code. hosting: the code of a game the guest hosts already, when the server refused a new one for
+// it: then the page asks whether to close that game and open the new one, or to go back to it
+function showStart(ctx, message = "", hosting = null) {
   const name = nameField("room-name");
   const code = el("input", "code");
   code.maxLength = CodeLength;
   code.placeholder = "Code";
   code.autocapitalize = "characters";
   code.spellcheck = false;
-  const error = el("div", "error", message);
+  const error = el("div", "error", hosting ? hostingNotice(hosting, UIState.hideCode) : message);
+  const back = (m, h) => showStart(ctx, m, h);
+  // The game hosted already: closed for a new one (the hello names it), or joined again
+  const hosted = hosting
+    ? el("div", "row", null,
+      button("Close it, new game", () => openRoom(ctx, { type: "hello", create: true, replace: hosting, name: takeName(name), secret: guestSecret(), map: ctx.newMap }, back)),
+      button("Back to it", () => openRoom(ctx, { type: "hello", room: hosting, name: takeName(name), secret: guestSecret() }, back), "primary"))
+    : null;
   // In maintenance mode (the admins paused new games) the page says so first: no new games, joining one still works
   const maintenance = ctx.config.maintenance === true;
-  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret(), map: ctx.newMap }, (m) => showStart(ctx, m)),
+  const create = button("New game", () => openRoom(ctx, { type: "hello", create: true, name: takeName(name), secret: guestSecret(), map: ctx.newMap }, back),
     "primary wide", maintenance);
   // The map before the game opens: its seed, a random one, the desert, and the preview the page draws by itself
   const picker = createMapPicker(ctx.newMap, (map) => (ctx.newMap = map));
@@ -324,7 +333,7 @@ function showStart(ctx, message = "") {
       error.textContent = "A game's code has five letters and digits, like K7QX4.";
       return;
     }
-    openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, (m) => showStart(ctx, m));
+    openRoom(ctx, { type: "hello", room, name: takeName(name), secret: guestSecret() }, back);
   };
   code.addEventListener("keydown", (event) => event.key === "Enter" && join());
   const about = outLink(ctx, "What is Lanzenbrecher?", "https://lanzenbrecher.de");
@@ -342,6 +351,7 @@ function showStart(ctx, message = "") {
     el("div", "or", "or join a game"),
     el("div", "row", null, code, button("Join", join)),
     error,
+    hosted,
     open,
     el("div", "foot", null, about), legalLinks(ctx));
 }
@@ -439,7 +449,7 @@ function openRoom(ctx, hello, back) {
   ctx.socket = socket;
   // The room's chat starts over: its recent lines come again after the hello
   ctx.chat.clear();
-  let joined = false, reason = null;
+  let joined = false, reason = null, hosting = null;
   screen(ctx, brand(ctx), el("p", "lead center", "Connecting..."));
   socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
   socket.addEventListener("message", (event) => {
@@ -450,8 +460,11 @@ function openRoom(ctx, hello, back) {
         ctx.link = data.link;
         // The link of the room in the address bar, to share and to come back to (Discord's frame keeps its own); an admin's
         // ticket is used up, so it leaves the address
-        if (!ctx.discord && (location.pathname !== `/${data.code}` || ctx.ticket))
-          history.replaceState(null, "", `/${data.code}${ctx.ticket ? "?unseen" : ctx.watch ? "?watch" : ""}`);
+        if (!ctx.discord) {
+          // Nothing else a link brought stays in the address (debug.js): a reload comes back to the room as it is
+          const address = roomAddress(data.code, ctx);
+          if (location.pathname + location.search !== address) history.replaceState(null, "", address);
+        }
         break;
       case "room":
         // Taken: the server sends the next view only now
@@ -507,6 +520,8 @@ function openRoom(ctx, hello, back) {
         break;
       case "ErrorEvent":
         reason = data.message;
+        // A new game refused because the guest hosts one already: its code, for the start page's choice
+        hosting = normalizeCode(data.hosting ?? "") ?? null;
         break;
       case "ClosedEvent":
         reason = data.reason;
@@ -516,7 +531,7 @@ function openRoom(ctx, hello, back) {
   socket.addEventListener("close", () => {
     ctx.socket = null;
     if (!joined) {
-      back(reason ?? "The server can't be reached right now.");
+      back(reason ?? "The server can't be reached right now.", hosting);
       return;
     }
     ctx.game?.setActive(false);

@@ -83,6 +83,10 @@ export function lobbyCode(room, link, setting) {
   return { title: `Game #${maskedCode(room.code, hidden)}`, link: maskedLink(link, room.code, hidden), toggle: room.public === true ? null : setting ? "Show code" : "Hide code" };
 }
 
+// What the start page says when the server refused a new game because the guest hosts one already (its code, hidden as the
+// setting says): the page then offers to close that game for a new one, or to go back to it
+export const hostingNotice = (code, hidden) => `You already host game #${maskedCode(code, hidden)}. Closing it ends it for everyone in it.`;
+
 // A public game on the start page: how many sit, its bots and the players' decision time (the server sends no names)
 export function openGameText(game) {
   const time = decisionLabels.find(([seconds]) => seconds === (game.decisionTime ?? 0))?.[1] ?? "No limit";

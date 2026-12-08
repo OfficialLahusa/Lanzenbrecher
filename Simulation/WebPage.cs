@@ -46,16 +46,16 @@ namespace Simulation
         /// "/admin". Anything else goes on, as does a path the server maps itself ("/match" reads as a code) and a socket's
         /// handshake
         /// </summary>
-        public async Task ServeAsync(HttpContext context, Func<Task> next, RoomHost? rooms)
+        public async Task ServeAsync(HttpContext context, Func<Task> next, RoomHost? rooms, bool debug = false)
         {
             HttpRequest request = context.Request;
             string path = request.Path.Value ?? "";
             string? html = null;
             if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) && context.GetEndpoint() == null && !context.WebSockets.IsWebSocketRequest)
             {
-                if (path is "/" or "/index.html") html = Render(_index, null, rooms, request);
-                else if (path == "/admin" && _admin != null) html = Render(_admin, null, rooms, request);
-                else if (path.Length > 1 && path.IndexOf('/', 1) < 0 && RoomCodes.Normalize(path[1..]) is string code) html = Render(_index, code, rooms, request);
+                if (path is "/" or "/index.html") html = Render(_index, null, rooms, request, debug);
+                else if (path == "/admin" && _admin != null) html = Render(_admin, null, rooms, request, debug);
+                else if (path.Length > 1 && path.IndexOf('/', 1) < 0 && RoomCodes.Normalize(path[1..]) is string code) html = Render(_index, code, rooms, request, debug);
             }
             if (html == null)
             {
@@ -64,10 +64,12 @@ namespace Simulation
             }
             context.Response.ContentType = "text/html; charset=utf-8";
             context.Response.Headers.CacheControl = "no-cache";
+            // What the page may load and who may frame it (SecurityHeaders)
+            SecurityHeaders.ForPage(context, admin: path == "/admin");
             if (HttpMethods.IsGet(request.Method)) await context.Response.WriteAsync(html);
         }
 
-        private string Render(string template, string? room, RoomHost? rooms, HttpRequest request)
+        private string Render(string template, string? room, RoomHost? rooms, HttpRequest request, bool debug)
         {
             JsonObject config = new()
             {
@@ -77,6 +79,8 @@ namespace Simulation
                 ["discordClientId"] = rooms?.DiscordClientId,
                 ["maintenance"] = rooms?.Paused == true,
             };
+            // The page's switches for tests on a test server (ServerConfig.WebDebug), only when on
+            if (debug) config["debug"] = true;
             // The default encoder writes <, > and & as escapes, so the JSON can't end the script element
             StringBuilder head = new($"<script type=\"application/json\" id=\"lanzenbrecher-config\">{config.ToJsonString()}</script>\n");
             // A room's link shows the same preview whether the room is open or not: otherwise plain requests would tell a

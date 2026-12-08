@@ -518,6 +518,23 @@ namespace Simulation
 
         private RoomMember? Find(string memberId) => _members.Find(m => m.Id == memberId);
 
+        /// <summary>
+        /// Whether the room has players (members in seats) and none of them has a page open: watchers don't count, and a
+        /// game of bots only (an admin's start) has no players to be away
+        /// </summary>
+        public bool PlayersAway
+        {
+            get { lock (_lock) return _members.Any(m => m.Seat != null) && !_members.Any(m => m.Seat != null && m.Connections > 0); }
+        }
+
+        /// <summary>
+        /// Whether the one with this identity hosts the room now (also while gone, until the host's role passes on)
+        /// </summary>
+        public bool IsHostedBy(string identity)
+        {
+            lock (_lock) return HostId != null && Find(HostId)?.Identity == identity;
+        }
+
         private string? HostOnly(string memberId)
         {
             if (Find(memberId) == null) return "You aren't in this game.";

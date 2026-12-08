@@ -149,11 +149,27 @@ namespace Simulation
             // machine (the defaults trust loopback alone), so the lockouts and the admins' check see the visitor
             if (config.BehindLocalProxy)
                 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
-            // Discord's proxy may pass requests on with its /.proxy prefix
+            // What a browser may do with every answer (SecurityHeaders): the strict headers first, the pages put their own
+            app.Use((context, next) =>
+            {
+                SecurityHeaders.Apply(context);
+                return next(context);
+            });
+            // Discord's proxy may pass requests on with its /.proxy prefix: only the activity's own paths, anything else
+            // under it (the admins' page and API above all) isn't there
             if (server._rooms?.DiscordOrigin != null)
                 app.Use(async (context, next) =>
                 {
-                    if (context.Request.Path.StartsWithSegments("/.proxy", out PathString rest)) context.Request.Path = rest.HasValue ? rest : "/";
+                    if (context.Request.Path.StartsWithSegments("/.proxy", out PathString rest))
+                    {
+                        PathString path = rest.HasValue ? rest : "/";
+                        if (!IsActivityPath(path))
+                        {
+                            context.Response.StatusCode = 404;
+                            return;
+                        }
+                        context.Request.Path = path;
+                    }
                     await next(context);
                 });
             // The endpoints are matched here, after the paths are as the server knows them
@@ -165,7 +181,7 @@ namespace Simulation
             {
                 PhysicalFileProvider files = new(webRoot);
                 WebPage page = WebPage.Load(webRoot);
-                app.Use((context, next) => page.ServeAsync(context, () => next(context), server._rooms));
+                app.Use((context, next) => page.ServeAsync(context, () => next(context), server._rooms, config.WebDebug));
                 // The scripts under this build's path, cached for good; every file also as itself, revalidated at every load (by
                 // its ETag), so a page never runs scripts older than the server's
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = files, RequestPath = $"/v/{page.Build}", OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable" });
@@ -305,6 +321,17 @@ namespace Simulation
         /// The public rooms' connection
         /// </summary>
         public const string RoomPath = "/room";
+
+        /// <summary>
+        /// Whether a path is one the Discord activity reaches through Discord's proxy (under its /.proxy prefix): the page,
+        /// the rooms' connection, the sign-in, the open games, and the page's files (scripts, fonts and atlas, art, sounds,
+        /// icons). Nothing else: Cloudflare Access guards /admin and /api/admin as such, and the same paths under the prefix
+        /// would pass it by
+        /// </summary>
+        internal static bool IsActivityPath(PathString path) =>
+            path == "/" || path == "/index.html" || path == RoomPath || path == "/api/discord/token" || path == "/api/rooms/public"
+            || path.StartsWithSegments("/v") || path.StartsWithSegments("/res") || path.StartsWithSegments("/img") || path.StartsWithSegments("/sounds")
+            || path.StartsWithSegments("/icons");
 
         /// <summary>
         /// A connection to the rooms: from a page this server served under one of its names, from the Discord activity's pages
@@ -524,6 +551,8 @@ namespace Simulation
                 ["gcCommittedMB"] = Math.Round(gc.TotalCommittedBytes / MB),
                 ["serverGC"] = System.Runtime.GCSettings.IsServerGC,
                 ["uptimeMinutes"] = Math.Round((DateTime.UtcNow - StartedAt).TotalMinutes),
+                // The .NET runtime the server runs on (a self-contained release carries its own, see Server/deploy/README.md)
+                ["runtime"] = Environment.Version.ToString(),
             };
         }
 
@@ -772,7 +801,7 @@ namespace Simulation
                 }
             });
 
-            Task sending = SendLoopAsync(connection.Socket, connection.Outgoing, connection.Closing, waitForPeer: true);
+            Task sending = SendLoopAsync(connection.Socket, connection.Outgoing.Reader, connection.Closing, waitForPeer: true);
             try
             {
                 while (!connection.Closing.IsCancellationRequested)
@@ -991,7 +1020,13 @@ namespace Simulation
         }
         #endregion
 
-        private static Task SendLoopAsync(Connection connection) => SendLoopAsync(connection.Socket, connection.Outgoing, connection.Closing);
+        private static Task SendLoopAsync(Connection connection) => SendLoopAsync(connection.Socket, connection.Outgoing.Reader, connection.Closing);
+
+        /// <summary>
+        /// The same for an outbox, which counts each message until it has been sent
+        /// </summary>
+        internal static Task SendLoopAsync(WebSocket socket, Outbox outbox, CancellationTokenSource closing, bool waitForPeer = false) =>
+            SendLoopAsync(socket, outbox.Reader, closing, waitForPeer, outbox.Sent);
 
         /// <summary>
         /// Sends the queued messages until the queue completes, then the close (or the answer to the peer's), and cancels
@@ -1000,15 +1035,22 @@ namespace Simulation
         /// side reset the connection, and the peer would lose the last messages with it. Browsers answer a close at once, the
         /// C# client doesn't, so only pages wait.
         /// </summary>
-        internal static async Task SendLoopAsync(WebSocket socket, Channel<string> outgoing, CancellationTokenSource closing, bool waitForPeer = false)
+        internal static async Task SendLoopAsync(WebSocket socket, ChannelReader<string> outgoing, CancellationTokenSource closing, bool waitForPeer = false, Action<string>? sent = null)
         {
             bool closeSent = false;
             try
             {
-                await foreach (string message in outgoing.Reader.ReadAllAsync(closing.Token))
+                await foreach (string message in outgoing.ReadAllAsync(closing.Token))
                 {
                     if (socket.State != WebSocketState.Open) break;
-                    await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, closing.Token);
+                    try
+                    {
+                        await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, closing.Token);
+                    }
+                    finally
+                    {
+                        sent?.Invoke(message);
+                    }
                 }
                 if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
                 {
@@ -1034,14 +1076,22 @@ namespace Simulation
             }
         }
 
-        internal static async Task RefuseAsync(WebSocket socket, string reason)
+        /// <param name="extra">More for the refused (the room's code of a game the guest hosts already), beside the reason</param>
+        internal static async Task RefuseAsync(WebSocket socket, string reason, JsonObject? extra = null)
         {
             // A peer that never answers the close must not keep its connection's slot: after a few seconds the socket is
             // dropped, or a handful of silent peers would fill the server
             using CancellationTokenSource timeout = new(CloseTimeout);
             try
             {
-                await socket.SendAsync(Encoding.UTF8.GetBytes(Protocol.Serialize(new ErrorEvent(reason))), WebSocketMessageType.Text, true, timeout.Token);
+                string message = Protocol.Serialize(new ErrorEvent(reason));
+                if (extra != null)
+                {
+                    JsonObject merged = JsonNode.Parse(message)!.AsObject();
+                    foreach ((string key, JsonNode? value) in extra) merged[key] = value?.DeepClone();
+                    message = merged.ToJsonString();
+                }
+                await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, timeout.Token);
                 await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Refused", timeout.Token);
             }
             catch (Exception e) when (e is WebSocketException or OperationCanceledException)

@@ -76,7 +76,9 @@ namespace Simulation
                 ThinkingAgent = agent;
                 try
                 {
-                    action = agent.Act(snapshot, search.Token);
+                    // Its turn among the searches of all rooms first (none if the position changed while it waited)
+                    using IDisposable? turn = _match.EnterSearch(agent, snapshot, search.Token);
+                    if (turn != null) action = agent.Act(snapshot, search.Token);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

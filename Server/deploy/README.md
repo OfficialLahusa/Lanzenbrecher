@@ -3,7 +3,7 @@
 The Server hosts the public rooms (`Rooms` in its configuration): the web client at `/`, a room's link at `/CODE`, the lobby and the games at `/room`, the admins' page at `/admin`, and the Discord activity's sign-in at `/api/discord/token`. Visitors reach it through a Cloudflare Tunnel, so the machine opens no port: cloudflared on the same machine passes `https://play.example.org` on to the server on `127.0.0.1`.
 
 ## Files
-- `lanzenbrecher-play.service`: the systemd unit, as its own user, with a memory cap and a lower priority than other work on the machine.
+- `lanzenbrecher-play.service`: the systemd unit, as its own user, with a lower priority than other work on the machine and caps: eight cores' worth of CPU time (`CPUQuota`), memory reclaimed from 10G and never past 12G, and no swap.
 - `server.example.json`: the configuration to start from.
 
 ## Setup
@@ -35,3 +35,5 @@ In the Discord Developer Portal: an app owned by a developer team, `https://127.
 
 ## Updates
 The page's scripts are served under a path named after their content (`/v/BUILD/...`), so a browser (or Discord's proxy, which drops the page's own cache headers) never mixes two versions. Stop the server before copying a new build over it, start it after: `sudo systemctl stop lanzenbrecher-play`, then `sudo cp -r publish/. /opt/lanzenbrecher/`, then `sudo systemctl start lanzenbrecher-play`. Linux refuses to overwrite the running program ("Text file busy"), and the libraries replaced under a running server break it until it restarts. Games running at that moment end.
+
+The build is self-contained: it carries its own .NET runtime, which the system's updates never touch. So publish a new release after each of Microsoft's monthly patch days (the second Tuesday), built with the newest .NET 10 SDK, whose runtime the release then carries. The admins' page shows the .NET version the running server has.

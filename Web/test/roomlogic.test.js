@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText, codeHidden, lobbyCode } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText, codeHidden, lobbyCode, hostingNotice } from "../src/roomlogic.js";
+import { readFileSync } from "node:fs";
 
 test("a hidden code shows as many stars, in the lobby's title and at the end of its link", () => {
   assert.equal(maskedCode("K7QX4", true), "*****");
@@ -263,4 +264,18 @@ test("the room's button under the board shows once the end screen is closed, and
   assert.equal(endBar(true, false), false);
   assert.equal(endBar(false, true), false);
   assert.equal(endBar(false, false), false);
+});
+
+test("a guest who hosts a game already is told its code and what closing it does", () => {
+  assert.equal(hostingNotice("K7QX4", false), "You already host game #K7QX4. Closing it ends it for everyone in it.");
+  assert.equal(hostingNotice("K7QX4", true), "You already host game #*****. Closing it ends it for everyone in it.");
+});
+
+test("the start page takes the hosted game's code from the refusal and offers to close it or go back to it", () => {
+  const rooms = readFileSync(new URL("../src/rooms.js", import.meta.url), "utf8");
+  assert.match(rooms, /hosting = normalizeCode\(data\.hosting \?\? ""\) \?\? null;/);
+  assert.match(rooms, /back\(reason \?\? "The server can't be reached right now\.", hosting\)/);
+  assert.match(rooms, /create: true, replace: hosting,/);
+  assert.match(rooms, /room: hosting, name: takeName\(name\)/);
+  assert.match(rooms, /hosting \? hostingNotice\(hosting, UIState\.hideCode\) : message/);
 });

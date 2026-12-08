@@ -22,6 +22,9 @@ namespace Client
         private Uri? _roomUri;
         private RoomHello? _roomHello;
         private string _onlineCode = "";
+        // The code of the game this client hosts already, when the server refused a new one for it: the online page then
+        // asks whether to close that game and open a new one, or go back to it
+        private string? _hostingCode;
         // When the invite link was last copied, for the button's "Copied"
         private DateTime _linkCopiedAt = DateTime.MinValue;
         // The room's refusals the lobby has shown, and the last one with when it came (shown a few seconds in place of the status)
@@ -68,9 +71,10 @@ namespace Client
         /// Opens a new game in the rooms, or joins the game of the code or invite link typed in. The server, the name and the
         /// secrets are kept in the settings, except for a join from the command line (a scripted run leaves them as they were)
         /// </summary>
-        private void ConnectOnline(bool create, bool save = true)
+        private void ConnectOnline(bool create, bool save = true, string? replace = null)
         {
             if (_roomConnecting != null) return;
+            _hostingCode = null;
             string name = _settings.OnlineName.Trim();
             if (name.Length == 0)
             {
@@ -92,7 +96,7 @@ namespace Client
             string secret = RoomSimulation.SecretFor(_settings.OnlineSecrets, uri!);
             if (save) _settingsError = _settings.Save();
             _roomUri = uri;
-            _roomHello = new RoomHello(name, secret, create ? null : code);
+            _roomHello = new RoomHello(name, secret, create ? null : code, create ? replace : null);
             _networkError = null;
             _roomConnecting = RoomSimulation.ConnectAsync(uri!, _roomHello);
         }
@@ -116,13 +120,20 @@ namespace Client
             if (!joining.IsCompletedSuccessfully)
             {
                 _networkError = DescribeRoomFailure(joining.Exception);
+                // A game this client hosts already: the page offers to close it or to go back to it
+                if (joining.Exception?.GetBaseException() is RoomRefusedException { Hosting: string hosting })
+                {
+                    _hostingCode = hosting;
+                    _networkError = $"You already host {RoomCodes.Mask($"game #{hosting}", hosting, _settings.HideCode)}. Closing it ends it for everyone in it.";
+                }
                 return;
             }
             RoomSimulation room = joining.Result;
             _lobbyErrorsSeen = 0;
             _lobbyError = null;
-            // A reconnect joins this room, also when this connection opened it
-            _roomHello = _roomHello! with { Code = room.Code };
+            // A reconnect joins this room, also when this connection opened it (and closes no other)
+            _roomHello = _roomHello! with { Code = room.Code, Replace = null };
+            _hostingCode = null;
             StopHosting();
             ReplaceSimulation(room);
             if (_menuOpen) CloseMenu();
@@ -238,11 +249,27 @@ namespace Client
             float y = 292;
             if (DrawButton(dl, "menuback", min + new Vector2(MenuLabelX, y), new Vector2(140, 46), "Back", true, Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
                 MenuBack();
-            if (DrawButton(dl, "onlinenew", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 150, y), new Vector2(150, 46), "New game", idle, Theme.PanelRaised, Theme.BorderLight, Theme.Bold17))
-                ConnectOnline(create: true);
-            if (DrawButton(dl, "onlinejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Join" : "Joining...",
-                idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17) || enter && idle && _onlineCode.Trim().Length > 0)
-                ConnectOnline(create: false);
+            // The server lets a guest host one game: the one this client hosts already is closed for a new one, or joined
+            if (_hostingCode is string hosting && _networkError != null)
+            {
+                if (DrawButton(dl, "onlinereplace", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 170, y), new Vector2(170, 46), "Close it, new game", idle,
+                    Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
+                    ConnectOnline(create: true, replace: hosting);
+                if (DrawButton(dl, "onlinerejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Back to it" : "Joining...", idle,
+                    Theme.Accent, Theme.AccentBorder, Theme.Bold17))
+                {
+                    _onlineCode = hosting;
+                    ConnectOnline(create: false);
+                }
+            }
+            else
+            {
+                if (DrawButton(dl, "onlinenew", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 150, y), new Vector2(150, 46), "New game", idle, Theme.PanelRaised, Theme.BorderLight, Theme.Bold17))
+                    ConnectOnline(create: true);
+                if (DrawButton(dl, "onlinejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Join" : "Joining...",
+                    idle && _onlineCode.Trim().Length > 0, Theme.Accent, Theme.AccentBorder, Theme.Bold17) || enter && idle && _onlineCode.Trim().Length > 0)
+                    ConnectOnline(create: false);
+            }
 
             // The public games with a free seat, each joined with a click (only while there are some)
             if (_openGames.Count == 0) return;

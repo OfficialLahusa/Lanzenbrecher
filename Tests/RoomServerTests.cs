@@ -45,7 +45,7 @@ namespace Tests
 
         private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
             Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null, TimeSpan? tick = null,
-            TimeSpan? publicList = null)
+            TimeSpan? publicList = null, (long page, long client)? maxChars = null)
         {
             return await SimulationServer.StartAsync(match, config, configPath, new RoomHostOptions
             {
@@ -56,6 +56,7 @@ namespace Tests
                 MatchLogDirectory = matchLog,
                 CheckpointInterval = checkpoint,
                 PublicListCache = publicList ?? TimeSpan.Zero,
+                MaxQueuedChars = maxChars,
             });
         }
 
@@ -268,6 +269,76 @@ namespace Tests
             {
                 foreach (ClientWebSocket page in pages) page.Dispose();
             }
+        }
+
+        // The refusal a hello gets, as it comes (the reason, and what else the server says with it)
+        private static async Task<JsonNode> RefusalOf(ClientWebSocket socket)
+        {
+            JsonNode message = await Receive(socket) ?? throw new Xunit.Sdk.XunitException("Closed without a reason.");
+            Assert.Equal("ErrorEvent", (string?)message["type"]);
+            Assert.Null(await Receive(socket));
+            socket.Dispose();
+            return message;
+        }
+
+        [Fact]
+        public async Task AGuestHostsOneGameAtATimeAndChoosesToCloseItOrGoBackToIt()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(maxRooms: 4, perAddress: 3));
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string first = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: first));
+            await Expect(bo, "joined");
+
+            // A second game: refused with the first one's code, which the page and the client offer to close or go back to
+            JsonNode refused = await RefusalOf(await Connect(server, Guest("Ada", create: true)));
+            Assert.Equal($"You already host game {first}. Go back to it, or close it to open a new one.", (string?)refused["message"]);
+            Assert.Equal(first, (string?)refused["hosting"]);
+            // Naming another game closes nothing
+            JsonObject wrong = Guest("Ada", create: true);
+            wrong["replace"] = "ZZZZZ";
+            Assert.Equal(first, (string?)(await RefusalOf(await Connect(server, wrong)))["hosting"]);
+            Assert.Equal(1, server.Rooms!.Count);
+            // Someone who is only in her game opens one of their own, from the same address
+            using ClientWebSocket boOwn = await Connect(server, Guest("Bo", create: true));
+            string bos = (string)(await Expect(boOwn, "joined"))["code"]!;
+            // Going back: her game by its code, as before
+            using (ClientWebSocket back = await Connect(server, Guest("Ada", room: first)))
+                Assert.Equal(first, (string?)(await Expect(back, "joined"))["code"]);
+
+            // Closing it for a new one: everyone in it is told why, and she is in the new one, which she hosts
+            JsonObject replace = Guest("Ada", create: true);
+            replace["replace"] = first.ToLowerInvariant();
+            using ClientWebSocket fresh = await Connect(server, replace);
+            string second = (string)(await Expect(fresh, "joined"))["code"]!;
+            Assert.NotEqual(first, second);
+            foreach (ClientWebSocket inFirst in new[] { ada, bo })
+                Assert.Equal("The host closed this game to open a new one.", (string?)(await Expect(inFirst, "ClosedEvent"))["reason"]);
+            Assert.Equal(2, server.Rooms.Count);
+            Assert.Equal(second, (string?)(await RefusalOf(await Connect(server, Guest("Ada", create: true))))["hosting"]);
+
+            // The client is asked the same: the code with its refusal, and its hello closes the game it names
+            Uri uri = new($"ws://127.0.0.1:{server.Port}/room");
+            RoomRefusedException asked = await Assert.ThrowsAsync<RoomRefusedException>(() => RoomSimulation.ConnectAsync(uri, new RoomHello("Ada", Secret("Ada"), null)));
+            Assert.Equal(second, asked.Hosting);
+            using (RoomSimulation client = await RoomSimulation.ConnectAsync(uri, new RoomHello("Ada", Secret("Ada"), null, second)))
+                Assert.NotEqual(second, client.Code);
+            Assert.Equal("The host closed this game to open a new one.", (string?)(await Expect(fresh, "ClosedEvent"))["reason"]);
+            // A refusal for any other reason names no game
+            Assert.Null((await Assert.ThrowsAsync<RoomRefusedException>(() => RoomSimulation.ConnectAsync(uri, new RoomHello("Cy", Secret("Cy"), "ZZZZZ")))).Hosting);
+
+            // An admin's game she came to host doesn't count: the first who comes into one hosts it
+            (HttpStatusCode status, JsonNode made) = await Admin(http, HttpMethod.Post, "/api/admin/rooms/create", new JsonObject());
+            Assert.Equal(HttpStatusCode.OK, status);
+            using ClientWebSocket dee = await Connect(server, Guest("Dee", room: (string)made["code"]!));
+            await Expect(dee, "joined");
+            JsonNode deesRoom = await Expect(dee, "room");
+            Assert.Equal((string?)deesRoom["you"], (string?)deesRoom["host"]);
+            using ClientWebSocket deeOwn = await Connect(server, Guest("Dee", create: true));
+            await Expect(deeOwn, "joined");
+            GC.KeepAlive(bos);
         }
 
         [Fact]
@@ -697,6 +768,8 @@ namespace Tests
             Assert.True((double)stats["gcCommittedMB"]! >= (double)stats["gcHeapMB"]! * 0.5);
             Assert.True((double)stats["uptimeMinutes"]! >= 0);
             Assert.NotNull(stats["serverGC"]);
+            // And the .NET it runs on, as the admins' page shows it
+            Assert.Equal(Environment.Version.ToString(), (string?)stats["runtime"]);
 
             // An admin closes a room: its pages are told, and it is gone
             Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(AdminRequest(HttpMethod.Post, $"/api/admin/rooms/{second}/close", "admin-secret"))).StatusCode);
@@ -1911,6 +1984,46 @@ namespace Tests
         }
 
         [Fact]
+        public async Task TheBotsWaitWhileNoPlayerIsThereAndAWatcherAloneDoesntKeepThemGoing()
+        {
+            using Match match = NewMatch();
+            RoomRules rules = RoomRules.Default with { StaleAfter = TimeSpan.FromSeconds(3), StaleWarning = TimeSpan.FromSeconds(1.5) };
+            await using SimulationServer server = await Start(match, Config(), rules: rules);
+            ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket bo = await Connect(server, Guest("Bo", room: code));
+            await Expect(bo, "joined");
+            await Send(bo, new JsonObject { ["type"] = "room", ["do"] = "watch" });
+            await Expect(ada, "room", r => r["watchers"]!.AsArray().Count == 1);
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            Match game = server.Rooms!.MatchOf(code)!;
+            // The bots' turn: a position where the seat after Ada's is on turn
+            TestUtil.Seed(61);
+            GameState position = TestUtil.NewGame();
+            Assert.True(TestUtil.PlayUntil(position, s => s.Turn.TypeOfRound == TurnState.RoundType.Normal && s.Turn.PlayerIndex == 1 && s.Turn.MustRoll));
+            game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(position), [], []));
+            await WaitFor(() => game.Record.History.Count > 0);
+
+            // Ada leaves: the game pauses although Bo watches, and nothing moves
+            ada.Dispose();
+            await WaitFor(() => game.Playback.Paused);
+            int moves = game.Record.History.Count;
+            await Task.Delay(800);
+            Assert.Equal(moves, game.Record.History.Count);
+            // She comes back: the bots play on
+            using ClientWebSocket back = await Connect(server, Guest("Ada", room: code));
+            await Expect(back, "joined");
+            await WaitFor(() => !game.Playback.Paused && game.Record.History.Count > moves);
+
+            // She leaves for good: Bo is told the game closes soon, and then it does, as a lobby nobody plays in would
+            back.Dispose();
+            await WaitFor(() => game.Playback.Paused);
+            Assert.InRange((double)(await Expect(bo, "room", r => r["closesIn"] != null))["closesIn"]!, 0, 1.5);
+            Assert.Equal("This game closed after a while without anything happening.", (string?)(await Expect(bo, "ClosedEvent"))["reason"]);
+        }
+
+        [Fact]
         public async Task WithoutADecisionTimeAConnectedPlayerIsWaitedFor()
         {
             using Match match = NewMatch();
@@ -1975,6 +2088,135 @@ namespace Tests
             using ClientWebSocket dee = await Connect(server, Guest("Dee", create: true));
             await Expect(dee, "joined");
             Assert.NotNull((uint?)(await Expect(dee, "room"))["map"]!["seed"]);
+        }
+        #endregion
+
+        #region Security headers
+        // A response header's value (also one on the content), or null
+        private static string? Header(HttpResponseMessage response, string name) =>
+            response.Headers.TryGetValues(name, out IEnumerable<string>? values) || response.Content.Headers.TryGetValues(name, out values) ? string.Join(", ", values) : null;
+
+        // The path of the page's build (/v/BUILD) from its HTML
+        private static string BuildPath(string html) => System.Text.RegularExpressions.Regex.Match(html, @"src=""(/v/[0-9a-f]+)/src/main\.js""").Groups[1].Value;
+
+        [Fact]
+        public async Task EveryAnswerSaysWhatABrowserMayDoWithIt()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(proxy: true));
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            // Over HTTPS as cloudflared passes it on (its header, from this machine)
+            async Task<HttpResponseMessage> Get(string path, bool https = false)
+            {
+                HttpRequestMessage request = new(HttpMethod.Get, path);
+                if (https) request.Headers.Add("X-Forwarded-Proto", "https");
+                return await http.SendAsync(request);
+            }
+
+            // The game's page and a room's link: its own policy, framed by itself and Discord only, its origin alone to others
+            string? build = null;
+            foreach (string path in new[] { "/", "/index.html", "/K7QX4" })
+            {
+                HttpResponseMessage page = await Get(path);
+                Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+                Assert.Equal(SecurityHeaders.Page, Header(page, "Content-Security-Policy"));
+                Assert.Equal("nosniff", Header(page, "X-Content-Type-Options"));
+                Assert.Equal("strict-origin-when-cross-origin", Header(page, "Referrer-Policy"));
+                Assert.Null(Header(page, "X-Frame-Options"));
+                Assert.Null(Header(page, "Strict-Transport-Security"));
+                build ??= BuildPath(await page.Content.ReadAsStringAsync());
+            }
+            // The policy: scripts from the server only (no inline script, no eval), no plugins, no base elsewhere, Discord's
+            // frames and no other site's
+            string[] page_ = SecurityHeaders.Page.Split("; ");
+            Assert.Contains("script-src 'self'", page_);
+            Assert.Contains("connect-src 'self'", page_);
+            Assert.Contains("object-src 'none'", page_);
+            Assert.Contains("base-uri 'none'", page_);
+            Assert.Contains("frame-ancestors 'self' https://discord.com https://*.discord.com https://*.discordsays.com", page_);
+            Assert.DoesNotContain("unsafe-eval", SecurityHeaders.Page);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(SecurityHeaders.Page, "unsafe-inline"));
+            Assert.Contains("style-src 'self' 'unsafe-inline'", page_);
+
+            // The admins' page: framed by nobody, also for old browsers, and no address sent along
+            HttpResponseMessage admin = await Get("/admin");
+            Assert.Equal(HttpStatusCode.OK, admin.StatusCode);
+            Assert.Equal(SecurityHeaders.Admin, Header(admin, "Content-Security-Policy"));
+            Assert.EndsWith("frame-ancestors 'none'", SecurityHeaders.Admin);
+            Assert.Equal("DENY", Header(admin, "X-Frame-Options"));
+            Assert.Equal("no-referrer", Header(admin, "Referrer-Policy"));
+            Assert.Equal("nosniff", Header(admin, "X-Content-Type-Options"));
+
+            // Everything else, opened on its own, runs nothing and isn't framed: the API, the scripts, the art, a missing path
+            Assert.False(string.IsNullOrEmpty(build));
+            foreach (string path in new[] { "/api/rooms/public", $"{build}/src/main.js", "/src/main.js", "/img/emblem.png", "/sounds/dice.wav", "/nothing-here/x" })
+            {
+                HttpResponseMessage other = await Get(path);
+                Assert.Equal(SecurityHeaders.Other, Header(other, "Content-Security-Policy"));
+                Assert.Equal("nosniff", Header(other, "X-Content-Type-Options"));
+                Assert.Equal("no-referrer", Header(other, "Referrer-Policy"));
+            }
+            Assert.Equal(HttpStatusCode.OK, (await Get($"{build}/src/main.js")).StatusCode);
+
+            // Over HTTPS the browser is told to come back over HTTPS only: this host, a year
+            foreach (string path in new[] { "/", "/admin", "/api/rooms/public" })
+                Assert.Equal("max-age=31536000", Header(await Get(path, https: true), "Strict-Transport-Security"));
+        }
+
+        [Fact]
+        public async Task ThePagesTestSwitchesAreOnOnlyWhereTheConfigurationSays()
+        {
+            // The page's config: without WebDebug it says nothing of them (the page honors them on localhost only), with it
+            // it turns them on under every name of the server (a test server on the LAN)
+            static JsonNode PageConfig(string html) => JsonNode.Parse(System.Text.RegularExpressions.Regex.Match(html,
+                @"<script type=""application/json"" id=""lanzenbrecher-config"">(.*?)</script>").Groups[1].Value)!;
+            foreach (bool debug in new[] { false, true })
+            {
+                using Match match = NewMatch();
+                await using SimulationServer server = await Start(match, Config() with { WebDebug = debug });
+                using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+                foreach (string path in new[] { "/", "/K7QX4?selftest" })
+                {
+                    JsonNode config = PageConfig(await http.GetStringAsync(path));
+                    if (debug) Assert.True((bool)config["debug"]!);
+                    else Assert.Null(config["debug"]);
+                }
+            }
+            // A configuration file without the switch has it off
+            Assert.False(System.Text.Json.JsonSerializer.Deserialize<ServerConfig>("{}")!.WebDebug);
+        }
+
+        [Fact]
+        public async Task UnderDiscordsProxyOnlyTheActivitysOwnPathsAreThere()
+        {
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(discord: true), new DiscordAuthTests.FakeDiscord());
+            using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
+            async Task<HttpStatusCode> Status(string path, bool admin = false)
+            {
+                HttpRequestMessage request = new(HttpMethod.Get, path);
+                if (admin) request.Headers.Add("Authorization", "Bearer admin-secret");
+                return (await http.SendAsync(request)).StatusCode;
+            }
+            string build = BuildPath(await http.GetStringAsync("/"));
+
+            // The activity's own: its page, the page's files, the open games
+            foreach (string path in new[] { "/.proxy", "/.proxy/", "/.proxy/index.html", $"/.proxy{build}/src/main.js", "/.proxy/res/atlas.png", "/.proxy/img/emblem.png",
+                "/.proxy/sounds/dice.wav", "/.proxy/icons/icon-32.png", "/.proxy/api/rooms/public" })
+                Assert.True(await Status(path) == HttpStatusCode.OK, path);
+
+            // Not the admins' page or their API in any spelling, nor anything else the server has: Cloudflare Access guards
+            // /admin and /api/admin, and under the prefix they would pass it by
+            foreach (string path in new[] { "/.proxy/admin", "/.proxy/ADMIN", "/.proxy/Admin/", "/.proxy/admin.html", "/.proxy/api/admin/rooms", "/.proxy/API/ADMIN/rooms",
+                "/.proxy/api/admin/matches", "/.proxy/api/admin/rooms/settings", "/.proxy/v/../admin", "/.proxy/v/%2e%2e/admin", "/.proxy/res/../api/admin/rooms",
+                "/.proxy/src/main.js", "/.proxy/K7QX4", "/.proxy/match", "/.proxy/web", "/.proxy/.proxy/admin" })
+            {
+                HttpStatusCode status = await Status(path, admin: true);
+                Assert.True(status is HttpStatusCode.NotFound or HttpStatusCode.BadRequest, $"{path}: {status}");
+            }
+            // Without the prefix the admins' page and API are where they were (behind Access on the public host)
+            Assert.Equal(HttpStatusCode.OK, await Status("/admin"));
+            Assert.Equal(HttpStatusCode.OK, await Status("/api/admin/rooms", admin: true));
         }
         #endregion
 
@@ -2054,6 +2296,51 @@ namespace Tests
         #endregion
 
         #region Saving a finished game
+        [Fact]
+        public async Task APageWithMoreWaitingThanItMayHoldIsClosedAndTheRoomGoesOn()
+        {
+            // What waits for a page counts by size too: a save file bigger than what a page may hold (a small limit here, two
+            // million characters on a server) closes the page that asked, as many saves left unread would, and the others
+            // go on
+            using Match match = NewMatch();
+            await using SimulationServer server = await Start(match, Config(), maxChars: (20_000, 20_000));
+            using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));
+            string code = (string)(await Expect(ada, "joined"))["code"]!;
+            using ClientWebSocket cy = await Connect(server, Guest("Cy", room: code));
+            await Expect(cy, "joined");
+            await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
+            await Expect(ada, "view");
+            await Expect(cy, "view");
+            TestUtil.Seed(13);
+            GameState ended = TestUtil.NewGame();
+            List<Common.Actions.Action> played = TestUtil.PlayRandomGame(ended);
+            Match game = server.Rooms!.MatchOf(code)!;
+            game.Handle(new SessionInfo("test", "Test", Role.Admin, null), new LoadGame(new GameState(ended), [.. played.Select(a => a.Clone())], []));
+            await WaitFor(() => game.HasEnded);
+            Assert.True(MatchLog.SaveTextOf(game.Snapshot()).Length > 20_000);
+
+            await Send(cy, new JsonObject { ["type"] = "save" });
+            // Cy's page is closed without the file
+            bool closed = false;
+            try
+            {
+                for (int i = 0; i < 100 && !closed; i++)
+                {
+                    JsonNode? message = await Receive(cy, TimeSpan.FromSeconds(10));
+                    if (message == null) closed = true;
+                    else Assert.NotEqual("save", (string?)message["type"]);
+                }
+            }
+            catch (WebSocketException)
+            {
+                closed = true;
+            }
+            Assert.True(closed, "the page stayed open");
+            // Ada's goes on: her chat line comes back to her
+            await Send(ada, new JsonObject { ["type"] = "chat", ["text"] = "still here" });
+            await Expect(ada, "chat", c => c["messages"]!.AsArray().Any(l => (string?)l!["text"] == "still here"));
+        }
+
         [Fact]
         public async Task EveryoneInTheRoomMaySaveTheGameOnceItHasEndedNotBefore()
         {

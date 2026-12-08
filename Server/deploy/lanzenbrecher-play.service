@@ -15,10 +15,15 @@ Restart=on-failure
 RestartSec=5
 
 # No higher than other work on the machine (duels and training run at nice 10), a smaller share of the CPU when it is
-# busy, and capped: the bots' search trees grow with the rooms
+# busy, and capped: at most eight cores' worth of CPU time however many rooms play, and memory reclaimed from 10G on,
+# never past 12G and never into swap (a server in swap is slow for everyone and wears the disk, so the cap ends it
+# instead and systemd starts it again)
 Nice=10
 CPUWeight=50
+CPUQuota=800%
+MemoryHigh=10G
 MemoryMax=12G
+MemorySwapMax=0
 TasksMax=1024
 
 # Where the value net runs: cpu leaves the GPU to other work. For cuda, cuDNN 9 for CUDA 13 goes to /opt/lanzenbrecher/cudnn

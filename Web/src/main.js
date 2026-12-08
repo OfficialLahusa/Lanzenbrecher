@@ -18,6 +18,7 @@ import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dial
 import { UIState, beginFrame, overHUD, clickable, hitTest, catchRadius, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { Tabs } from "./chat.js";
 import { startRooms } from "./rooms.js";
+import { debugSwitches } from "./debug.js";
 import { seatPresence, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
@@ -171,13 +172,12 @@ async function drawOnce(canvas, url) {
   let view = await (await fetch(url)).json();
   // ?mobile=W,H draws the exported view at a phone's size in the phone's layout, ?window=W,H,DPR at a window's size (device
   // pixels) in the layout a live page picks for it
-  const params = new URLSearchParams(location.search);
-  const mobile = params.get("mobile") ?? params.get("window");
-  if (params.get("mobile")) {
-    const [w, h] = mobile.split(",").map(Number);
+  const mobile = Switches.mobile ?? Switches.window;
+  if (Switches.mobile) {
+    const [w, h] = Switches.mobile;
     view = layoutFor(view, w, h, 3, "mobile");
-  } else if (params.get("window")) {
-    const [w, h, dpr] = mobile.split(",").map(Number);
+  } else if (Switches.window) {
+    const [w, h, dpr] = Switches.window;
     view = layoutFor(view, w, h, dpr || 1);
   }
   // The exported view has the client's map view: the page's own fit must give the same, or a live page would sit elsewhere
@@ -572,8 +572,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   // ?selftest=touch plays with a finger instead of the mouse: each tap a press and a lift of a touch pointer (the board's
   // drag and double tap see it) followed by the click a phone sends, a few pixels off the target as a finger lands (up to
   // 10 CSS pixels off a spot on the board, 3 off a button)
-  const touchTest = new URLSearchParams(location.search).get("selftest") === "touch";
-  const selfTest = new URLSearchParams(location.search).has("selftest")
+  const touchTest = Switches.selftest === "touch";
+  const selfTest = Switches.selftest
     ? { clicks: 0, keys: 0, moves: 0, refused: 0, refusedMoves: [], unanswered: 0, errors: 0, repeatMoves: 0, escapeClosed: 0, stuck: 0,
         stuckTicks: 0, waiting: false, sentAt: 0, sentVersion: null, lastMove: null, done: false, closed: false } : null;
   window.lanzenbrecher.selfTest = selfTest;
@@ -768,6 +768,9 @@ function connect(canvas, login) {
 
 // What the server tells the page in the page itself (WebPage): the build, whether there are rooms, the room of a link, the
 // Discord app. Empty for a page opened otherwise (the comparison's harness).
+// The page's switches for tests (debug.js): none until main has read the server's config
+let Switches = debugSwitches({ hostname: "", search: "" }, {});
+
 function pageConfig() {
   try {
     return JSON.parse(document.getElementById("lanzenbrecher-config")?.textContent ?? "{}");
@@ -781,21 +784,23 @@ async function main() {
   // The login first, before anything can fail: the token leaves the address bar even if the fonts don't load
   const login = takeLogin();
   const config = pageConfig();
+  // The switches for tests, only where a link from someone else can't bring them (debug.js)
+  Switches = debugSwitches(location, config);
   // Discord opens the activity with its frame's ID in the query
   const discord = params.has("frame_id");
   // In Discord the fonts and the atlas come through Discord's proxy, under its prefix
-  const res = params.get("res") ?? (discord ? "/.proxy/res" : "res");
-  if (params.has("ss")) TextRender.supersample = Number(params.get("ss"));
+  const res = Switches.res ?? (discord ? "/.proxy/res" : "res");
+  if (Switches.ss != null) TextRender.supersample = Switches.ss;
   Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
   MenuArt.emblem = discord ? "/.proxy/img/emblem.png" : "/img/emblem.png";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
   // What the game's first frame would measure, done while the page waits for a room or a view
   (window.requestIdleCallback ?? ((work) => setTimeout(work, 200)))(() => prewarmBoard());
   const canvas = document.getElementById("screen");
-  const viewUrl = params.get("view");
+  const viewUrl = Switches.view;
   // ?view=URL&live: an exported view through the game's own code, with the mouse, the wheel and the keys, for trying the
   // HUD without a server (moves only go to the console)
-  if (viewUrl && params.has("live")) {
+  if (viewUrl && Switches.live) {
     // The game too, so the console can hand it a room's view (who left) and more
     const game = createGame(canvas, (move) => console.log("move", move));
     window.lanzenbrecher.game = game;

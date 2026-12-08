@@ -9,9 +9,19 @@ namespace Simulation
 {
     /// <summary>
     /// A client's hello to the public rooms: its name, its secret (kept for this computer, it brings the client back to its seat
-    /// after a drop), and the code of the game to join, or none to open a new one
+    /// after a drop), and the code of the game to join, or none to open a new one. Replace closes the game of that code the
+    /// client hosts, to open the new one (a server lets a guest host one game at a time)
     /// </summary>
-    public sealed record RoomHello(string Name, string Secret, string? Code);
+    public sealed record RoomHello(string Name, string Secret, string? Code, string? Replace = null);
+
+    /// <summary>
+    /// The server's refusal of a hello, with the code of the game the guest hosts already if that was why (the client then
+    /// asks whether to close it or go back to it)
+    /// </summary>
+    public sealed class RoomRefusedException(string message, string? hosting) : InvalidOperationException(message)
+    {
+        public string? Hosting { get; } = hosting;
+    }
 
     /// <summary>
     /// A member of a room as the room's view lists them: whether they are connected, how long they have been gone (seconds,
@@ -327,6 +337,7 @@ namespace Simulation
                 JsonObject message = new() { ["type"] = "hello", ["name"] = hello.Name, ["secret"] = hello.Secret, ["version"] = Protocol.Version, ["chat"] = true };
                 if (hello.Code != null) message["room"] = hello.Code;
                 else message["create"] = true;
+                if (hello.Code == null && hello.Replace != null) message["replace"] = hello.Replace;
                 await socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, timeout.Token);
 
                 string? first = await SimulationServer.ReceiveAsync(socket, timeout.Token, MaxMessageBytes);
@@ -334,7 +345,7 @@ namespace Simulation
                 return (string?)answer?["type"] switch
                 {
                     "joined" => new RoomSimulation(socket, (string)answer!["code"]!, (string?)answer["link"] ?? "", (string)answer["member"]!),
-                    nameof(ErrorEvent) => throw new InvalidOperationException((string?)answer!["message"] ?? "The server refused."),
+                    nameof(ErrorEvent) => throw new RoomRefusedException((string?)answer!["message"] ?? "The server refused.", RoomCodes.Normalize((string?)answer["hosting"])),
                     _ => throw new InvalidOperationException("The server closed the connection.")
                 };
             }

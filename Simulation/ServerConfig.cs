@@ -85,6 +85,13 @@ namespace Simulation
         public List<string> WebHosts { get; init; } = [];
 
         /// <summary>
+        /// Whether the page honors its switches for tests (?selftest, ?view, ?res, ?ss, ?mobile, ?window) under any of its
+        /// names: for a test server on the LAN. Off on a public server, where a room's link with ?selftest would play a
+        /// friend's seat at random. On localhost the page honors them anyway (see Web/src/debug.js)
+        /// </summary>
+        public bool WebDebug { get; init; }
+
+        /// <summary>
         /// The largest message a client may send (a loaded game with its history is far below this)
         /// </summary>
         public int MaxMessageBytes { get; init; } = 8 * 1024 * 1024;
@@ -244,6 +251,14 @@ namespace Simulation
         public int MaxConnectionsPerAddress { get; init; } = 8;
         public int IdleMinutes { get; init; } = 5;
         public SeatKind DefaultBots { get; init; } = SeatKind.PIMCMedium;
+
+        /// <summary>
+        /// How many bot searches all rooms run at once, and how many of them Hard ones (two seconds on every core, with the
+        /// biggest trees): a search waits for its turn beyond that, so however many rooms play, the CPU load and the trees'
+        /// memory stay bounded
+        /// </summary>
+        public int MaxSearches { get; init; } = 2;
+        public int MaxHardSearches { get; init; } = 1;
 
         /// <summary>
         /// The bot levels the hosts may pick, at least one: the admins switch levels off to spare the machine. A room on a

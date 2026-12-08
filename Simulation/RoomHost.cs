@@ -26,6 +26,8 @@ namespace Simulation
         public TimeSpan? CheckpointInterval { get; init; }
         // How long the public list is kept before it is made anew
         public TimeSpan? PublicListCache { get; init; }
+        // The characters a page and a client may have waiting to be sent (RoomHost.MaxQueuedChars)
+        public (long page, long client)? MaxQueuedChars { get; init; }
     }
 
     /// <summary>
@@ -61,9 +63,14 @@ namespace Simulation
             // don't keep the room open
             public bool Unseen { get; init; }
             public Channel<object> Work { get; } = Channel.CreateUnbounded<object>();
-            public Channel<string> Outgoing { get; } = Channel.CreateUnbounded<string>();
+            // What waits to be sent to it, counted by number and size
+            public Outbox Outgoing { get; } = new();
             public CancellationTokenSource Closing { get; } = new();
-            public int MaxOutgoing => Client ? MaxClientOutgoing : RoomHost.MaxOutgoing;
+            // What it may have waiting: its number of messages, and their characters (the host's limits for pages and clients)
+            public required (long page, long client) MaxChars { get; init; }
+            // Whether the message would leave it more waiting than it may hold
+            public bool WouldOverfill(string message) =>
+                Outgoing.IsOverfull((Client ? MaxClientOutgoing : MaxOutgoing) - 1, (Client ? MaxChars.client : MaxChars.page) - message.Length);
 
             // The page's messages and their end one at a time: a close notice is its last message, nothing slips in after it
             // (a room view of the page's own loop did, between the notice and the end)
@@ -71,15 +78,15 @@ namespace Simulation
 
             public bool Send(string message)
             {
-                lock (_sending) return Outgoing.Writer.TryWrite(message);
+                lock (_sending) return Outgoing.TryWrite(message);
             }
 
             public void End(string? last = null)
             {
                 lock (_sending)
                 {
-                    if (last != null) Outgoing.Writer.TryWrite(last);
-                    Outgoing.Writer.TryComplete();
+                    if (last != null) Outgoing.TryWrite(last);
+                    Outgoing.Complete();
                 }
             }
         }
@@ -87,14 +94,32 @@ namespace Simulation
         // A client's command for the match (the protocol's JSON), checked on the client's loop
         private sealed record ClientCommand(string Text);
 
+        /// <summary>
+        /// Why a hello was refused, and for a guest who hosts a game already its code (the page and the client then ask
+        /// whether to close it or go back to it)
+        /// </summary>
+        private sealed record Refusal(string Message, string? Hosting = null)
+        {
+            public static implicit operator Refusal?(string? message) => message == null ? null : new Refusal(message);
+        }
+
         // The longest move message a client may send: a real one has a few hundred characters (an offer with every resource on
         // both sides about 300). A longer one isn't read, since reading crafted YAML takes time that grows with its length
         // (about 5 ms at this length, 2 s at the 64 KB a message may have)
         internal const int MaxClientMoveLength = 1024;
 
         // What a page may cost: answers waiting to be sent (a client's are events, which come in bursts), pages of one
-        // member, and its messages (a burst, then so many a second); a page that floods the server is closed
+        // member, and its messages (a burst, then so many a second); a page that floods the server is closed. What waits is
+        // also limited by its size (MaxQueuedChars)
         private const int MaxOutgoing = 256, MaxClientOutgoing = 4096, MaxPagesPerMember = 3, MessageBurst = 60;
+
+        /// <summary>
+        /// The characters a page may have waiting to be sent, and a client (whose match events and snapshots come without
+        /// waiting for it): with the connections' cap (MaxConnections) at most about 1 GB in all, where a page that never
+        /// reads and asks for a save every few seconds held about 200 MB (a client 3 GB) by number alone. A save of a long
+        /// game has about 0.8 million, a client's snapshot less
+        /// </summary>
+        public const long MaxQueuedChars = 2_000_000, MaxClientQueuedChars = 8_000_000;
         private const double MessagesPerSecond = 20;
 
         private sealed class Entry(Room room, IPAddress? creator, DateTime created)
@@ -120,6 +145,10 @@ namespace Simulation
             public readonly HashSet<int> OutOfTime = [];
             public readonly HashSet<int> Finishing = [];
             public Match? ClockMatch;
+            // Whether the room paused its game's bots for want of players, and when it last let them play again (after an
+            // agent failed, at most every few seconds)
+            public bool PausedForPlayers;
+            public DateTime ResumedAt;
             // The game's record in the match log while it runs, and the record's version and time when it was last saved
             public string? MatchId;
             public int SavedVersion = -1;
@@ -143,6 +172,8 @@ namespace Simulation
 
         private readonly ServerConfig _server;
         private readonly RoomsConfig _config;
+        // The bot searches of all rooms at once (RoomsConfig.MaxSearches)
+        private readonly SearchGate _searches;
         private readonly RoomRules _rules;
         private readonly LoginThrottle _throttle;
         private readonly DiscordAuth? _discord;
@@ -169,6 +200,8 @@ namespace Simulation
         // its player data was last pruned
         private readonly MatchLog? _log;
         private readonly TimeSpan _checkpoint;
+        // The characters a page and a client may have waiting to be sent
+        private readonly (long page, long client) _maxChars;
         private DateTime _pruned;
         // The public games' list as last made, and when: anyone may ask for it, so it is made at most so often
         private readonly TimeSpan _publicCache;
@@ -178,6 +211,7 @@ namespace Simulation
         {
             _server = server;
             _config = server.Rooms ?? throw new ArgumentException("The server has no rooms configured.", nameof(server));
+            _searches = new SearchGate(Math.Max(1, _config.MaxSearches), Math.Max(1, _config.MaxHardSearches));
             if (!Room.BotLevels.Contains(_config.DefaultBots)) throw new ArgumentException($"{_config.DefaultBots} is no bot a room can have.", nameof(server));
             if (_config.BotLevels is not { Length: > 0 } levels || levels.Any(l => !Room.BotLevels.Contains(l)))
                 throw new ArgumentException("BotLevels needs at least one bot a room can have, and no others.", nameof(server));
@@ -192,6 +226,7 @@ namespace Simulation
             }
             _newMatch = options?.NewMatch is Func<SeatKind[], Match> make ? (seats, _) => make(seats) : NewMatch;
             _checkpoint = options?.CheckpointInterval ?? TimeSpan.FromSeconds(30);
+            _maxChars = options?.MaxQueuedChars ?? (MaxQueuedChars, MaxClientQueuedChars);
             _publicCache = options?.PublicListCache ?? TimeSpan.FromSeconds(2);
             _trim = options?.Trim ?? (() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true));
             _trimInterval = options?.TrimInterval ?? TimeSpan.FromMinutes(5);
@@ -324,10 +359,10 @@ namespace Simulation
                     return;
                 }
             }
-            (Entry? entry, RoomMember? member, Page? page, string? refusal) = await AdmitAsync(hello, address, fromDiscord, context.RequestAborted);
+            (Entry? entry, RoomMember? member, Page? page, Refusal? refusal) = await AdmitAsync(hello, address, fromDiscord, context.RequestAborted);
             if (entry == null || member == null || page == null)
             {
-                await SimulationServer.RefuseAsync(socket, refusal ?? "Invalid hello.");
+                await SimulationServer.RefuseAsync(socket, refusal?.Message ?? "Invalid hello.", refusal?.Hosting is string hosting ? new() { ["hosting"] = hosting } : null);
                 return;
             }
             page.Client = client;
@@ -397,7 +432,7 @@ namespace Simulation
         /// instance. The member is connected and the page registered in one step with the lookup, so a room can't close
         /// between them.
         /// </summary>
-        private async Task<(Entry?, RoomMember?, Page?, string?)> AdmitAsync(JsonObject? hello, IPAddress address, bool fromDiscord, CancellationToken cancellation)
+        private async Task<(Entry?, RoomMember?, Page?, Refusal?)> AdmitAsync(JsonObject? hello, IPAddress address, bool fromDiscord, CancellationToken cancellation)
         {
             if (hello == null || Text(hello["type"]) != "hello") return (null, null, null, "Invalid hello.");
             DateTime now = DateTime.UtcNow;
@@ -446,7 +481,7 @@ namespace Simulation
                     if (_tickets.Remove(ticket, out (string code, DateTime until) issued) && issued.until > now && _rooms.TryGetValue(issued.code, out Entry? watched))
                     {
                         RoomMember unseen = new() { Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), Identity = "admin:unseen", Name = "Admin" };
-                        Page page = new() { Member = unseen, Unseen = true };
+                        Page page = new() { Member = unseen, Unseen = true, MaxChars = _maxChars };
                         watched.Pages.Add(page);
                         return (watched, unseen, page, null);
                     }
@@ -470,6 +505,19 @@ namespace Simulation
                     if (ParseMap(chosen) is not (uint, bool) parsed) return (null, null, null, SeedRefusal);
                     map = parsed;
                 }
+                // One game per guest: who hosts one already is asked whether to close it or go back to it, and closes it by
+                // naming its code in the hello ("replace"). An admin's game the guest came to host doesn't count
+                Entry? replaced = null;
+                lock (_lock)
+                {
+                    if (_rooms.Values.FirstOrDefault(r => !r.Room.AdminMade && r.Room.IsHostedBy(identity)) is Entry hosted)
+                    {
+                        if (RoomCodes.Normalize(Text(hello["replace"])) != hosted.Room.Code)
+                            return (null, null, null, new Refusal($"You already host game {hosted.Room.Code}. Go back to it, or close it to open a new one.", hosted.Room.Code));
+                        replaced = hosted;
+                    }
+                }
+                if (replaced != null) Close(replaced, "The host closed this game to open a new one.");
                 lock (_lock)
                 {
                     int mine = _rooms.Values.Count(r => address.Equals(r.Creator));
@@ -541,7 +589,7 @@ namespace Simulation
             if (member.Connections >= MaxPagesPerMember) return (null, null, null, "You have this game open in too many tabs.");
             entry.Room.Connected(member);
             entry.Room.Touch(now);
-            Page page = new() { Member = member };
+            Page page = new() { Member = member, MaxChars = _maxChars };
             entry.Pages.Add(page);
             SignalLocked(entry);
             return (entry, member, page, null);
@@ -807,7 +855,7 @@ namespace Simulation
                         }
                     }
 
-                    if (!unseen && page.Outgoing.Reader.Count == 0)
+                    if (!unseen && page.Outgoing.Count == 0)
                     {
                         int version = room.Version, settings = Volatile.Read(ref _settings);
                         if (version != sentRoom || settings != sentSettings)
@@ -885,12 +933,17 @@ namespace Simulation
         }
 
         /// <summary>
-        /// An answer for the page; a page that leaves too many unread is closed instead of filling the server's memory
+        /// An answer for the page; a page that leaves too much unread (too many messages, or too many characters) is closed
+        /// instead of filling the server's memory, and the message that would take it past that isn't even kept
         /// </summary>
         private static void Post(Page page, string message)
         {
+            if (page.WouldOverfill(message))
+            {
+                page.Closing.Cancel();
+                return;
+            }
             page.Send(message);
-            if (page.Outgoing.Reader.Count > page.MaxOutgoing) page.Closing.Cancel();
         }
 
         private static readonly string[] LevelNames = ["easy", "medium", "hard"];
@@ -961,7 +1014,9 @@ namespace Simulation
             try
             {
                 match = _newMatch(seats, (entry.Room.MapSeed, entry.Room.CenterDesert));
-                match.Start(analysis: false);
+                // The searches of all rooms through one gate, and a tree of its own for each search: the trees grew with
+                // every move otherwise, past the server's memory with two Hard games
+                match.Start(analysis: false, gate: _searches, reuseTrees: false);
             }
             catch (Exception e)
             {
@@ -1153,6 +1208,34 @@ namespace Simulation
             }
         }
 
+        // Whether a game's bots wait for its players: none of those who play a seat has a page open (watchers alone don't
+        // count), in a room a player opened (an admin's plays with bots only as well, as does a game of bots only)
+        private static bool WaitsForPlayers(Entry entry) => !entry.Room.AdminMade && entry.Room.PlayersAway;
+
+        // The bots play only while someone who plays a seat is there: otherwise the game pauses until one comes back, so a
+        // game left to its bots (with a watcher keeping the room open) costs nothing. A game an agent's failure paused goes
+        // on again with a new agent, every few seconds at most
+        private void KeepPlayersPace(Entry entry, Match match, DateTime now)
+        {
+            if (match.HasEnded) return;
+            bool wait = WaitsForPlayers(entry), paused = match.Playback.Paused;
+            if (wait && !paused)
+            {
+                entry.PausedForPlayers = true;
+                match.Handle(RoomSession, new SetPlayback(match.Playback with { Paused = true }));
+            }
+            else if (!wait && paused)
+            {
+                // At once after the room's own pause, after an agent's failure (the match paused itself) not too often
+                if (!entry.PausedForPlayers && now - entry.ResumedAt < ResumeInterval) return;
+                entry.PausedForPlayers = false;
+                entry.ResumedAt = now;
+                match.Handle(RoomSession, new SetPlayback(match.Playback with { Paused = false }));
+            }
+        }
+
+        private static readonly TimeSpan ResumeInterval = TimeSpan.FromSeconds(10);
+
         // A running game's save in the match log, once the checkpoint's time has passed and it changed since the last
         private void Checkpoint(Entry entry, DateTime now)
         {
@@ -1211,6 +1294,7 @@ namespace Simulation
                                 else if (seats[seat] != SeatKind.Human) match.Handle(RoomSession, new SetSeat(seat, SeatKind.Human));
                                 else if (entry.OutOfTime.Contains(seat) && match.FinishTurn(seat, entry.Room.Bots)) entry.Finishing.Add(seat);
                             }
+                            KeepPlayersPace(entry, match, now);
                         }
                         if (changed) Signal(entry);
                         Checkpoint(entry, now);
@@ -1221,7 +1305,8 @@ namespace Simulation
                         if (!entry.Room.AdminMade && Close(entry, null, ifIdle: (now, idle))) continue;
                         // A room without a game (its lobby, or its game ended) closes after a while without anything happening,
                         // saying so a few minutes before
-                        bool withoutGame = entry.Room.Phase == RoomPhase.Lobby || match?.HasEnded == true;
+                        // A game whose bots wait for its players counts as none: watchers alone don't keep it open for good
+                        bool withoutGame = entry.Room.Phase == RoomPhase.Lobby || match?.HasEnded == true || match != null && WaitsForPlayers(entry);
                         if (entry.Room.CheckStale(now, withoutGame, _rules.StaleAfter, _rules.StaleWarning).close)
                             Close(entry, "This game closed after a while without anything happening.");
                         else if (entry.Room.Version != version) Signal(entry);
