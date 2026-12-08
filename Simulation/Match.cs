@@ -27,6 +27,14 @@ namespace Simulation
         private SearchGate? _gate;
         private bool _reuseTrees = true;
 
+        /// <summary>
+        /// The gate the match's bots search through, if one was given (for tests)
+        /// </summary>
+        internal SearchGate? Gate
+        {
+            get { lock (_lock) return _gate; }
+        }
+
         // The analysis of the current position, for listeners that join later
         private readonly List<MatchEvent> _analysisEvents = [];
         private int _analysisVersion = -1;

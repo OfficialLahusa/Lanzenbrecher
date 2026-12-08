@@ -1527,9 +1527,10 @@ namespace Tests
             await using SimulationServer server = await Start(match, Config());
             Uri uri = new($"ws://127.0.0.1:{server.Port}/room");
 
-            // A code that leads nowhere is refused with the server's reason
-            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), "ZZZZZ")));
+            // A code that leads nowhere is refused with the server's reason (and no game of its own to go back to)
+            RoomRefusedException refused = await Assert.ThrowsAsync<RoomRefusedException>(() => RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), "ZZZZZ")));
             Assert.Equal("There is no game with this code.", refused.Message);
+            Assert.Null(refused.Hosting);
 
             using RoomSimulation sim = await RoomSimulation.ConnectAsync(uri, new RoomHello("Cli", Secret("Cli"), null));
             Assert.Equal(sim.Code, RoomCodes.Normalize(sim.Code));
@@ -1998,6 +1999,10 @@ namespace Tests
             await Send(ada, new JsonObject { ["type"] = "room", ["do"] = "start" });
             await Expect(ada, "view");
             Match game = server.Rooms!.MatchOf(code)!;
+            // A room's bots search through the server's gate, each search with a tree of its own
+            Assert.NotNull(game.Gate);
+            for (int seat = 1; seat < 4; seat++)
+                if (game.AgentOf(seat) is Agents.MCTS.InformationSetMCTSAgent fair) Assert.False(fair.ReuseTree);
             // The bots' turn: a position where the seat after Ada's is on turn
             TestUtil.Seed(61);
             GameState position = TestUtil.NewGame();

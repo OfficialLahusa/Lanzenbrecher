@@ -16,6 +16,8 @@
     "MaxConnectionsPerAddress": 8,
     "IdleMinutes": 5,
     "DefaultBots": "PIMCMedium",
+    "MaxSearches": 2,
+    "MaxHardSearches": 1,
     "PublicUrl": "https://play.example.org",
     "Discord": null
   }

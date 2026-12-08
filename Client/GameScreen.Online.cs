@@ -64,7 +64,11 @@ namespace Client
         /// <summary>
         /// Whether the room's code shows as stars: by the setting, never in a public game (RoomCodes.Hidden)
         /// </summary>
-        private bool CodeHidden(RoomSimulation room) => RoomCodes.Hidden(_settings.HideCode, room.Room);
+        private bool CodeHidden(RoomSimulation room) => CodeHidden(room.Room);
+
+        // The same for a room known by its view, or none (a refusal's game this client hosts: hidden by the setting alone, as
+        // nothing says whether it is public)
+        private bool CodeHidden(RoomInfo? room) => RoomCodes.Hidden(_settings.HideCode, room);
 
         #region Connecting
         /// <summary>
@@ -124,7 +128,7 @@ namespace Client
                 if (joining.Exception?.GetBaseException() is RoomRefusedException { Hosting: string hosting })
                 {
                     _hostingCode = hosting;
-                    _networkError = $"You already host {RoomCodes.Mask($"game #{hosting}", hosting, _settings.HideCode)}. Closing it ends it for everyone in it.";
+                    _networkError = $"You already host {RoomCodes.Mask($"game #{hosting}", hosting, CodeHidden((RoomInfo?)null))}. Closing it ends it for everyone in it.";
                 }
                 return;
             }
@@ -252,7 +256,7 @@ namespace Client
             // The server lets a guest host one game: the one this client hosts already is closed for a new one, or joined
             if (_hostingCode is string hosting && _networkError != null)
             {
-                if (DrawButton(dl, "onlinereplace", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 170, y), new Vector2(170, 46), "Close it, new game", idle,
+                if (DrawButton(dl, "onlinereplace", min + new Vector2(MenuWidth - MenuLabelX - 150 - 12 - 150, y), new Vector2(150, 46), "Close it, new game", idle,
                     Theme.PanelRaised, Theme.BorderLight, Theme.Bold15))
                     ConnectOnline(create: true, replace: hosting);
                 if (DrawButton(dl, "onlinerejoin", min + new Vector2(MenuWidth - MenuLabelX - 150, y), new Vector2(150, 46), idle ? "Back to it" : "Joining...", idle,
