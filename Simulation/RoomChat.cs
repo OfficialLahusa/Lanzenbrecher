@@ -69,7 +69,7 @@ namespace Simulation
             foreach (char c in text)
             {
                 // The embedding, override and isolate marks of bidirectional text
-                if (c is >= '‪' and <= '‮' or >= '⁦' and <= '⁩') continue;
+                if (c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069') continue;
                 if (char.IsControl(c))
                 {
                     if (char.IsWhiteSpace(c)) clean.Append(' ');

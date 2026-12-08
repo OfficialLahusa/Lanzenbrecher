@@ -44,13 +44,13 @@ namespace Tests
         };
 
         private static async Task<SimulationServer> Start(Match match, ServerConfig config, DiscordAuthTests.FakeDiscord? discord = null, RoomRules? rules = null,
-            Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null)
+            Func<SeatKind[], Match>? newMatch = null, string? configPath = null, string? matchLog = null, TimeSpan? checkpoint = null, TimeSpan? tick = null)
         {
             return await SimulationServer.StartAsync(match, config, configPath, new RoomHostOptions
             {
                 DiscordHandler = discord,
                 Rules = rules,
-                TickInterval = TimeSpan.FromMilliseconds(50),
+                TickInterval = tick ?? TimeSpan.FromMilliseconds(50),
                 NewMatch = newMatch,
                 MatchLogDirectory = matchLog,
                 CheckpointInterval = checkpoint,
@@ -1356,6 +1356,10 @@ namespace Tests
             Assert.Equal(HttpStatusCode.OK, (await Admin(http, HttpMethod.Post, "/api/admin/announce", new JsonObject { ["text"] = "Restart soon" })).status);
             await Until(sim, () => sim.Chat.Any(l => l.Kind == ChatLine.Announcement && l.Text == "Restart soon"));
             Assert.Equal(sim.Chat[^1], sim.LastAnnouncement);
+            // A client coming in later has it among the recent lines, but not as news over its screen
+            using RoomSimulation later = await RoomSimulation.ConnectAsync(uri, new RoomHello("Late", Secret("Late"), code));
+            await Until(later, () => later.Chat.Any(l => l.Kind == ChatLine.Announcement));
+            Assert.Null(later.LastAnnouncement);
 
             // A client from before the chat (its hello says nothing of it) gets none of it, so nothing it can't read
             using ClientWebSocket old = await ConnectClient(server, ClientHello("Old", room: code));
@@ -1956,7 +1960,9 @@ namespace Tests
             GameState ended = TestUtil.NewGame();
             List<Common.Actions.Action> played = TestUtil.PlayRandomGame(ended);
             string first, second;
-            await using (SimulationServer server = await Start(match, Config(), matchLog: folder.Path))
+            // No timer tick in this test: the games' records end by what ends them (the lobby, the server's stop), not by a
+            // checkpoint that might come first
+            await using (SimulationServer server = await Start(match, Config(), matchLog: folder.Path, tick: TimeSpan.FromHours(1)))
             {
                 using HttpClient http = new() { BaseAddress = new Uri(Origin(server)) };
                 using ClientWebSocket ada = await Connect(server, Guest("Ada", create: true));

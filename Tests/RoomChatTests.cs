@@ -19,7 +19,7 @@ namespace Tests
             Assert.Equal("a b c", RoomChat.Clean("a\t\tb\r\n\u0000c"));
             Assert.Equal("ab", RoomChat.Clean("a\u0007b"));
             // Text that turns the line around (shown backwards to spoof a name) is dropped, emoji with their joiners stay
-            Assert.Equal("abc", RoomChat.Clean("a‮b⁦c⁩"));
+            Assert.Equal("abc", RoomChat.Clean("a\u202Eb\u2066c\u2069"));
             Assert.Equal("👨‍👩‍👧 ok", RoomChat.Clean("👨‍👩‍👧 ok"));
             Assert.Equal("", RoomChat.Clean(null));
             Assert.Equal("", RoomChat.Clean(" \n\t "));
