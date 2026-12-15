@@ -6,6 +6,7 @@
 import { UI } from "./theme.js";
 import { createScrolls } from "./scroll.js";
 import { emptyCards } from "./trade.js";
+import { renderDpr } from "./frames.js";
 
 // The scrollable areas the HUD draws (the log, the phone's log sheet), see scroll.js
 // The log's scrolling yields to whatever was drawn over it since (a dialog, the menu), with the tap's slop in CSS pixels
@@ -15,7 +16,7 @@ export const Scrolls = createScrolls({
     const x = point.x / item.scale, y = point.y / item.scale;
     return x >= item.min.x && y >= item.min.y && x < item.min.x + item.size.x && y < item.min.y + item.size.y;
   }),
-  slop: () => globalThis.devicePixelRatio || 1,
+  slop: () => renderDpr(globalThis.devicePixelRatio),
 });
 
 export const UIState = {

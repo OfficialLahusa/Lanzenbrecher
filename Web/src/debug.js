@@ -1,15 +1,15 @@
 // The page's switches for tests and comparisons: ?selftest (the page plays its seat itself, =touch with a finger), ?view=URL
 // (an exported view drawn once, with &live played through the game's code), ?res=URL (fonts and atlas from elsewhere),
-// ?ss=N (text supersampling), ?mobile=W,H and ?window=W,H[,DPR] (an exported view at that size). They work only where
-// nobody else's link can bring them: on this computer's own server, or on a test server whose configuration turns them on
-// (WebDebug, as "debug" in the page's config). Through a room's link on the public address they would let anyone play a
-// friend's seat at random or draw a fake screen on the real address. A view and the resources come from the page's own
-// origin only, the supersampling stays between 1 and 4.
+// ?ss=N (text supersampling), ?mobile=W,H and ?window=W,H[,DPR] (an exported view at that size), ?perf (the frames' counts
+// and times in a corner). They work only where nobody else's link can bring them: on this computer's own server, or on a
+// test server whose configuration turns them on (WebDebug, as "debug" in the page's config). Through a room's link on the
+// public address they would let anyone play a friend's seat at random or draw a fake screen on the real address. A view
+// and the resources come from the page's own origin only, the supersampling stays between 1 and 4.
 
 // The names under which the page runs on this computer
 const LocalHosts = ["localhost", "127.0.0.1", "[::1]"];
 
-const None = { allowed: false, selftest: null, view: null, live: false, res: null, ss: null, mobile: null, window: null };
+const None = { allowed: false, selftest: null, view: null, live: false, res: null, ss: null, mobile: null, window: null, perf: false };
 
 // location: the page's (href, origin, hostname, search), config: the server's page config
 export function debugSwitches(location, config) {
@@ -44,6 +44,8 @@ export function debugSwitches(location, config) {
     ss,
     mobile: size(params.get("mobile"), 2),
     window: size(params.get("window"), 3),
+    // The frames' counts and times over the game (frames.js), for measuring on a phone
+    perf: params.has("perf"),
   };
 }
 

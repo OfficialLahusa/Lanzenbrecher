@@ -97,6 +97,13 @@ export function createEffects() {
     get busy() {
       return cards.length + flashes.length + rings.length > 0;
     },
+    // Cards in flight or their flashes (the cards' own canvas), rings (drawn on the board)
+    get flightsBusy() {
+      return cards.length + flashes.length > 0;
+    },
+    get ringsBusy() {
+      return rings.length > 0;
+    },
     play(effect) {
       if (this.flying) for (const f of effect.flights ?? []) cards.push({ card: f.card, from: f.from, to: f.to, delay: f.delay ?? 0, age: 0 });
       if (effect.ring) rings.push({ at: effect.ring.at, seat: effect.ring.seat ?? null, age: 0 });

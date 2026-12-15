@@ -11,7 +11,7 @@
 
 import { loadAtlas } from "./atlas.js";
 import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from "./theme.js";
-import { drawBoard, prewarmBoard } from "./board.js";
+import { drawBoardBase, drawBoardTop, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dialogs.js";
@@ -27,6 +27,7 @@ import { drawMenu, Sliders, MenuWidth, Heights, MenuArt } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
 import { chooseLayout, uiScaleFor, dialogScaleFor, isPhoneLayout } from "./layout.js";
+import { renderDpr, frameWork, createBoardLayer, createFlightsLayer, createFrameStats } from "./frames.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
@@ -35,8 +36,14 @@ const ProtocolVersion = 4;
 const NewTextsPerFrame = 24;
 // Where the page's sounds lie: next to it, or under Discord's proxy (main)
 const Assets = { sounds: "sounds" };
+// The live page's canvas pixels per CSS pixel: the device's, at most 2 (frames.js)
+const deviceScale = () => renderDpr(window.devicePixelRatio);
+// The device's own ratio, which only ?perf shows
+const deviceRatio = () => window.devicePixelRatio || 1;
+// The board's lower layer, kept as a bitmap while the board rests (frames.js)
+const boardLayer = createBoardLayer(() => (typeof document === "undefined" ? null : document.createElement("canvas")));
 
-// The frame: the board, the HUD, and over everything the cards in flight (the overlay's effects, placed by its place)
+// The frame: the board, then the HUD. The cards in flight lie on a canvas of their own over it (drawFlightsLayer)
 export function drawFrame(canvas, view, overlay = null) {
   const [width, height] = view.display;
   if (canvas.width !== width || canvas.height !== height) {
@@ -45,19 +52,18 @@ export function drawFrame(canvas, view, overlay = null) {
   }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = css(Background);
-  ctx.fillRect(0, 0, width, height);
-
-  drawBoard(ctx, view, overlay);
+  // The background and the board's lower layer: copied from the kept bitmap while the board rests, painted straight onto the
+  // screen while it moves
+  const paintBase = (g) => {
+    g.fillStyle = css(Background);
+    g.fillRect(0, 0, width, height);
+    drawBoardBase(g, view, overlay);
+  };
+  if (!boardLayer.draw(ctx, view, overlay?.moving === true, paintBase)) paintBase(ctx);
+  drawBoardTop(ctx, view, overlay);
   // The HUD notes where cards fly to and from as it draws: the viewer's hand, the seats, the bank
   beginAnchors(view.hand?.seat ?? null);
   beginHUDFrame();
-  const flights = () => {
-    if (!overlay?.effects) return;
-    UI.scale = view.uiScale;
-    ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
-    drawFlights(ctx, overlay.effects.frame(overlay.place));
-  };
   if (isPhoneLayout(view.layout)) {
     UI.scale = view.uiScale;
     ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
@@ -85,7 +91,6 @@ export function drawFrame(canvas, view, overlay = null) {
       drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
     }
     atDialogScale();
-    flights();
     return;
   }
   drawDice(ctx, view);
@@ -94,8 +99,14 @@ export function drawFrame(canvas, view, overlay = null) {
   ctx.setTransform(UI.scale, 0, 0, UI.scale, 0, 0);
   drawHUD(ctx, view, { x: width / UI.scale, y: height / UI.scale });
   if (overlay?.menu) drawMenu(ctx, { x: width / UI.scale, y: height / UI.scale }, overlay.menu.settings, overlay.menu.change, UI.scale, overlay.menu.center);
-  flights();
 }
+
+// The cards in flight and their flashes over everything, in HUD units, placed where the last frame's HUD and board put
+// their ends (the client's foreground draw list)
+export const drawFlightsLayer = (ctx, frame, view) => {
+  UI.scale = view.uiScale;
+  drawFlights(ctx, frame);
+};
 
 // The view laid out for a window in device pixels (layout.js): the client's layout and fit where it fits at a readable
 // size, otherwise the phone's, or the one asked for
@@ -285,6 +296,14 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   UIState.settingsChanged = () => changeSettings({ ...settings, hideCode: UIState.hideCode });
   let seenHistory = null, effectsAt = performance.now();
   const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
+  // The cards in flight on a canvas of their own over the game's (frames.js): while only they move, a frame redraws it alone
+  const flightsCanvas = document.createElement("canvas");
+  flightsCanvas.style.cssText = "position:fixed;left:0;top:0;pointer-events:none";
+  canvas.after(flightsCanvas);
+  const flightsLayer = createFlightsLayer(flightsCanvas, drawFlightsLayer);
+  // ?perf: the last second's frames in a corner (frames.js), and when a whole frame was drawn last
+  const stats = Switches.perf ? createFrameStats() : null;
+  let perfBox = null, perfAt = -Infinity, mainAt = -Infinity;
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
   const camera = createCamera(), held = new Set();
   let fit = null, movedAt = performance.now();
@@ -304,7 +323,8 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   const render = () => {
     if (!latest || !active) return;
     renderDue = false;
-    const dpr = window.devicePixelRatio || 1;
+    const begun = performance.now();
+    const dpr = deviceScale();
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
     const laid = layoutFor(latest, width, height, dpr, null, { top: insets.top * dpr, right: insets.right * dpr, bottom: insets.bottom * dpr, left: insets.left * dpr });
     fit = laid.mapView;
@@ -321,12 +341,12 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
     // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
     const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
-    UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength, catchRadius(view, window.devicePixelRatio || 1, UIState.touch)) : null;
+    UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength, catchRadius(view, dpr, UIState.touch)) : null;
     const now = performance.now();
     effects.update((now - effectsAt) / 1000, place);
     effectsAt = now;
     const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
-      rings: effects.rings(view.board.sideLength), effects, place, menu: { settings, change: changeSettings, center: () => camera.reset() },
+      rings: effects.rings(view.board.sideLength), menu: { settings, change: changeSettings, center: () => camera.reset() },
       moving: now - cameraMovedAt < MovingFor };
     canvas.style.cursor = UIState.hovered ? "pointer" : "default";
     beginFrame();
@@ -351,39 +371,77 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       const seconds = (performance.now() - thinkingSince) / 1000;
       view.banner = { ...view.banner, chip: `${seconds.toFixed(1)} s`, thinkingTime: seconds };
     } else thinkingKey = "";
-    canvas.style.width = `${window.innerWidth}px`;
-    canvas.style.height = `${window.innerHeight}px`;
+    canvas.style.width = flightsCanvas.style.width = `${window.innerWidth}px`;
+    canvas.style.height = flightsCanvas.style.height = `${window.innerHeight}px`;
     // In a room the end screen's way on is the room's (the host's back to the lobby)
     view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby"), save: requestSave } : null;
     beginTextFrame(NewTextsPerFrame);
     UIState.chatRect = null;
     drawFrame(canvas, view, overlay);
+    // The cards over it, where this frame's HUD and board put their ends
+    flightsLayer.paint(view, effects.frame(place));
+    mainAt = performance.now();
+    stats?.record("main", mainAt - begun, begun);
     if (UIState.endDismissed !== shownDismissed) {
       shownDismissed = UIState.endDismissed;
       onEndScreen?.();
     }
-    onFrame?.(view, window.devicePixelRatio || 1, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog), end: Boolean(view.end) && !UIState.endDismissed });
+    onFrame?.(view, dpr, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog), end: Boolean(view.end) && !UIState.endDismissed });
+  };
+  // A frame of the cards alone: they fly on over the board and the HUD as the last whole frame drew them
+  const renderFlights = () => {
+    if (!current || !active) return;
+    const begun = performance.now();
+    effects.update((begun - effectsAt) / 1000, place);
+    effectsAt = begun;
+    flightsLayer.paint(current, effects.frame(place));
+    stats?.record("flights", performance.now() - begun, begun);
+  };
+  // ?perf: the last second's frames, twice a second
+  const showStats = (now) => {
+    if (!stats || now - perfAt < 500) return;
+    perfAt = now;
+    if (!perfBox) {
+      perfBox = document.createElement("div");
+      perfBox.style.cssText = "position:fixed;left:4px;top:4px;z-index:50;padding:4px 8px;background:rgba(0,0,0,0.75);color:#fff;" +
+        "font:12px ui-monospace,monospace;white-space:pre;pointer-events:none";
+      document.body.appendChild(perfBox);
+    }
+    const s = stats.summary(now), [w, h] = current?.display ?? [0, 0];
+    perfBox.textContent = `screen ${s.ticks}/s, longest gap ${s.longestGap.toFixed(0)} ms\n` +
+      `whole ${s.main.count}/s, ${s.main.mean.toFixed(1)} ms (worst ${s.main.worst.toFixed(1)})\n` +
+      `cards ${s.flights.count}/s, ${s.flights.mean.toFixed(1)} ms (worst ${s.flights.worst.toFixed(1)})\n` +
+      `${w}x${h} at ${deviceScale()}x (device ${deviceRatio()})`;
   };
   const loop = () => {
     // The next frame first, so a frame that throws doesn't end the animation; after the connection closed nothing moves
     if (!closed) requestAnimationFrame(loop);
-    // Redraw while something moves: the roll's flash, cards in flight and rings, the thinking clock, the ghosts' pulse, texts
-    // drawn plain until their bitmaps are made, and once a second while a seat counts down to its bot
-    const second = Math.floor(performance.now() / 1000);
+    const now = performance.now();
+    stats?.tick(now);
+    showStats(now);
+    const second = Math.floor(now / 1000);
     const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
     if (counting) presenceSecond = second;
     // Insets that changed without a resize fit the board again, as a resize does
     if (second !== insetsSecond) {
       insetsSecond = second;
-      const now = safeInsets();
-      if (!sameInsets(now, insets)) {
-        insets = now;
+      const read = safeInsets();
+      if (!sameInsets(read, insets)) {
+        insets = read;
         camera.reset();
         render();
       }
     }
-    const moving = held.size > 0 || hudAnimating() || textBehind() || renderDue || performance.now() - cameraMovedAt < SettledAfter;
-    if (latest && ((performance.now() - rolledAt) / 1000 < 0.9 || effects.busy || moving || latest.banner.thinking || (latest.legal && !UIState.dialog) || counting)) render();
+    if (!latest) return;
+    // Input, a moving board, the HUD's own animations, texts drawn plain until their bitmaps are made and a seat's countdown
+    // to its bot (once a second) redraw the whole frame at once. What moves on its own (the roll's flash, the rings, a
+    // thinking agent's spinner, the ghosts' pulse) redraws it at most about 60 times a second, and cards in flight alone
+    // only their own canvas (frames.js)
+    const interactive = held.size > 0 || hudAnimating() || textBehind() || renderDue || now - cameraMovedAt < SettledAfter || counting;
+    const ambient = (now - rolledAt) / 1000 < 0.9 || effects.ringsBusy || latest.banner.thinking || (latest.legal && !UIState.dialog);
+    const work = frameWork({ interactive, ambient, flights: effects.flightsBusy, sinceMain: now - mainAt });
+    if (work === "main") render();
+    else if (work === "flights") renderFlights();
   };
   requestAnimationFrame(loop);
   // A window that changes its size fits the board again (the client's FitBoard on a resize)
@@ -395,7 +453,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
 
   // The mouse in device pixels, as the client's window sees it
   const mouseAt = (event) => {
-    const dpr = window.devicePixelRatio || 1, rect = canvas.getBoundingClientRect();
+    const dpr = deviceScale(), rect = canvas.getBoundingClientRect();
     return { x: (event.clientX - rect.left) * dpr, y: (event.clientY - rect.top) * dpr };
   };
   canvas.addEventListener("mousemove", (event) => {
@@ -422,7 +480,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     if (!current || overHUD()) return;
     event.preventDefault();
     const notches = event.deltaMode === 1 ? -event.deltaY / 3 : event.deltaMode === 2 ? -event.deltaY : -event.deltaY / 100;
-    camera.zoom(notches, fit, current.display[0], window.devicePixelRatio || 1);
+    camera.zoom(notches, fit, current.display[0], deviceScale());
     renderSoon();
   }, { passive: false });
   // The right mouse button drags the board, so the browser's menu stays shut over it
@@ -467,7 +525,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     }
   });
   canvas.addEventListener("pointermove", (event) => {
-    const at = mouseAt(event), dpr = window.devicePixelRatio || 1;
+    const at = mouseAt(event), dpr = deviceScale();
     if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
     if (pinch && touches.size === 2 && current) {
       const now = spread();
@@ -506,7 +564,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
         UIState.mouse = mouseAt(event);
         render();
         const tap = { t: performance.now(), x: UIState.mouse.x, y: UIState.mouse.y, onSpot: UIState.hovered != null };
-        if (isDoubleTap(lastTap, tap, window.devicePixelRatio || 1)) {
+        if (isDoubleTap(lastTap, tap, deviceScale())) {
           camera.reset();
           swallowClick = true;
           lastTap = null;
@@ -559,7 +617,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     get view() { return current; },
     input: UIState,
     screenOf([x, y]) {
-      const dpr = window.devicePixelRatio || 1, [w, h] = current.display, [cx, cy] = current.mapView.center, [sx, sy] = current.mapView.size;
+      const dpr = deviceScale(), [w, h] = current.display, [cx, cy] = current.mapView.center, [sx, sy] = current.mapView.size;
       return [((x - (cx - sx / 2)) / sx) * w / dpr, ((y - (cy - sy / 2)) / sy) * h / dpr];
     },
   };
@@ -579,7 +637,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   window.lanzenbrecher.selfTest = selfTest;
   if (selfTest) {
     window.addEventListener("error", () => selfTest.errors++);
-    const dpr = () => window.devicePixelRatio || 1;
+    const dpr = () => deviceScale();
     const clickAt = (x, y, wobble = 0) => {
       const rect = canvas.getBoundingClientRect();
       const angle = Math.random() * 2 * Math.PI, off = touchTest ? wobble * Math.random() : 0;
@@ -717,7 +775,9 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     // Shown with the game, or hidden under a room's lobby
     setActive(on) {
       active = on;
-      canvas.hidden = !on;
+      canvas.hidden = flightsCanvas.hidden = !on;
+      // Under the lobby the board's kept bitmap only takes memory: the next frame paints it anew
+      if (!on) boardLayer.clear();
       if (on) render();
     },
     get latest() {
