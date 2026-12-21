@@ -8,7 +8,7 @@ Writes the favicons of the game's page (Web/icons) and of the landing page (Webs
 emblem above its name and the picture a shared link shows. With --art DIR also the Discord app's icon and artwork into
 DIR (uploaded in Discord's Developer Portal, not part of the repository).
 Run from the repository's top: python tools/make_icons.py [--art DIR] (needs Pillow)."""
-import argparse, math, os
+import argparse, math, os, random
 from collections import namedtuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
@@ -136,15 +136,56 @@ def is_land(x, y):
     return wave > -0.35
 
 
+def bags(items, seed):
+    """Endless draws from shuffled full bags of the items, the same on every run"""
+    rng = random.Random(seed)
+    while True:
+        bag = list(items)
+        rng.shuffle(bag)
+        yield from bag
+
+
+def hex_neighbors(place):
+    """The six places around a tile, in rows where every odd row is moved half a tile to the right (as board_tiles lays
+    them out)"""
+    q, r = place
+    shift = r % 2
+    return [(q - 1, r), (q + 1, r), (q - 1 + shift, r - 1), (q + shift, r - 1), (q - 1 + shift, r + 1), (q + shift, r + 1)]
+
+
 def board_tiles(width, height, side):
-    """A field of board tiles covering width by height, in rows: each tile's center, its color, and whether it is land"""
+    """A field of board tiles covering width by height, in rows: each tile's center, its color, whether it is land, and its
+    place"""
     dx, dy = side * math.sqrt(3), side * 1.5
+    # The land's kinds from shuffled bags of a board's 19 tiles in reading order, so every stretch of land shows each kind
+    # about as often as a board does (a hash of the place left brick out of whole pictures)
+    kinds = bags(LAND, 1)
     for r in range(-1, int(height / dy) + 3):
         for q in range(-1, int(width / dx) + 3):
             center = (q * dx + (dx / 2 if r % 2 else 0), r * dy)
             land = is_land(center[0] / dx, center[1] / dx)
-            # A land tile's kind by a hash of its place, so neighbors don't follow a visible rule
-            yield center, LAND[(place_hash(q, r) >> 7) % len(LAND)] if land else WATER, land, (q, r)
+            yield center, next(kinds) if land else WATER, land, (q, r)
+
+
+def board_numbers(tiles):
+    """The number token on each land tile but the desert, by place. Drawn from shuffled bags of a board's numbers in
+    reading order, where a 6 or an 8 that would lie beside another waits for a later tile, so no two red tokens touch, as
+    on the game's board"""
+    draws, waiting, numbers = bags(NUMBERS, 2), [], {}
+    for _, color, land, place in tiles:
+        if not land or KIND_OF[color] == "Desert":
+            continue
+        # The earlier neighbors already hold their numbers, the later ones check this tile when their turn comes
+        red_near = any(numbers.get(p) in RED for p in hex_neighbors(place))
+        fits = lambda number: not (red_near and number in RED)
+        # The first waiting number that fits, else new draws until one does (a red one that doesn't waits)
+        pick = next((i for i, number in enumerate(waiting) if fits(number)), None)
+        while pick is None:
+            waiting.append(next(draws))
+            if fits(waiting[-1]):
+                pick = len(waiting) - 1
+        numbers[place] = waiting.pop(pick)
+    return numbers
 
 
 def place_hash(q, r, salt=0):
@@ -178,6 +219,7 @@ SPRITE = {"Lumber": 0, "Brick": 1, "Wool": 2, "Grain": 3, "Ore": 4, "QuestionMar
 PORT_BROWN = (0x65, 0x35, 0x0f)
 TOKEN_FACE, TOKEN_RIM = (230, 230, 120), (200, 196, 100)
 NUMBERS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12]
+RED = (6, 8)
 _atlas = []
 
 
@@ -205,24 +247,70 @@ def sprite(name, size, tint):
 Port = namedtuple("Port", "center place angle kind")
 
 
-def port_tiles(tiles, side):
-    """The ports of a field of tiles: about every third water tile on the coast, never two side by side, each facing one of
-    its land neighbors (the angle from the water tile's center to the land's), a third of them 3:1"""
+def port_kind(h):
+    """A port's trade by its hash: a third of them 3:1, the rest 2:1 for one resource"""
+    return "Generic" if (h >> 8) % 3 == 0 else ["Lumber", "Brick", "Wool", "Grain", "Ore"][(h >> 12) % 5]
+
+
+def port_tiles(tiles, side, width, height):
+    """The ports of a field of tiles covering width by height: about every third water tile on the coast, never two side
+    by side, each facing one of its land neighbors (the angle from the water tile's center to the land's), a third of them
+    3:1. Then every island with three tiles or more in the picture and no port there gets one on a water tile beside it,
+    well inside the picture and still beside no other port"""
     dx = side * math.sqrt(3)
+    # Never beside another port, as on the game's board: a neighbor's center lies one tile width away, the next ring's
+    # sqrt(3) widths
+    free = lambda center: all(math.dist(center, port.center) >= 1.5 * dx for port in ports)
     ports = []
     for (cx, cy), _, land, (q, r) in tiles:
         if land:
             continue
         coast = [a for a in range(-60, 300, 60) if is_land((cx + dx * math.cos(math.radians(a))) / dx, (cy + dx * math.sin(math.radians(a))) / dx)]
         h = place_hash(q, r, 1)
-        if not coast or h % 3:
+        if not coast or h % 3 or not free((cx, cy)):
             continue
-        # Never beside another port, as on the game's board: a neighbor's center lies one tile width away, the next
-        # ring's sqrt(3) widths
-        if any(math.dist((cx, cy), port.center) < 1.5 * dx for port in ports):
+        ports.append(Port((cx, cy), (q, r), coast[(h >> 4) % len(coast)], port_kind(h)))
+
+    # The islands: land joined through neighboring land tiles, each tile's island by its place
+    center_of = {place: center for center, _, _, place in tiles}
+    land = {place for _, _, is_land, place in tiles if is_land}
+    island_of = {}
+    for start in sorted(land):
+        if start in island_of:
             continue
-        kind = "Generic" if (h >> 8) % 3 == 0 else ["Lumber", "Brick", "Wool", "Grain", "Ore"][(h >> 12) % 5]
-        ports.append(Port((cx, cy), (q, r), coast[(h >> 4) % len(coast)], kind))
+        todo = [start]
+        while todo:
+            place = todo.pop()
+            if place not in island_of:
+                island_of[place] = start
+                todo.extend(p for p in hex_neighbors(place) if p in land and p not in island_of)
+    # A port in the picture with its ship, trade and ratio half a tile inside its edges, a tile's center anywhere in it
+    margin = side / 2
+    inside = lambda c, m: m <= c[0] <= width - m and m <= c[1] <= height - m
+    # The angle from a water tile to a neighbor, as one of the six directions the ports use
+    angle = lambda a, b: (round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) / 60) * 60 + 60) % 360 - 60
+    faced = lambda port: next((p for p in hex_neighbors(port.place) if p in land and angle(port.center, center_of[p]) == port.angle), None)
+
+    served = set()
+    for port in ports:
+        p = faced(port)
+        if p is not None and inside(port.center, margin):
+            served.add(island_of[p])
+    for island in sorted(set(island_of.values())):
+        shown = [p for p in land if island_of[p] == island and inside(center_of[p], 0)]
+        if len(shown) < 3 or island in served:
+            continue
+        # The water tiles beside the island, in the picture and beside no port, in an order by their places' hashes
+        water = {w for p in land if island_of[p] == island for w in hex_neighbors(p) if w in center_of and w not in land}
+        spots = sorted((w for w in water if inside(center_of[w], margin) and free(center_of[w])), key=lambda w: place_hash(*w, 3))
+        if not spots:
+            continue
+        spot = spots[0]
+        h = place_hash(*spot, 1)
+        # Facing one of the island's tiles beside it
+        toward = sorted(angle(center_of[spot], center_of[p]) for p in hex_neighbors(spot) if p in land and island_of[p] == island)
+        ports.append(Port(center_of[spot], spot, toward[(h >> 4) % len(toward)], port_kind(h)))
+        served.add(island)
     return ports
 
 
@@ -240,7 +328,7 @@ def board_art(width, height, side, icons=True, supersample=2):
     paste = lambda layer, x, y: img.alpha_composite(layer, (round(x), round(y)))
 
     # Each port: the brown dock toward its land, the ship, the trade's type and its ratio
-    for (cx, cy), _, a, kind in port_tiles(tiles, side):
+    for (cx, cy), _, a, kind in port_tiles(tiles, side, width * s, height * s):
         at = lambda angle, d: (cx + d * math.cos(math.radians(angle)), cy + d * math.sin(math.radians(angle)))
         draw.polygon([at(a - 30, side - border / 2), at(a + 30, side - border / 2), at(a + 30, side * 0.75), at(a - 30, side * 0.75)], fill=PORT_BROWN + (255,))
         paste(sprite("Port", icon, PORT_BROWN), cx - icon / 2, cy - icon / 2 + side / 2.5)
@@ -255,8 +343,8 @@ def board_art(width, height, side, icons=True, supersample=2):
     radius = side / 3
     shade = Image.new("RGBA", img.size, (0, 0, 0, 0))
     shade_draw = ImageDraw.Draw(shade)
-    tokens = []
-    for (cx, cy), color, land, (q, r) in tiles:
+    tokens, numbers = [], board_numbers(tiles)
+    for (cx, cy), color, land, place in tiles:
         if not land:
             continue
         kind = KIND_OF[color]
@@ -264,7 +352,7 @@ def board_art(width, height, side, icons=True, supersample=2):
             for i in (-1, 1):
                 paste(sprite(kind, icon, icon_color(kind)), cx - icon / 2, cy - icon / 2 + i * side / 1.75)
         if kind != "Desert":
-            tokens.append(((cx, cy), NUMBERS[(place_hash(q, r, 2) >> 5) % len(NUMBERS)]))
+            tokens.append(((cx, cy), numbers[place]))
             o = 3 * unit
             shade_draw.ellipse([cx + o - radius - unit, cy + o - radius - unit, cx + o + radius + unit, cy + o + radius + unit], fill=(0, 0, 0, 70))
     img.alpha_composite(shade)
@@ -274,7 +362,7 @@ def board_art(width, height, side, icons=True, supersample=2):
         draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=TOKEN_RIM + (255,))
         face = radius - 2 * unit
         draw.ellipse([cx - face, cy - face, cx + face, cy + face], fill=TOKEN_FACE + (255,))
-        ink = (255, 0, 0, 255) if number in (6, 8) else (0, 0, 0, 255)
+        ink = (255, 0, 0, 255) if number in RED else (0, 0, 0, 255)
         box = draw.textbbox((0, 0), str(number), font=font)
         draw.text((cx - (box[0] + box[2]) / 2, cy - radius * 0.08 - (box[1] + box[3]) / 2), str(number), font=font, fill=ink)
         pips = 6 - abs(7 - number)
