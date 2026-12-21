@@ -9,7 +9,7 @@ emblem above its name and the picture a shared link shows. With --art DIR also t
 DIR (uploaded in Discord's Developer Portal, not part of the repository).
 Run from the repository's top: python tools/make_icons.py [--art DIR] (needs Pillow)."""
 import argparse, math, os, random
-from collections import namedtuple
+from collections import Counter, namedtuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -136,13 +136,33 @@ def is_land(x, y):
     return wave > -0.35
 
 
-def bags(items, seed):
-    """Endless draws from shuffled full bags of the items, the same on every run"""
-    rng = random.Random(seed)
-    while True:
-        bag = list(items)
-        rng.shuffle(bag)
-        yield from bag
+def in_proportion(items, count, rng):
+    """count draws of the items in their proportions, where every run of draws from the first holds each item less than one
+    off its share: each draw takes the item furthest behind its share (ties broken by the random source)"""
+    weights, taken, drawn = Counter(items), Counter(), []
+    for n in range(1, count + 1):
+        item = max(weights, key=lambda item: (n * weights[item] / len(items) - taken[item], rng.random()))
+        taken[item] += 1
+        drawn.append(item)
+    return drawn
+
+
+def tile_tier(center, width, height, side):
+    """How much of a tile a picture of width by height shows: 0 its center, 1 only a part (its box, half a tile width to each
+    side of its center and a side's length up and down, reaches into the picture), 2 nothing"""
+    x, y = center
+    if 0 <= x <= width and 0 <= y <= height:
+        return 0
+    half = side * math.sqrt(3) / 2
+    return 1 if -half < x < width + half and -side < y < height + side else 2
+
+
+def by_tier(tiers, rng):
+    """The places of each tier (by tile_tier), each tier's in a shuffled order"""
+    groups = [[place for place, tier in tiers.items() if tier == t] for t in range(3)]
+    for group in groups:
+        rng.shuffle(group)
+    return groups
 
 
 def hex_neighbors(place):
@@ -157,35 +177,67 @@ def board_tiles(width, height, side):
     """A field of board tiles covering width by height, in rows: each tile's center, its color, whether it is land, and its
     place"""
     dx, dy = side * math.sqrt(3), side * 1.5
-    # The land's kinds from shuffled bags of a board's 19 tiles in reading order, so every stretch of land shows each kind
-    # about as often as a board does (a hash of the place left brick out of whole pictures)
-    kinds = bags(LAND, 1)
+    field = []
     for r in range(-1, int(height / dy) + 3):
         for q in range(-1, int(width / dx) + 3):
             center = (q * dx + (dx / 2 if r % 2 else 0), r * dy)
-            land = is_land(center[0] / dx, center[1] / dx)
-            yield center, next(kinds) if land else WATER, land, (q, r)
+            field.append((center, is_land(center[0] / dx, center[1] / dx), (q, r)))
+    # The land's kinds in a board's proportions, first on the tiles whose centers the picture shows, then on those it shows
+    # a part of, then on the rest, so the picture shows them as a board has them (each kind less than a tile off), the same
+    # with the tiles it cuts and on the whole field. In a shuffled order within each of the three, so they lie at random
+    rng = random.Random(1)
+    groups = by_tier({place: tile_tier(center, width, height, side) for center, land, place in field if land}, rng)
+    order = [place for group in groups for place in group]
+    kinds = dict(zip(order, in_proportion(LAND, len(order), rng)))
+    for center, land, place in field:
+        yield center, kinds[place] if land else WATER, land, place
 
 
-def board_numbers(tiles):
-    """The number token on each land tile but the desert, by place. Drawn from shuffled bags of a board's numbers in
-    reading order, where a 6 or an 8 that would lie beside another waits for a later tile, so no two red tokens touch, as
-    on the game's board"""
-    draws, waiting, numbers = bags(NUMBERS, 2), [], {}
-    for _, color, land, place in tiles:
-        if not land or KIND_OF[color] == "Desert":
-            continue
-        # The earlier neighbors already hold their numbers, the later ones check this tile when their turn comes
-        red_near = any(numbers.get(p) in RED for p in hex_neighbors(place))
-        fits = lambda number: not (red_near and number in RED)
-        # The first waiting number that fits, else new draws until one does (a red one that doesn't waits)
-        pick = next((i for i, number in enumerate(waiting) if fits(number)), None)
-        while pick is None:
-            waiting.append(next(draws))
-            if fits(waiting[-1]):
-                pick = len(waiting) - 1
-        numbers[place] = waiting.pop(pick)
+def board_numbers(tiles, width, height, side):
+    """The number token on each land tile but the desert, by place: in a board's proportions in the picture of width by
+    height as board_tiles places the kinds, and no two red tokens (6 and 8) side by side, as on the game's board"""
+    rng = random.Random(2)
+    groups = by_tier({place: tile_tier(center, width, height, side) for center, color, land, place in tiles
+                      if land and KIND_OF[color] != "Desert"}, rng)
+    drawn, numbers, start = in_proportion(NUMBERS, sum(map(len, groups)), rng), {}, 0
+    for group in groups:
+        end = start + len(group)
+        reds = [i for i in range(start, end) if drawn[i] in RED]
+        chosen = red_places(group, len(reds), numbers, rng)
+        # A red one with no room left here (in the thin ring of tiles the picture cuts, beside the red ones inside) trades
+        # places with the next groups' first other number
+        later = (i for i in range(end, len(drawn)) if drawn[i] not in RED)
+        for i in reds[len(chosen):]:
+            j = next(later, None)
+            if j is None:
+                raise ValueError(f"no room for {len(reds) - len(chosen)} more red numbers among {len(group)} tiles and no "
+                                 "other number after them to trade places with")
+            drawn[i], drawn[j] = drawn[j], drawn[i]
+        mine = drawn[start:end]
+        numbers.update(zip(chosen, [number for number in mine if number in RED]))
+        # The others on the rest of the group's tiles, in a shuffled order
+        others = [number for number in mine if number not in RED]
+        rng.shuffle(others)
+        numbers.update(zip([place for place in group if place not in chosen], others))
+        start = end
     return numbers
+
+
+def red_places(group, count, numbers, rng):
+    """Up to count of the group's places for red numbers, none beside another or beside a red one in numbers: the most that
+    a few shuffled orders find"""
+    best = []
+    for _ in range(50):
+        spots, chosen = group[:], []
+        rng.shuffle(spots)
+        for place in spots:
+            if len(chosen) < count and not any(numbers.get(p) in RED or p in chosen for p in hex_neighbors(place)):
+                chosen.append(place)
+        if len(chosen) > len(best):
+            best = chosen
+        if len(best) == count:
+            break
+    return best
 
 
 def place_hash(q, r, salt=0):
@@ -343,7 +395,7 @@ def board_art(width, height, side, icons=True, supersample=2):
     radius = side / 3
     shade = Image.new("RGBA", img.size, (0, 0, 0, 0))
     shade_draw = ImageDraw.Draw(shade)
-    tokens, numbers = [], board_numbers(tiles)
+    tokens, numbers = [], board_numbers(tiles, width * s, height * s, side)
     for (cx, cy), color, land, place in tiles:
         if not land:
             continue
