@@ -15,11 +15,11 @@ import { drawBoardBase, drawBoardTop, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
 import { drawDialogs, drawEndScreen, DialogFit, fittedDialogScale } from "./dialogs.js";
-import { UIState, beginFrame, overHUD, clickable, hitTest, catchRadius, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
+import { UIState, beginFrame, overHUD, layoutSettled, clickable, ghostsOf, hitTest, catchRadius, mapPoint, click, key, clearInput, enabledAreas, Scrolls } from "./input.js";
 import { Tabs } from "./chat.js";
 import { startRooms } from "./rooms.js";
 import { debugSwitches } from "./debug.js";
-import { seatPresence, endChoice } from "./roomlogic.js";
+import { seatPresence, presenceKey, endChoice } from "./roomlogic.js";
 import { createEffects, newEffects, endpoint, beginAnchors, drawFlights, boardToHUD } from "./effects.js";
 import { createSounds } from "./sounds.js";
 import { createCamera, moveDirection, isDoubleTap } from "./camera.js";
@@ -216,7 +216,7 @@ async function drawOnce(canvas, url) {
     mouse: ui.mouse ? { x: ui.mouse[0], y: ui.mouse[1] } : { x: -1, y: -1 }, hud: { x: -1, y: -1 },
   });
   if (ui.stackHover) setStackHover(ui.stackHover);
-  const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
+  const ghosts = ghostsOf(view);
   const overlay = { ghosts, hovered: null, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: ui.pulseTime ?? 0 };
   // Two frames, as a live page draws them: the second knows the panels of the first, so what lies under the mouse is
   // hovered only where nothing covers it
@@ -264,9 +264,13 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   let onFrame = null;
   let rolledKey = "", rolledAt = 0, thinkingKey = "", thinkingSince = 0, stateVersion = null;
   // A room's last view and when it came: who left the game and since when (the seat panels count down to the bot)
-  let room = null, roomAt = 0, presenceSecond = -1;
+  let room = null, roomAt = 0, presenceDrawn = "";
   // When the position on screen came: a decision's time counts from there (the server's clock starts at the same move)
   let decisionSince = performance.now();
+  // Who the game waits on and for how long (all who discard after a seven), from views older than that the acting seat; null
+  // outside a room's game
+  const presenceNow = () => (room?.phase === "playing"
+    ? seatPresence(room, roomAt, latest.waitingOn ?? [latest.seats.findIndex((s) => s.acting)], performance.now(), { since: decisionSince, seconds: room.decisionTime ?? 0 }) : null);
   // What the moves do on screen: the cards in flight, the placement rings and the sounds of moves after the history seen
   // last (effects.js), aged by the time between frames
   const effects = createEffects(), sounds = createSounds(Assets.sounds);
@@ -310,7 +314,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   // A pinch, a drag or the wheel ask for the next frame instead of drawing at once: a phone's touch screen reports each finger
   // at 120 times a second or more, which drew several whole frames per frame the screen shows. While the board moves (and a
   // moment after) its sprites come from sizes near the screen's (board.js), and the frame after that draws them as at rest
-  let renderDue = false, cameraMovedAt = -Infinity;
+  let renderDue = false, cameraMovedAt = -Infinity, wasAmbient = false;
   const MovingFor = 150, SettledAfter = 300;
   const renderSoon = (camera = true) => {
     renderDue = true;
@@ -340,7 +344,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     current = view;
     UIState.hud = { x: UIState.mouse.x / uiScale, y: UIState.mouse.y / uiScale };
     // The board's ghosts and the spot under the mouse, unless a panel of the last frame or a dialog is over the board
-    const ghosts = view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : [];
+    const ghosts = ghostsOf(view);
     UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength, catchRadius(view, dpr, UIState.touch)) : null;
     const now = performance.now();
     effects.update((now - effectsAt) / 1000, place);
@@ -357,9 +361,9 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       rolledAt = performance.now();
     }
     view.board = { ...view.board, rollAge: (performance.now() - rolledAt) / 1000 };
-    // Who the game waits on (all who discard after a seven), from views older than that the acting seat
-    if (room?.phase === "playing")
-      view.presence = seatPresence(room, roomAt, view.waitingOn ?? [view.seats.findIndex((s) => s.acting)], performance.now(), { since: decisionSince, seconds: room.decisionTime ?? 0 });
+    const presence = presenceNow();
+    if (presence) view.presence = presence;
+    presenceDrawn = presenceKey(presence);
     // The thinking clock starts again for every agent that starts thinking: a new position or another seat (the client
     // restarts it at each ThinkingEvent; a view may bring a move and the next agent's start at once)
     if (view.banner.thinking) {
@@ -377,7 +381,11 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby"), save: requestSave } : null;
     beginTextFrame(NewTextsPerFrame);
     UIState.chatRect = null;
+    const dialog = UIState.dialog;
     drawFrame(canvas, view, overlay);
+    // A dialog that opened or closed itself while it was drawn (one the rules ask for, one with nothing left to pick): the
+    // board and the HUD under it were drawn as before it, so the next frame draws them again
+    if (UIState.dialog !== dialog) renderDue = true;
     // The cards over it, where this frame's HUD and board put their ends
     flightsLayer.paint(view, effects.frame(place));
     mainAt = performance.now();
@@ -420,8 +428,6 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     stats?.tick(now);
     showStats(now);
     const second = Math.floor(now / 1000);
-    const counting = room?.phase === "playing" && room.seats.some((s) => s && !s.connected) && second !== presenceSecond;
-    if (counting) presenceSecond = second;
     // Insets that changed without a resize fit the board again, as a resize does
     if (second !== insetsSecond) {
       insetsSecond = second;
@@ -433,12 +439,15 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       }
     }
     if (!latest) return;
-    // Input, a moving board, the HUD's own animations, texts drawn plain until their bitmaps are made and a seat's countdown
-    // to its bot (once a second) redraw the whole frame at once. What moves on its own (the roll's flash, the rings, a
-    // thinking agent's spinner, the ghosts' pulse) redraws it at most about 60 times a second, and cards in flight alone
-    // only their own canvas (frames.js)
-    const interactive = held.size > 0 || hudAnimating() || textBehind() || renderDue || now - cameraMovedAt < SettledAfter || counting;
-    const ambient = (now - rolledAt) / 1000 < 0.9 || effects.ringsBusy || latest.banner.thinking || (latest.legal && !UIState.dialog);
+    // What moves on its own (the roll's flash, the rings, a thinking agent's spinner, the ghosts' pulse) redraws the whole
+    // frame at most about 60 times a second, and cards in flight alone only their own canvas (frames.js)
+    const ambient = (now - rolledAt) / 1000 < 0.9 || effects.ringsBusy || latest.banner.thinking || ghostsOf(latest).length > 0;
+    // Input, a moving board, the HUD's own animations, texts drawn plain until their bitmaps are made, a hover that goes by
+    // panels since changed, a seat's countdown (when its text changes) and the end of what moved on its own (its last frame
+    // came before it ended) redraw it at once. Nothing else does: while nothing moves, nothing is drawn
+    const interactive = held.size > 0 || hudAnimating() || textBehind() || renderDue || now - cameraMovedAt < SettledAfter
+      || !layoutSettled() || presenceKey(presenceNow()) !== presenceDrawn || (wasAmbient && !ambient);
+    wasAmbient = ambient;
     const work = frameWork({ interactive, ambient, flights: effects.flightsBusy, sinceMain: now - mainAt });
     if (work === "main") render();
     else if (work === "flights") renderFlights();

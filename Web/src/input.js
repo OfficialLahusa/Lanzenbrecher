@@ -107,6 +107,10 @@ export function enabledAreas() {
 
 export const overHUD = () => items.some(inside);
 
+// Whether the last frame's panels and hit areas lie where the frame before had them. The hover goes by the frame before
+// (hitArea, overHUD), so after a change the next frame may hover something else, and one more has to be drawn
+export const layoutSettled = () => items.length === previous.length && items.every((item, i) => sameRect(item, previous[i]));
+
 export function clearInput() {
   UIState.buildMode = null;
   if (UIState.dialog !== "newgame") UIState.dialog = null;
@@ -130,6 +134,9 @@ export function clickable(legal) {
     || (p.kind === "settlement" && UIState.buildMode === "settlement")
     || (p.kind === "city" && UIState.buildMode === "city"));
 }
+
+// The ghosts a view's board shows now: none under a dialog or an open offer
+export const ghostsOf = (view) => (view.legal && !UIState.dialog && !view.pendingTrade ? clickable(view.legal) : []);
 
 const length = (dx, dy) => Math.sqrt(dx * dx + dy * dy);
 function segmentDistance(p, a, b) {
