@@ -4,7 +4,8 @@ namespace Simulation
     /// The bots' searches of all rooms at once: at most so many at a time, and of the Hard ones (two seconds on every core,
     /// with the biggest trees) fewer still. A search waits for its turn, so its game's next move comes a little later when
     /// the server is busy, and however many rooms play, the server searches no more than that at once: the CPU load and the
-    /// memory of the search trees stay bounded.
+    /// memory of the search trees stay bounded (a room's tree goes before its turn does, see Match.SearchEnded). A move with
+    /// nothing to judge, such as a roll, needs no turn (Match.NothingToJudge).
     /// </summary>
     public sealed class SearchGate
     {

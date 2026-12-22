@@ -296,8 +296,8 @@ namespace Simulation
         /// Lets the agents play their seats from now on, and analyzes the positions for spectators and admins unless told not
         /// to (the public rooms, whose pages show no analysis, spare the machine the extra net and searches). A gate shared by
         /// matches lets their bots search only so many at once, and without reuseTrees each search starts a tree of its own
-        /// instead of going on with the last one's, so a bot holds one search's tree at most (the rooms, whose trees grew
-        /// with every move otherwise)
+        /// instead of going on with the last one's, and without the analysis that would show it a finished one lets its tree
+        /// go at once, so there are no more trees than searches running (the rooms, whose trees grew with every move otherwise)
         /// </summary>
         public void Start(bool analysis = true, SearchGate? gate = null, bool reuseTrees = true)
         {
@@ -791,7 +791,8 @@ namespace Simulation
         #region For the agent runner
         /// <summary>
         /// The agent's turn to search, from the gate the match was started with: at once without a gate, for an agent that
-        /// doesn't search (a rule-based bot, the pass of a player out of time), and null if cancelled while waiting
+        /// doesn't search (a rule-based bot, the pass of a player out of time) and for a move with nothing to judge, and null
+        /// if cancelled while waiting
         /// </summary>
         internal IDisposable? EnterSearch(Agent agent, GameState state, CancellationToken cancellation)
         {
@@ -799,7 +800,28 @@ namespace Simulation
             SeatKind kind;
             lock (_lock) (gate, kind) = (_gate, _seats[agent.PlayerIndex]);
             if (gate == null || SearchOf(agent) == null || agent is TurnFinisher && PassMove(state, agent.PlayerIndex) != null) return NoTurn.Instance;
+            if (NothingToJudge(state, agent.PlayerIndex)) return NoTurn.Instance;
             return gate.Enter(kind, cancellation);
+        }
+
+        /// <summary>
+        /// Whether a seat's bot plays the position without its search or its net: a single legal move (nearly every roll) and
+        /// no trade to decide. At the end of a turn it judges the offers its hand can pay first, hundreds of positions for the
+        /// net, and an open offer's answer is the net's too, so those wait for a turn like a search
+        /// </summary>
+        internal static bool NothingToJudge(GameState state, int seat) =>
+            state.Turn.PendingTrade == null && MCTSTree.GetValidActions(state).Count == 1 && TradeOffers.OfferCandidates(state, (sbyte)seat).recipients == 0;
+
+        /// <summary>
+        /// The agent's search is over, still in its turn at the gate. Where nobody sees the search and the next one starts a
+        /// tree of its own (the rooms), its tree goes now instead of with the move, which waits for the pause between moves:
+        /// so the server holds no more trees than searches run
+        /// </summary>
+        internal void SearchEnded(Agent agent)
+        {
+            lock (_lock)
+                if (_reuseTrees || _analysis != null) return;
+            ((agent is TurnFinisher finisher ? finisher.Bot : agent) as IShowsSearch)?.ForgetSearch();
         }
 
         private sealed class NoTurn : IDisposable
