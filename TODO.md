@@ -349,7 +349,6 @@
 		- OSP universell machen (erst jede Engine des Basisspiels, in dieser Reihenfolge):
 			- Version 3, solange niemand sonst darauf aufbaut:
 				- Optionen für bekannte Abweichungen ohne eigene: Sieg durch Rittermacht vor oder nach dem Räuberzug, Längste Straße bis an eine fremde Siedlung
-				- RULESET.md: `counteroffers` und `offer_limit` gelten auch unter `first_accept`, der Text sagt noch nur `rulebook` (Code und Tabelle stimmen)
 				- Handshake einigt sich auf Version und Features statt exakt gleicher Version
 				- JSON-Schema und Konformitätssuite, mit der jede Engine sich selbst prüft
 			- Eigenes Repo unter freier Lizenz (liegt jetzt im GPL-Ordner), dann Catanatron anbieten: der echte Test ist eine fremde Implementierung nur nach dem Text

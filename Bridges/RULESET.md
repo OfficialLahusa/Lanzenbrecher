@@ -69,7 +69,7 @@ rulebook there, the Stac agents did too in the replayed games.
     PROTOCOL.md, trades between players).
   - `none`: only trades with the bank and the harbors.
 - **`counteroffers`** (boolean, default `true`): whether a player may answer an offer with one of their own terms
-  (only with `player_trading` `rulebook`).
+  (not with `player_trading` `none`).
 - **`bank_shortage`**: a production the bank can't pay in full.
   - `rulebook` (default): nobody gets the short resource, unless a single player is owed it; that player gets what is
     left.
@@ -90,8 +90,8 @@ rulebook there, the Stac agents did too in the replayed games.
   - `forced`: both roads are placed if there is room; the card can be played only with a road left and a place for
     it.
 - **`turn_limit`** (number or none, default none): after this many player turns the game ends as a draw.
-- **`offer_limit`** (number or none, default none): the trade offers a player may make per turn (only with
-  `player_trading` `rulebook`).
+- **`offer_limit`** (number or none, default none): the trade offers a player may make per turn (not with
+  `player_trading` `none`).
 
 How long an agent may think is no rule of the game: it is the game's budget in `before` (see `PROTOCOL.md`).
 
