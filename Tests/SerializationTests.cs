@@ -308,6 +308,32 @@ namespace Tests
             return (start, state, played);
         }
 
+        [Theory]
+        [InlineData("[", "]")]
+        [InlineData("{a: ", "}")]
+        public void AMoveNestedTooDeepIsRefusedInsteadOfEndingTheProgram(string open, string close)
+        {
+            // A stack overflow can't be caught, and a match reads a command's YAML before it asks who sent it. A command may
+            // have 8 MB (ServerConfig.MaxMessageBytes), 20,000 levels are far less and overflowed the stack up to YamlDotNet 18.0
+            const int depth = 20_000;
+            string nested = string.Concat(Enumerable.Repeat(open, depth)) + "1" + string.Concat(Enumerable.Repeat(close, depth));
+            string move = $"[{{ActionType: OfferTradeAction, PlayerIndex: 0, Give: {{Lumber: {nested}}}}}]";
+            string command = new System.Text.Json.Nodes.JsonObject { ["type"] = "PlayMove", ["action"] = move }.ToJsonString();
+
+            Assert.ThrowsAny<Exception>(() => Simulation.Protocol.DeserializeCommand(command));
+
+            // The same move with a plain amount reads
+            Assert.IsType<Simulation.PlayMove>(Simulation.Protocol.DeserializeCommand(command.Replace(nested, "1")));
+        }
+
+        [Fact]
+        public void AnOldSaveFileWithAListThatHoldsItselfIsRefusedInsteadOfEndingTheProgram()
+        {
+            // GHSA-r5w3-c3gf-w53h: a list used as a key that holds itself, whose hash up to YamlDotNet 18.1.1 never ended.
+            // Only the upgrade of old files reads a document as nodes
+            Assert.ThrowsAny<Exception>(() => SaveFileUpgrader.Upgrade("Version: 0\n? &a [*a]\n: 1\n"));
+        }
+
         /// <summary>
         /// The save file of the state and actions as a version 1 file, with the played actions in the given order
         /// </summary>
