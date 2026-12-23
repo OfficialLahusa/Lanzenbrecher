@@ -15,6 +15,12 @@ namespace Agents.MCTS
     public interface IShowsSearch
     {
         (GameState? state, IReadOnlyList<MCTSAgent.RootMove> moves) GetRootMoves();
+
+        /// <summary>
+        /// Lets the finished search's tree go before its move is played, for a caller that doesn't show it; the next decision
+        /// starts a new one. Not while the agent searches.
+        /// </summary>
+        void ForgetSearch();
     }
 
     /// <summary>

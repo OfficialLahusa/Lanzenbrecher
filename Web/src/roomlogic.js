@@ -58,6 +58,9 @@ export function seatPresence(room, receivedAt, waiting, now, decision = null) {
   });
 }
 
+// What the seat panels show of it, to tell whether a frame would show anything else: another second, someone else
+export const presenceKey = (presence) => presence?.map((p) => (p ? `${p.name}/${p.decideIn ?? ""}/${p.botIn ?? ""}` : "")).join("|") ?? "";
+
 // The notice of a room about to close for want of anything happening, counting down from its view, or null
 export function staleNotice(room, receivedAt, now) {
   if (room.closesIn == null) return null;

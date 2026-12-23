@@ -76,6 +76,14 @@ test("the supersampling stays between 1 and 4, a size is two or three numbers", 
   assert.equal(sizes("window=1,2,3,4").window, null);
 });
 
+test("?perf shows the frame counts only where the other switches work", () => {
+  assert.equal(debugSwitches(at("http://localhost:8776/K7QX4?perf"), {}).perf, true);
+  assert.equal(debugSwitches(at("http://192.168.178.136:17099/K7QX4?perf"), { debug: true }).perf, true);
+  assert.equal(debugSwitches(at("http://localhost:8776/K7QX4"), {}).perf, false);
+  assert.equal(debugSwitches(at("https://play.lanzenbrecher.de/K7QX4?perf"), {}).perf, false);
+  assert.equal(debugSwitches(at("http://192.168.178.136:17099/K7QX4?perf"), {}).perf, false);
+});
+
 test("joining a room leaves its link with nothing but its own flag in the address", () => {
   assert.equal(roomAddress("K7QX4", {}), "/K7QX4");
   assert.equal(roomAddress("K7QX4", { watch: true }), "/K7QX4?watch");
@@ -85,7 +93,7 @@ test("joining a room leaves its link with nothing but its own flag in the addres
 test("the page reads its switches only through debug.js and puts the room's address as roomAddress says", () => {
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   const rooms = readFileSync(new URL("../src/rooms.js", import.meta.url), "utf8");
-  for (const name of ["selftest", "view", "live", "res", "ss", "mobile", "window"])
+  for (const name of ["selftest", "view", "live", "res", "ss", "mobile", "window", "perf"])
     assert.doesNotMatch(main, new RegExp(`params\\.(get|has)\\("${name}"\\)|search\\)\\.(get|has)\\("${name}"\\)`), name);
   assert.match(main, /debugSwitches\(location, /);
   assert.match(rooms, /roomAddress\(data\.code, /);

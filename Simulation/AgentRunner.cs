@@ -78,7 +78,18 @@ namespace Simulation
                 {
                     // Its turn among the searches of all rooms first (none if the position changed while it waited)
                     using IDisposable? turn = _match.EnterSearch(agent, snapshot, search.Token);
-                    if (turn != null) action = agent.Act(snapshot, search.Token);
+                    if (turn != null)
+                    {
+                        try
+                        {
+                            action = agent.Act(snapshot, search.Token);
+                        }
+                        finally
+                        {
+                            // Before the turn goes to another room's search, so its tree doesn't wait beside the next one
+                            _match.SearchEnded(agent);
+                        }
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

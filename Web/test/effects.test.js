@@ -189,6 +189,29 @@ test("without flying cards a move still rings, an undo ends everything, and an e
   assert.ok(!fx.busy);
 });
 
+test("cards and their flashes keep the cards' canvas busy, rings the board's, each on its own", () => {
+  const fx = createEffects();
+  assert.deepEqual([fx.flightsBusy, fx.ringsBusy, fx.busy], [false, false, false]);
+  fx.play({ flights: [{ card: "Grain", from: { seat: 0 }, to: { seat: 1 }, delay: 0.2 }], ring: null });
+  // A card still waiting for its delay counts
+  assert.deepEqual([fx.flightsBusy, fx.ringsBusy, fx.busy], [true, false, true]);
+  fx.update(0.2 + FlightSeconds, place);
+  // Landed: its flash keeps the canvas busy until it faded
+  assert.equal(fx.frame(place).cards.length, 0);
+  assert.equal(fx.frame(place).flashes.length, 1);
+  assert.equal(fx.flightsBusy, true);
+  fx.update(FlashSeconds, place);
+  assert.equal(fx.flightsBusy, false);
+  fx.play({ flights: [], ring: { at: [0, 0], seat: 2 } });
+  assert.deepEqual([fx.flightsBusy, fx.ringsBusy, fx.busy], [false, true, true]);
+  fx.update(PlacementSeconds, place);
+  assert.deepEqual([fx.flightsBusy, fx.ringsBusy, fx.busy], [false, false, false]);
+  // Without flying cards only the ring is there
+  fx.flying = false;
+  fx.play({ flights: [{ card: "Ore", from: { seat: 0 }, to: { seat: 1 }, delay: 0 }], ring: { at: [0, 0], seat: 0 } });
+  assert.deepEqual([fx.flightsBusy, fx.ringsBusy], [false, true]);
+});
+
 test("a sound plays at its share of the volume and doesn't start again while it plays", async () => {
   const { createSounds, Volumes } = await import("../src/sounds.js");
   const made = [];

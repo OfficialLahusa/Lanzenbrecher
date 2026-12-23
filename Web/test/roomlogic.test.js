@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText, codeHidden, lobbyCode, hostingNotice } from "../src/roomlogic.js";
+import { CodeAlphabet, normalizeCode, newSecret, cleanName, lobbyModel, levelLabel, MaxNameLength, discordLink, linkedCode, within, inviteText, seatPresence, presenceKey, presenceText, presenceShort, roomArt, decisionLabels, staleNotice, maskedCode, maskedLink, openGameText, codeHidden, lobbyCode, hostingNotice } from "../src/roomlogic.js";
 import { readFileSync } from "node:fs";
 
 test("a hidden code shows as many stars, in the lobby's title and at the end of its link", () => {
@@ -278,4 +278,18 @@ test("the start page takes the hosted game's code from the refusal and offers to
   assert.match(rooms, /create: true, replace: hosting,/);
   assert.match(rooms, /room: hosting, name: takeName\(name\)/);
   assert.match(rooms, /hosting \? hostingNotice\(hosting, UIState\.hideCode\) : message/);
+});
+
+test("a countdown's key changes with what the seat panels show of it, and only then", () => {
+  const room = { graces: { turn: 20, game: 60 }, seats: [{ name: "Ada", connected: true }, { name: "Bo", connected: false, goneFor: 3 }, null, { name: "Cy", connected: true }] };
+  const at = (ms, waiting = [0]) => presenceKey(seatPresence(room, 0, waiting, ms, { since: 0, seconds: 30 }));
+  assert.equal(at(100), at(900));
+  assert.notEqual(at(900), at(1100));
+  // Another seat with the same time left, and the same number as a decision's time or as the bot's start
+  assert.notEqual(at(100, [0]), at(100, [3]));
+  assert.notEqual(presenceKey([{ name: "Ada", decideIn: 5 }]), presenceKey([{ name: "Ada", botIn: 5 }]));
+  assert.notEqual(presenceKey([{ name: "Ada", botIn: 0 }, null]), presenceKey([null, { name: "Ada", botIn: 0 }]));
+  // Outside a room's game, and with nobody to wait for
+  assert.equal(presenceKey(null), "");
+  assert.equal(presenceKey([null, null, null, null]), presenceKey([null, null, null, null]));
 });

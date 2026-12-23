@@ -97,7 +97,8 @@ namespace Agents.MCTS
         private readonly double _reuseDecay = 1;
 
         /// <summary>
-        /// The tree of the last decision, for showing the search
+        /// The tree of the last decision, for showing the search until a move is played (null afterwards: it is the biggest
+        /// thing the agent holds, and the next search goes on with a subtree of it at most)
         /// </summary>
         public ISMCTSTree? LastTree { get; private set; }
 
@@ -160,8 +161,22 @@ namespace Agents.MCTS
         public (GameState? state, IReadOnlyList<MCTSAgent.RootMove> moves) GetRootMoves() =>
             LastTree is ISMCTSTree tree && _searched is GameState state ? (state, tree.RootMoves()) : (null, []);
 
+        // The tree of the last decision goes with its position (what goes on of it is _reusable)
+        private void DropLastTree()
+        {
+            LastTree = null;
+            _searched = null;
+        }
+
+        public void ForgetSearch()
+        {
+            DropLastTree();
+            _reusable = null;
+        }
+
         public override void HandleAction(Action action)
         {
+            DropLastTree();
             // Called after the action was applied to the real game, so its outcome is in its history
             GameState before = new GameState(_mirror);
             Action replayed = action.Clone();
@@ -174,6 +189,8 @@ namespace Agents.MCTS
             _beliefs.Observe(before, replayed, _mirror);
             // Down the tree only by what the seat saw of the move (its own moves and their outcomes in full)
             _reusable = _reusable?.Follow(replayed, PlayerIndex, BranchHiddenOutcomes);
+            // Cut off at once, not only by the next search: through its parent it would keep the whole old tree meanwhile
+            _reusable?.Detach();
         }
 
         /// <summary>
@@ -184,7 +201,7 @@ namespace Agents.MCTS
             if (beliefs.Observer != PlayerIndex) throw new ArgumentException($"The beliefs are seat {beliefs.Observer}'s, not seat {PlayerIndex}'s.", nameof(beliefs));
             _mirror = new GameState(state);
             _beliefs = new BeliefTracker(beliefs) { LearnsFromTrades = _learnsFromTrades };
-            _reusable = null;
+            ForgetSearch();
         }
 
         public override void ResetToState(GameState state)
@@ -192,7 +209,7 @@ namespace Agents.MCTS
             // Without the history the agent knows the hands of the given position (see BeliefTracker's constructor)
             _mirror = new GameState(state);
             _beliefs = new BeliefTracker(PlayerIndex, state) { LearnsFromTrades = _learnsFromTrades };
-            _reusable = null;
+            ForgetSearch();
         }
     }
 }

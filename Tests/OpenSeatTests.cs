@@ -488,7 +488,7 @@ namespace Tests
             Assert.True(Int(stats["searches"]) > 10);
             // The game's CPU time, for comparisons at equal compute: its searches took some
             Assert.InRange(stats["cpu_seconds"]!.GetValue<double>(), 0.001, 3600);
-            Assert.NotNull(agent.Fair!.LastTree);
+            Assert.NotNull(agent.Fair!.Search.LastSearch);
             Assert.False(agent.Fair.FullKnowledge);
         }
 

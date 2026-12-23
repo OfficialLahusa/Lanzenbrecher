@@ -444,6 +444,8 @@ namespace Agents.MCTS
             _tree = null;
         }
 
+        public void ForgetSearch() => _tree = null;
+
         /// <summary>
         /// A root move of the search: its visits, its prior and its mean value for each player
         /// </summary>
