@@ -2,15 +2,17 @@
 
 # Lanzenbrecher
 
-Lanzenbrecher (= lance-breaker) is a simulator and AI agent sandbox for the rules of the board game CATAN, featuring ML-based and handcrafted agents, a parallelized dataset generator, and save file serialization. Play it in the browser with friends and bots at [play.lanzenbrecher.de](https://play.lanzenbrecher.de), or read more at [lanzenbrecher.de](https://lanzenbrecher.de).
+Lanzenbrecher (= lance-breaker) is a simulator and AI agent sandbox for the rules of the board game CATAN, featuring ML-based and handcrafted agents, a parallelized dataset generator, and save file serialization.
+
+The quickest way to try it is in the browser at [play.lanzenbrecher.de](https://play.lanzenbrecher.de), with friends and bots and nothing to install. There is also a standalone desktop [client](#client), which adds analysis and board editing, and a standalone [server](#server), which hosts matches for the client and the games in the browser. Read more at [lanzenbrecher.de](https://lanzenbrecher.de).
 
 ![Playing against three agents late in a game.](screenshot-client.png)
 
-*A human player (Orange) plays against three MCTS bots, late in the game.*
+*The desktop client: a human player (Orange) plays against three MCTS bots, late in the game.*
 
 ![Watching the agents in the midgame in Spectate mode: win chances, the thinking agent's search as a heat map and its policy.](screenshot-spectate.png)
 
-*Watching four bots in Spectate mode: the heat map shows where the thinking bot's search spends its time, and the panels show its candidate moves and everyone's win chances.*
+*Watching four bots in the desktop client's Spectate mode: the heat map shows where the thinking bot's search spends its time, and the panels show its candidate moves and everyone's win chances.*
 
 ## Structure
 The codebase is divided into several projects:
