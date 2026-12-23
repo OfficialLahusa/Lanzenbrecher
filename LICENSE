@@ -6,4 +6,4 @@ distribute the software or any part of it, beyond what applicable law or the ter
 Exceptions:
 - The folder Bridges/ (adapters to other CATAN engines) is licensed under the GNU General Public License, version 3
   or (at your option) any later version; see Bridges/LICENSE.
-- Third-party material keeps its own license, e.g. the icons credited in README.md (CC BY 4.0).
+- Third-party material keeps its own license, e.g. the icons credited in README.md (CC BY 3.0).
