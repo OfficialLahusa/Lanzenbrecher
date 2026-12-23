@@ -9,24 +9,36 @@ jobs:
     name: C# test suite
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      # The value net is not tracked in git, so its tests are skipped here
+      # The build downloads the value net. Skipped are only the tests that need a GPU (DirectML, CUDA) and the fixtures' generator
       - run: dotnet test Tests/Tests.csproj --logger "console;verbosity=normal"
 
   python:
-    name: Python vectorizer tests
+    name: Python test suite
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install numpy pyyaml rich scikit-learn
+      - run: pip install numpy pyyaml rich scikit-learn pillow==12.0.0
       # CPU torch and the training packages, pinned to the training environment, for the ONNX export, training,
       # augmented dataset and baseline layout tests
       - run: pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install lightning==2.6.5 onnxruntime==1.28.0 onnx==1.22.0
       - run: python -m unittest discover -s Tests/Python -v
+
+  web:
+    name: Web client test suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      # The tests import nothing from node_modules, so nothing is installed
+      - run: npm test
+        working-directory: Web

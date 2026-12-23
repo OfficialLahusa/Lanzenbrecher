@@ -30,6 +30,13 @@ The Server hosts the public rooms (`Rooms` in its configuration): the web client
 ## The value net
 The bots search with the value net next to the program. `LANZENBRECHER_INFERENCE` in the unit picks where it runs: `cpu` (the default there) needs nothing and leaves the GPU to other work. `cuda` needs cuDNN 9 for CUDA 13: copy its `lib` folder (from NVIDIA's `nvidia-cudnn-cu13` package) to `/opt/lanzenbrecher/cudnn/lib` and turn on the `LD_LIBRARY_PATH` line of the unit. The bots of the rooms are the fair ones (MCTS Easy, Medium and Hard), which see what a player sees.
 
+## The rooms' games on disk
+The server writes every room's game to `MatchLog` in `Rooms`, a folder beside the configuration (`matches` by default, `null` for none): the seats and the result, the save file with every move, and in a file of its own who played it (the names and the room's code). That last file is deleted `PlayerDataDays` (30 by default) after the game's end, the rest stays until you delete it. The admins' page lists the games. A public server's privacy notice has to say so.
+
+## Further options
+- `Rooms.BotLevels` holds the bot levels the hosts may pick (`PIMCEasy`, `PIMCMedium`, `PIMCHard`) and `Rooms.Paused` stops new rooms and games. The admins' page sets both.
+- `WebDebug` turns on the page's switches for tests (`?selftest` and others) for a test server. Leave it off on a public one, where a link could then play a visitor's seat at random.
+
 ## The Discord activity
 In the Discord Developer Portal: an app owned by a developer team, `https://127.0.0.1` as its OAuth2 redirect, Activities turned on, the URL mapping `/` to the public host name (without `https://`), the platforms ticked under Activities, and a bot for the app (its token checks that a user is in an activity instance). Then `Rooms.Discord` in the configuration with the app's ID, its secret and the bot's token, and a restart. Until Discord's docs say otherwise, only members of the developer team can launch an activity that isn't distributed, so friends join the team for now.
 

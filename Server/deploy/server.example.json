@@ -19,6 +19,8 @@
     "MaxSearches": 2,
     "MaxHardSearches": 1,
     "PublicUrl": "https://play.example.org",
+    "MatchLog": "matches",
+    "PlayerDataDays": 30,
     "Discord": null
   }
 }
