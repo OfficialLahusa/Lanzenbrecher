@@ -85,7 +85,7 @@ namespace Simulation
         public List<string> WebHosts { get; init; } = [];
 
         /// <summary>
-        /// Whether the page honors its switches for tests (?selftest, ?view, ?res, ?ss, ?mobile, ?window) under any of its
+        /// Whether the page honors its switches for tests (?selftest, ?view, ?res, ?ss, ?mobile, ?window, ?perf) under any of its
         /// names: for a test server on the LAN. Off on a public server, where a room's link with ?selftest would play a
         /// friend's seat at random. On localhost the page honors them anyway (see Web/src/debug.js)
         /// </summary>

@@ -154,7 +154,7 @@ namespace SelfPlayCollector
                    SelfPlayCollector policy-targets RUN_DIRECTORY
                    SelfPlayCollector view-features RUN_DIRECTORY
                    SelfPlayCollector target-check RUN_DIRECTORY OUTPUT [options]   (see target-check --help)
-                   SelfPlayCollector trade-targets RUN_DIRECTORY OUTPUT
+                   SelfPlayCollector trade-targets RUN_DIRECTORY OUTPUT [options]
 
             Plays games with all four seats searching with MCTS (max^n) on one value net and records the positions of
             full searches with the search's values and visits, plus every game's result and save file.

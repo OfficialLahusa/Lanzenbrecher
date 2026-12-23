@@ -17,9 +17,10 @@ namespace Client
 
         /// <summary>
         /// Options: --scene NAME [--seed N] starts in a preset situation (see GameScreen.Scenes), --size WIDTHxHEIGHT sets
-        /// the window size instead of maximizing it, --screenshot FILE [--after SECONDS] saves a screenshot after a while and quits (--export-view FILE also writes the web client's view of that frame),
+        /// the window size instead of maximizing it, --screenshot FILE [--after SECONDS] saves a screenshot after a while and quits (--export-view FILE also writes the web client's view of that frame, --mouse X,Y puts the mouse there),
+        /// --selftest GAMES plays games by clicking through the interface,
         /// --host PORT (or localhost:PORT) hosts the game for others, --join ADDRESS [--name N] [--role player|spectator|admin|agent] [--seat 1-4]
-        /// [--token T, or LANZENBRECHER_TOKEN] [--fingerprint F] joins a game on a server (F: the certificate fingerprint for wss), --online SERVER [--code CODE or LINK] [--name N] opens a game in the public rooms or joins one, --network opens the network window, --admin [TAB] the admin panel, --menu [PAGE] a page of the main menu (local, host, join, settings), --view all|hidden|1-4 the hands shown in Spectate mode
+        /// [--token T, or LANZENBRECHER_TOKEN] [--fingerprint F] joins a game on a server (F: the certificate fingerprint for wss), --online SERVER [--code CODE or LINK] [--name N] opens a game in the public rooms or joins one, --online-server SERVER the server the menu's Play online uses, --network opens the network window, --admin [TAB] the admin panel, --menu [PAGE] a page of the main menu (local, online, host, join, settings), --view all|hidden|1-4 the hands shown in Spectate mode, --log-tab log|chat the tab beside the board
         /// </summary>
         public static void Main(String[] args)
         {

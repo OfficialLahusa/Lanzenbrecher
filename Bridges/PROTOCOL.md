@@ -177,7 +177,7 @@ without a game ends the connection. The referee records every failure in the gam
 | `version` | either | the other side's protocol or version isn't one it speaks |
 | `unsupported` | either | the referee can't serve the agent's `needs`, `observe` or `lean`; the agent can't play the game's preset or an option |
 | `illegal` | referee | an answer that isn't one of the listed legal moves, or has another `n` |
-| `malformed` | either | a message without a field it needs or with one of the wrong type; from an agent also a line that isn't JSON (referees skip such lines of an agent, its logging) |
+| `malformed` | either | a message without a field it needs or with one of the wrong type. From an agent also a line that isn't JSON (referees skip such lines of an agent, its logging) |
 | `timeout` | referee | no answer within the budget |
 | `ended` | referee (recorded only) | the agent's process ended or closed its output, so it can't be told |
 | `internal` | either | the side's own error, say an exception in the agent's search |

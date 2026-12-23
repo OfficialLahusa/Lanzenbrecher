@@ -3,6 +3,7 @@
 Run from the repository root:  python -m unittest discover -s Tests/Python -v
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -14,7 +15,7 @@ import numpy as np
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "DatasetProcessing"))
 
-from state_to_vector import FEATURE_DIM  # noqa: E402
+from state_to_vector import BASE_FEATURE_DIM, FEATURE_DIM  # noqa: E402
 from vector_chunks import load_vector_chunks  # noqa: E402
 
 
@@ -78,6 +79,19 @@ class VectorChunkTests(unittest.TestCase):
             write_chunk(dataset_dir, "w01_c0000", random_rows(1, 7), ["r0_s0"])
             with self.assertRaises(ValueError):
                 load_vector_chunks(dataset_dir)
+
+    def test_chunks_of_an_older_encoding_are_ignored_with_a_warning(self):
+        # Their rows lack features the current encoding has, so the samples have to come from the YAML files
+        with tempfile.TemporaryDirectory() as dataset_dir:
+            write_chunk(dataset_dir, "w00_c0000", random_rows(1, 8)[:, :BASE_FEATURE_DIM], ["r0_s0"])
+            with open(os.path.join(dataset_dir, "metadata.json"), "w") as file:
+                json.dump({"feature_dim": BASE_FEATURE_DIM}, file)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                vectors = load_vector_chunks(dataset_dir)
+
+            self.assertEqual(vectors, {})
+            self.assertEqual(len(caught), 1)
 
 
 if __name__ == "__main__":
