@@ -69,7 +69,8 @@ namespace Client
         {
             // The scene plays its own moves; the match's agents wait meanwhile and take over at the end
             Utils.Random.SeedCurrentThread(seed);
-            SeatKind bot = _valueNetAvailable ? SeatKind.MCTSMedium : SeatKind.Builder;
+            // The fair presets, the bots a new game gets: they see only what their seat can know
+            SeatKind bot = _valueNetAvailable ? SeatKind.PIMCMedium : SeatKind.Builder;
             Send(new SetPlayback(Playback with { Paused = true, HumanStandIns = false }));
             Send(new Simulation.NewGame([bot, bot, bot, SeatKind.Human], false));
 
@@ -278,7 +279,7 @@ namespace Client
                         && !State.Turn.MustRoll && State.Turn.TypeOfRound == TurnState.RoundType.Normal, 20000);
                     // Hard agents think for 2 s, so the live search shows up in the heat map
                     if (_valueNetAvailable)
-                        for (int seat = 0; seat < 3; seat++) Send(new Simulation.SetSeat(seat, SeatKind.MCTSHard));
+                        for (int seat = 0; seat < 3; seat++) Send(new Simulation.SetSeat(seat, SeatKind.PIMCHard));
                     SetMode(InteractionMode.Spectate);
                     ClearSceneEffects();
                     Send(new SetPlayback(new PlaybackState(false, true, 0.3f)));
