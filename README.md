@@ -8,7 +8,7 @@ The quickest way to try it is in the browser at [play.lanzenbrecher.de](https://
 
 ![Playing against three bots late in a game, with a winning settlement in hand.](screenshot-client.png)
 
-*The desktop client: a human player (Orange) is one settlement away from beating three MCTS bots.*
+*The desktop client: a human player (Red) is one settlement away from beating three MCTS bots.*
 
 ![Watching a bot choose where to build a road in Spectate mode: win chances, its search as a heat map on the board and its candidate moves.](screenshot-spectate.png)
 
