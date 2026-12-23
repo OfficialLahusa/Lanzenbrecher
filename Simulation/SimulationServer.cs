@@ -20,7 +20,8 @@ namespace Simulation
     /// <summary>
     /// Hosts a match over WebSockets: each connection says hello with a token, gets a role, the match's snapshot and then its
     /// events (admins also the connections, the tokens and the server), and sends commands that the match checks against its
-    /// role. A client that hosts a game runs one next to its LocalSimulation, both on the same match.
+    /// role. A client that hosts a game runs one next to its LocalSimulation, both on the same match. With the web client it
+    /// also serves the page, and with rooms (RoomHost) the public games, the Discord activity's sign-in and the admins' page.
     /// </summary>
     public sealed class SimulationServer : IAsyncDisposable
     {
@@ -390,9 +391,10 @@ namespace Simulation
         }
 
         /// <summary>
-        /// The admins' view of the rooms: GET /api/admin/rooms lists them, POST /api/admin/rooms/CODE/close closes one. With
-        /// an admin's token as a bearer token, from this machine unless remote admins are allowed, and wrong tokens count as
-        /// failed logins.
+        /// The admins' view of the rooms: GET /api/admin/rooms lists them with the settings and the server's figures. POST
+        /// /api/admin/rooms/settings changes the settings, /create opens a room, /close closes many, /CODE/start, /CODE/close
+        /// and /CODE/watch act on one, and /api/admin/announce writes to every room's chat. With an admin's token as a bearer
+        /// token, from this machine unless remote admins are allowed, and wrong tokens count as failed logins.
         /// </summary>
         private async Task HandleAdminRoomsAsync(HttpContext context)
         {

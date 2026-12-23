@@ -139,7 +139,7 @@ namespace Common
             [property: JsonPropertyName("intersections")] int[] Intersections);
 
         /// <summary>
-        /// The geometry of a board for the seat protocol's new_game: every tile within reach of an intersection (land and
+        /// The geometry of a board for programs outside: every tile within reach of an intersection (land and
         /// the water ring), every intersection by its tiles' cubes (in the order of our intersection indices), every edge by
         /// its intersections (in the order of our edge indices), and the ports
         /// </summary>

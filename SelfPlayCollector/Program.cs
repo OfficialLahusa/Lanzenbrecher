@@ -4,8 +4,8 @@ namespace SelfPlayCollector
     {
         public static int Main(string[] args)
         {
-            Console.WriteLine("CettlersOfSatan Self-Play Collector");
-            Console.WriteLine("===================================");
+            Console.WriteLine("Lanzenbrecher Self-Play Collector");
+            Console.WriteLine("=================================");
 
             // Policy files for a run collected before they were written: SelfPlayCollector policy-targets RUN_DIRECTORY
             if (args.Length == 2 && args[0] == "policy-targets")

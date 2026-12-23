@@ -13,8 +13,8 @@ Two ways in:
 - the wrapper for any command, Python or C#:  python runlog.py run --kind duel --name NAME -- COMMAND ...
   It records the commit of the repository or worktree it runs in (this file's own outside git), and also reads the commit
   a .NET binary was built from (the SDK puts it into the informational version).
-- begin() in the Python tools (train.py, export_onnx.py, evaluate_precision.py, selfplay_loop.py), with the commit of the
-  checkout they lie in. Started directly by the wrapper, a tool adds its results to the wrapper's run instead of starting
+- begin() in the Python tools (train.py, export_onnx.py, evaluate_precision.py, selfplay_loop.py, average_checkpoints.py,
+  ensemble_onnx.py and the two probe scripts), with the commit of the checkout they lie in. Started directly by the wrapper, a tool adds its results to the wrapper's run instead of starting
   a second one; anything it starts itself becomes a child run (LANZENBRECHER_RUN_PARENT).
 
 A run stopped by a signal still gets its end event, with "signal" naming it: a tool's run on Ctrl-C (exit 130), SIGTERM

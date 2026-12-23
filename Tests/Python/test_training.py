@@ -1,5 +1,5 @@
 """Training additions: batches that keep sibling groups together, the auxiliary and ranking losses, and that a model with
-auxiliary heads still exports only the value logits.
+auxiliary heads exports the value logits and, once trained, the placements.
 
 Skipped when torch, lightning or onnxruntime are not installed.
 Run from the repository root:  python -m unittest discover -s Tests/Python -v

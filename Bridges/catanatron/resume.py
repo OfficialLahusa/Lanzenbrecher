@@ -56,7 +56,8 @@ def main(argv=None):
                 failed.add(r["map_seed"])
     complete = {seed for seed, done in rotations.items() if done == {0, 1, 2, 3} and seed not in failed}
     if args.redo_lost:
-        # A map where an agent's copy lost the game (it then played the first legal move) is played again
+        # A map where an agent's copy lost the game is played again (in runs from before the protocol's failures the agent
+        # then played the first legal move; today it answers with a failure, which the results name)
         stats, broken = analyze.read_stats(sorted(glob.glob(os.path.join(args.run_dir, "agent-*.log"))))
         for s in stats:
             if s.get("lost"):

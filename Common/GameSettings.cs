@@ -28,8 +28,8 @@ namespace Common
         public int VictoryPoints { get; set; }
 
         /// <summary>
-        /// Whether players trade with each other (offers, counteroffers) besides with the bank. Off for agent games, self-play
-        /// and datasets, whose agents and nets don't trade; on for games with humans.
+        /// Whether players trade with each other (offers, counteroffers) besides with the bank. Off for self-play and datasets,
+        /// and in the Arena's mirror duels unless asked; on at the Arena's tables and in games with humans.
         /// </summary>
         [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
         public bool FreeTrade { get; set; }

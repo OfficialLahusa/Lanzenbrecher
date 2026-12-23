@@ -646,8 +646,8 @@ def load_state_yaml(path: str) -> Dict[str, Any]:
 def load_state_yaml_fast(path: str):
     """Parses only the `GameState` subtree, skipping full parsing of
     `PlayedActions` / `UndoHistory`. Those logs can be an order of
-    magnitude larger than GameState itself and are only ever used for
-    their length here, so this avoids building throwaway Python objects
+    magnitude larger than GameState itself and only their lengths are
+    returned, so this avoids building throwaway Python objects
     for potentially thousands of logged actions per file.
  
     Relies on the root document having exactly three top-level keys in a

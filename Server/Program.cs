@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 namespace Server
 {
     /// <summary>
-    /// Dedicated simulation server: hosts one match over WebSockets, with an admin console on standard input.
+    /// Dedicated simulation server: hosts one match over WebSockets, with an admin console on standard input, and with Rooms
+    /// in its configuration the public rooms (the web client, the Discord activity, the admins' page).
     /// Usage: Server [--config server.json] [--port N] [--tls]
     /// --tls serves wss:// with a certificate next to the configuration (self-signed and created on first use); clients pin
     /// its fingerprint, which the server prints
@@ -27,7 +28,7 @@ namespace Server
             }
             else
             {
-                // Watching shows every hand until hidden information is filtered per session, so it needs a token by default
+                // Whoever watches this match sees every hand, so watching needs a token by default
                 config = new ServerConfig { BindAddress = "0.0.0.0", AllowAnonymousSpectators = false };
                 string adminToken = config.AddToken(Role.Admin, null, "First admin").token;
                 config.Save(path);

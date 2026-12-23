@@ -16,7 +16,7 @@ namespace OpenSeat
     /// the game (Replica) that follows every step; before each decision it compares the copy with the referee's state and
     /// takes over what the referee's known rule differences change (Replica.Patch), since the referee decides the game.
     /// The search plans by Lanzenbrecher's rules; a move the referee doesn't allow is replaced by the most visited root move it
-    /// allows. Where the copy can't follow (no steps came, as from JSettlers' robot, a step went missing, or a rule
+    /// allows. Where the copy can't follow (no steps came, a step went missing, or a rule
     /// difference changed the board), it waits for the next decision and is rebuilt from its state (Replica.Rebuild); the
     /// fair agent's beliefs take the change since the state the seat last saw in as an edit everyone sees, so they keep what
     /// the seat doesn't know. Only a copy that can't become the referee's state even so is lost: the agent then answers its

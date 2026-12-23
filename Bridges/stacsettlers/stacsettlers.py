@@ -55,7 +55,7 @@ def config(name, games, agents, chat=True, fully_observable=False, force_end_tur
         lines.append("FullyObservable=true")
     if not force_end_turns:
         lines.append("ForceEndTurns=false")
-    # Trades between players for everyone or no one (our robot declines every offer either way)
+    # Trades between players for everyone or no one (our robot declines every offer without trading in chat)
     lines += ["~", name, f"Trades={'true' if trades else 'false'}"]
     lines += ["Agent=" + ",".join(str(part) for part in agent) for agent in agents]
     return "\n".join(lines) + "\n"

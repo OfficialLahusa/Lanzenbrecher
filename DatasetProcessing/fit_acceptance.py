@@ -11,7 +11,7 @@ and asked for. Both against the base rate, by log-loss on held-out games (k fold
 Counted: acceptances (1) against rejections and counteroffers (0); left out: rejections forced by missing cards, answers
 censored by an earlier acceptance, and rows where the addressee lacks the cards.
 
-Usage: python fit_acceptance.py CSV_OR_DIR [...] [--out RESULT.json] [--folds 5] [--only SUBSTRING]
+Usage: python fit_acceptance.py CSV_OR_DIR [...] [--out RESULT.json] [--folds 5]
 """
 
 import argparse

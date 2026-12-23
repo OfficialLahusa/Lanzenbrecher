@@ -95,8 +95,8 @@ namespace Arena
               --step A               SPSA's step per pair, moving the positions by A / C times the pair's result from -1
                                      to 1 (default 0.0006)
               --max-pairs N          Most pairs (default 100000)
-              --iterations, --parallel, --max-minutes, --name, --seed-base and --provider as in a duel (the maps and the
-              directions come from the seed)
+              --iterations (default 800), --parallel, --max-minutes, --name, --seed-base and --provider as in a duel (the
+              maps and the directions come from the seed)
 
             An AGENT is NAME=command:COMMAND LINE (an Open Seat Agent process per game and seat, see Bridges/PROTOCOL.md)
             or NAME=MODEL.onnx=search:SETTINGS[=OPTION...]. SETTINGS names the search settings, required: default
@@ -125,7 +125,9 @@ namespace Arena
             amX (accept from a gain above X, default 0.002), noco (no counteroffers to offers turned down; co, the default);
             ldN (no answers, offers or counteroffers that trade with a player N victory points short of the win or closer,
             default 2). Search: tf (MCTS picks the move type first, then the move: PUCT over the types with their summed
-            priors and visit-weighted means, then within the type; open-hand MaxN or Paranoid, not with gr or gi).
+            priors and visit-weighted means, then within the type; open-hand MaxN or Paranoid, not with gr or gi),
+            grK (Gumbel root: at most K candidate moves at the root instead of PUCT there; open-hand MaxN with an iteration
+            budget), gi (Gumbel MuZero's selection below the root instead of PUCT; open-hand MaxN).
 
               --challenger AGENT     The agent tested
               --baseline AGENT       The agent it is compared with

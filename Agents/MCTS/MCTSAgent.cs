@@ -273,8 +273,6 @@ namespace Agents.MCTS
             set => _search.PriorTemperature = value;
         }
 
-        /// <param name="valueNet">Value net for the leaves, the default model if null</param>
-        /// <param name="vectorizer">Encoding the value net was trained on, the StateVectorizer for the net's input size if null</param>
         /// <summary>
         /// Weight of the placement score in the search value: the value of a state is the win probability plus this weight
         /// times the expected placement score (1 for first place to 0 for last), so the search can tell options apart when it
@@ -328,6 +326,8 @@ namespace Agents.MCTS
             }
         }
 
+        /// <param name="valueNet">Value net for the leaves, the default model if null</param>
+        /// <param name="vectorizer">Encoding the value net was trained on, the StateVectorizer for the net's input size if null</param>
         public MCTSAgent(sbyte playerIndex, GameState initialState, double explorationParameter = 1.414, double timeLimitSeconds = TIME_LIMIT_SECONDS,
             StateValueNet? valueNet = null, IStateVectorizer? vectorizer = null, double placementWeight = 0, OpponentModel opponentModel = OpponentModel.MaxN,
             long iterationLimit = 0, int leavesPerBatch = DefaultLeavesPerBatch, bool parallelSelection = true, ILeafEvaluator? evaluator = null,

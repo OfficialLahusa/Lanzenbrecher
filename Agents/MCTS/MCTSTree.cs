@@ -15,8 +15,8 @@ namespace Agents.MCTS
 {
     /// <summary>
     /// How the search picks the moves of the other players:
-    /// Random samples them uniformly (the owner's moves by UCT on its own value);
-    /// MaxN picks every player's moves by UCT on that player's own value, from the value net's estimates for all players;
+    /// Random samples them uniformly (the owner's moves by PUCT, or UCT without a policy head, on its own value);
+    /// MaxN picks every player's moves the same way on that player's own value, from the value net's estimates for all players;
     /// Paranoid has the others pick the moves that are worst for the owner.
     /// MaxN is the agent default: 8:4 against Random in a duel with the same net (0.25 s per decision), at the same search speed.
     /// </summary>

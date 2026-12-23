@@ -74,7 +74,7 @@ class StructuredValueNet(nn.Module):
                  policy_dim=64, widths=(32, 16, 8, 128), relative_seats=True, policy_head="token", policy_layout=None,
                  reach=False, second_hop=False, pooled_context=False):
         super().__init__()
-        # Without relative seats (an ablation) every state is encoded in absolute seat order like in the MLP
+        # Without relative seats (as the deployed aru1cjq2) every state is encoded in absolute seat order like in the MLP
         self.relative_seats = relative_seats
         if normalize_inputs:
             self.register_buffer("input_mean", torch.zeros(in_dim))

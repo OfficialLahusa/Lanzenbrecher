@@ -1,6 +1,7 @@
 """Policy targets from a search's root, per position over its legal moves.
 
-visit_targets: the visit shares, optionally with a temperature (visits^(1/T), what the self-play loops train on with T 2).
+visit_targets: the visit shares, optionally with a temperature (visits^(1/T), what the self-play loops before loop 8
+trained on with T 2; the later ones train on Gumbel targets).
 gumbel_targets: the improved policy of Gumbel MuZero (Danihelka et al., 2022, "Policy improvement by planning with
 Gumbel"): softmax(log prior + sigma(completed Q)), with sigma(q) = (c_visit + most visits) * c_scale * q. It moves away
 from the prior only as far as the search's values separate the moves, and more so the more the search visited.

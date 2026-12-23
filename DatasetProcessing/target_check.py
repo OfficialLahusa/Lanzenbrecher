@@ -5,7 +5,7 @@ scores every target variant built from a shallow search against the deep one.
 Variants:
   prior, prior_tX            the net's priors, sharpened with a temperature X
   visits_tX, clean_visits_tX the shallow search's visit shares with temperature X: of the noisy search after target
-                             pruning (what self-play records, the loops train on visits_t2), or of the search without noise
+                             pruning (what self-play records, the loops before loop 8 trained on visits_t2), or of the search without noise
   gumbel_cX, gumbel_norm_cX  Gumbel targets (policy_targets.gumbel_targets) from the noisy search with c_scale X, on the
                              raw win probabilities or normalized to the tree's value range; clean_ prefixed: from the
                              search without noise
@@ -120,7 +120,7 @@ def compare(positions: list, variants, baseline: str = "visits_t2") -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("check", help="the file SelfPlayCollector target-check wrote")
-    parser.add_argument("--baseline", default="visits_t2", help="variant the differences are taken to (default: the loops' target)")
+    parser.add_argument("--baseline", default="visits_t2", help="variant the differences are taken to (default: the target of the loops before loop 8)")
     parser.add_argument("--variants", nargs="*", default=DEFAULT_VARIANTS)
     parser.add_argument("--json", help="also write the table as JSON")
     args = parser.parse_args(argv)

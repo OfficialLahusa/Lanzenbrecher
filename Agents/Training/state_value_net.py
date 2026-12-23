@@ -40,7 +40,7 @@ class StateValueNet(nn.Module):
             nn.Linear(int(hidden/2), 4)
         )
 
-        # Auxiliary Heads auf dem letzten Hidden Layer, nur fürs Training (forward und der ONNX-Export liefern nur die Value Logits):
+        # Auxiliary Heads auf dem letzten Hidden Layer, fürs Training (forward liefert nur die Value Logits, der ONNX-Export dazu trainierte Platzierungen):
         # Platzierungsverteilung (Logits pro Spieler und Platz), VP-Anteil (Logits pro Spieler) und Runden bis Spielende
         self.aux = nn.ModuleDict({
             "placements": nn.Linear(int(hidden/2), PLAYER_COUNT * PLAYER_COUNT),
@@ -208,7 +208,7 @@ def _as_float(query):
 
 def policy_cross_entropy(model, query, batch):
     """
-    Kreuzentropie der Policy gegen den Anteil der Root Visits, Softmax nur über die legalen Züge (Maske); Zeilen ohne Züge
+    Kreuzentropie der Policy gegen ihr Target (Anteil der Root Visits oder Gumbel), Softmax nur über die legalen Züge (Maske); Zeilen ohne Züge
     (Daten ohne Policy-Targets) zählen nicht. Dazu der Anteil der Zeilen, in denen der meistbesuchte Zug auch das höchste
     Logit hat. Die Züge kommen hintereinander (Zeile und Stelle pro Zug), nur Targets und Maske sind aufgefüllt
     [Zeilen, Breite]: jedes Logit kommt an seine Stelle in dieser Matrix, jede Stelle höchstens einmal, also ohne

@@ -121,7 +121,7 @@ namespace Simulation
         };
 
         /// <summary>
-        /// The agent of a seat; a human seat gets a stand-in that plays like the medium preset (the builder without the net)
+        /// The agent of a seat; a human seat gets a stand-in that plays like the open-hand medium preset (the builder without the net)
         /// </summary>
         public static Agent CreateAgent(SeatKind kind, sbyte seat, GameState state, AgentSettings settings, bool valueNetAvailable)
         {

@@ -4,8 +4,8 @@ replay harness: OpenSeat replay DIR/records/*.jsonl plays them through Lanzenbre
 
 Usage: python record.py --games N --out DIR [--agents LINE] [--trades]
 The seats are four Stac agents (the parameters its README calls best), or the agent line's value as Simulation reads it
-(COUNT,NAME,KIND[,FLAGS]); without --trades they don't trade with each other (Trades=false), since a trade between
-players is no protocol move and stops a replay. DIR gets the logs (records/), the simulation's working directory
+(COUNT,NAME,KIND[,FLAGS]); without --trades they don't trade with each other (Trades=false); with it their trades
+are logged as an offer and an accept (MoveLog.java). DIR gets the logs (records/), the simulation's working directory
 (simulation/) and its output (simulation.log). Needs a JDK and StacSettlers' jar in STACSETTLERS_JAR.
 """
 

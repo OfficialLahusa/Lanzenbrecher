@@ -4,8 +4,8 @@
     {
         public static int Main(string[] args)
         {
-            Console.WriteLine("CettlersOfSatan Dataset Collector");
-            Console.WriteLine("=================================");
+            Console.WriteLine("Lanzenbrecher Dataset Collector");
+            Console.WriteLine("===============================");
 
             CommandLine commandLine;
             try

@@ -52,13 +52,13 @@ public final class Recorder
                         ruleset.put((String) JSETTLERS_OPTIONS[o], JSETTLERS_OPTIONS[o + 1]);
                 break;
             default:
-                System.err.println("Usage: Recorder --games N [--seed S] --out FILE.jsonl.gz");
+                System.err.println("Usage: Recorder --games N [--seed S] [--ruleset standard|jsettlers] --out FILE.jsonl.gz");
                 System.exit(2);
             }
         }
         if (out == null)
         {
-            System.err.println("Usage: Recorder --games N [--seed S] --out FILE.jsonl.gz");
+            System.err.println("Usage: Recorder --games N [--seed S] [--ruleset standard|jsettlers] --out FILE.jsonl.gz");
             System.exit(2);
         }
         int won = 0;

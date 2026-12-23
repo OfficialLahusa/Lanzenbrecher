@@ -17,8 +17,7 @@ import soc.game.SOCPlayer;
  * declined; StacSettlers' own
  * robots leave theirs empty), and at the game's end the winner and the points. It is written once, as an osp-result line
  * on standard error with the players by seat and the CPU time of every robot brain's thread in the game. Moves are
- * counted for our seats only: without a recorder of the server's requests the referee sees no other seat's moves, so the
- * record's total is null.
+ * counted for our seats only, so the record's total is null (MoveLog has every seat's moves).
  */
 final class GameRecord
 {

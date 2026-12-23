@@ -62,6 +62,7 @@ namespace OpenSeat
             budget the agent plays a game again exactly from its seed (before), on the same build, net and provider; an
             iteration budget doesn't keep to the referee's decide_ms, so the referee has to allow the time.
             --fair plays like Lanzenbrecher's fair agents (Information Set MCTS over what the seat knows) instead of open-hand.
+            --lean asks for decisions with only the state's hash, checked against the agent's own copy of the game.
             --decline-trades declines every offer between players and makes none (a seat without trades at a table with them).
             --acceptance judges its offers by an acceptance model of the opponents (the weights fit_acceptance.py fitted on all
             runs, AcceptanceModel) instead of the rule that a partner takes any gain: each offer is worth its expected gain.

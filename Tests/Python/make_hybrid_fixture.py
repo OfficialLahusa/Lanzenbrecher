@@ -1,6 +1,6 @@
 """
 Writes the fixture of the C# test PolicyTests.AHybridNetScoresItsMovesAsPyTorchDoes: a tiny untrained v2.1 net with the
-hybrid policy head (Tests/Fixtures/ValueNet/hybrid_tiny.onnx, relative seats and placements as the nets in play), a
+hybrid policy head (Tests/Fixtures/ValueNet/hybrid_tiny.onnx, relative seats, and placements as the nets in play), a
 state with player 2 to act, its moves and the logits PyTorch gives them (hybrid_tiny.json). The C# search has to score
 the moves from the exported queries and place table the same way, so the place layout of the export and
 ActionEncoding.PlaceIndex have to agree.

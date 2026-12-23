@@ -18,6 +18,7 @@ from state_to_vector import FEATURE_DIM, VIEW_FEATURE_DIM  # noqa: E402
 # Zusätzliche Label-Arrays aus DatasetProcessing/playout_results.py (gleiche Zeilenreihenfolge wie die States), alle optional
 AUX_ARRAYS = ("placements", "vp_shares", "rounds_left", "sibling_groups", "actors")
 # Policy-Targets aus selfplay_to_dataset.py: die legalen Züge pro Position als Tokens und ihr Anteil an den Root Visits
+# (oder an den Gumbel-Targets)
 POLICY_ARRAYS = ("policy_offsets", "policy_tokens", "policy_weights", "policy_targets")
 # Batch-Einträge mit einer Zeile pro Zug statt pro Position (siehe StateDataset._policy_batch)
 MOVE_KEYS = ("policy_tokens", "policy_weights", "policy_rows", "policy_slots")
@@ -307,7 +308,7 @@ class StateDataset(Dataset):
     def _policy_batch(self, indices, ts):
         """
         Die legalen Züge der Zeilen ungepolstert hintereinander, Zeile für Zeile: ihre Tokens [Züge, max_tokens] (-1 = leer)
-        mit Gewichten und pro Zug seine Zeile im Batch und seine Stelle in ihr. Nur der Anteil an den Root Visits und die
+        mit Gewichten und pro Zug seine Zeile im Batch und seine Stelle in ihr. Nur das Target pro Zug und die
         Maske der echten Züge sind auf die größte Zuganzahl im Batch aufgefüllt [Zeilen, Breite], eine Zahl pro Stelle.
         Aufgefüllte Tokens wären in v2 im Mittel 14-mal so groß (Breite 75 bei 11k echten Zügen pro 2048 Zeilen), mit
         einem Abwurf von 2486 Zügen im Batch rund 375-mal. Zeilen ohne Policy-Targets haben keine Züge.
@@ -600,7 +601,7 @@ def build_parser():
     parser.add_argument("--blocks", default=None)
     # v2.1 (siehe structured_net.py): relative Sitze, Nachbar-Features, Köpfe pro Spieler; Breiten aus --blocks
     parser.add_argument("--structured", action="store_true")
-    # Ablation von v2.1: absolute statt relativer Sitze
+    # Absolute statt relativer Sitze, wie beim eingesetzten Net aru1cjq2
     parser.add_argument("--absolute-seats", action="store_true")
     parser.add_argument("--batch-size", type=int, default=2048)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -622,9 +623,9 @@ def build_parser():
     parser.add_argument("--target-lambda", type=float, default=None)
     # TD(λ)-Value-Targets der Self-Play-Daten über die Root-q der folgenden Positionen statt des λ-Mix (braucht --target-lambda)
     parser.add_argument("--td-lambda", type=float, default=None)
-    # Gewichte (und Input-Normalisierung) aus einem Checkpoint übernehmen und weitertrainieren, z.B. von E2 aus
+    # Gewichte (und Input-Normalisierung) aus einem Checkpoint übernehmen und weitertrainieren, z.B. vom aktuellen Net aus
     parser.add_argument("--init-from", default=None)
-    # Policy Head auf die Visit-Verteilung der Self-Play-Daten (policy_*.npy aus selfplay_to_dataset.py); Daten ohne zählen nicht
+    # Policy Head auf die Policy-Targets (Visit-Anteile oder Gumbel) der Self-Play-Daten (policy_*.npy aus selfplay_to_dataset.py); Daten ohne zählen nicht
     parser.add_argument("--policy-weight", type=float, default=0.0)
     parser.add_argument("--policy-dim", type=int, default=64)
     # Readout of the policy: token (query per move type times token embeddings) or hybrid (location_policy.py: plus scorers
