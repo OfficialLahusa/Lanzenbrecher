@@ -1,6 +1,7 @@
 # Bridges
 
-Adapters between Lanzenbrecher and other CATAN engines, so that bots of either side can play under the other side's referee:
+Adapters between Lanzenbrecher and other CATAN engines, which let their bots meet in one game. Lanzenbrecher's agents play
+under the referees of all three, and Catanatron's bots also under Lanzenbrecher's and JSettlers':
 [Catanatron](https://github.com/bcollazo/catanatron), [JSettlers](https://github.com/jdmonin/JSettlers2) and
 [StacSettlers](https://github.com/sorinMD/StacSettlers).
 

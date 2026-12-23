@@ -24,8 +24,8 @@ version, its adapter disappears.
 - **Referee:** holds the true game and runs it (a Lanzenbrecher match or Arena duel, a Catanatron game, a JSettlers server
   or a StacSettlers simulation through its adapter).
 - **Agent:** a bot process that plays one or more seats. A program that plays seats over OSP is an **Open Seat Agent**:
-  the adapters in this folder make Catanatron's and JSettlers' bots Open Seat Agents, and Lanzenbrecher's agents play as one
-  under other engines' referees.
+  the adapter in this folder makes Catanatron's bots Open Seat Agents, and Lanzenbrecher's agents play as one under other
+  engines' referees.
 - **Transport:** UTF-8 JSON objects, one per line, over the agent's standard input and output (or any line-based stream).
   The referee speaks first. Nothing but protocol lines on standard output; logs go to standard error. A referee may start
   an agent as a process per game and seat (Lanzenbrecher's Arena does) or keep one for many games (Catanatron's driver does);

@@ -15,7 +15,7 @@ Lanzenbrecher (= lance-breaker) is a simulator and AI agent sandbox for the rule
 ## Structure
 The codebase is divided into several projects:
 - **Agents:** Implementation of various game playing agents/bots and their underlying models.
-- **Bridges:** Adapters to Catanatron, JSettlers and StacSettlers under the GPL, so that bots of either side play under the other side's referee over the Open Seat Protocol. They are kept separate from the rest of the code (see License).
+- **Bridges:** Adapters to Catanatron, JSettlers and StacSettlers under the GPL, which let bots of different engines meet in one game over the Open Seat Protocol. They are kept separate from the rest of the code (see License).
 - **Arena:** Duel CLI for comparing agents: mirror duels of two MCTS agents (every map played twice with the sides swapped) with an Elo estimate and an SPRT that stops once one side is clearly stronger, and table duels of one agent against three others. Outside agents take seats over the Open Seat Protocol.
 - **Client:** Simulator GUI frontend enabling manual and automatic playouts, detailed game analysis, board editing, simulator configuration and state saving/loading.
 - **Common:** Simulator library containing game data structures, transactional action system (undo/redo), move legality validation, YAML serialization, and map generation.
@@ -44,7 +44,7 @@ F12 saves a screenshot. The developer tools (menu) hold map generation, renderin
 With `Rooms` in its configuration the server also hosts public games in the browser: a visitor opens a game at `/`, sends its link (`/K7QX4`) to friends, and bots play the empty seats. The same rooms work as a Discord activity. `/admin` lists every room for the server's admins. [Server/deploy](Server/deploy/README.md) describes running it behind a Cloudflare Tunnel.
 
 ## Open Seat Protocol
-The Open Seat Protocol (OSP) lets a bot of any CATAN engine play a seat under the referee of any other: one JSON object per line over the bot's standard input and output, with the board in SGN coordinates and the rules as options of each game. Lanzenbrecher's agents play under Catanatron's referee, as a robot inside JSettlers' server and in StacSettlers' simulation, and Catanatron's and JSettlers' bots play in Lanzenbrecher's matches and duels. The messages are in [Bridges/PROTOCOL.md](Bridges/PROTOCOL.md), the ruleset options in [Bridges/RULESET.md](Bridges/RULESET.md), the adapters in [Bridges](Bridges/README.md).
+The Open Seat Protocol (OSP) lets a bot of any CATAN engine play a seat under the referee of any other: one JSON object per line over the bot's standard input and output, with the board in SGN coordinates and the rules as options of each game. Lanzenbrecher's agents play under Catanatron's referee, as a robot inside JSettlers' server and in StacSettlers' simulation. Catanatron's bots play in Lanzenbrecher's matches and duels, and against JSettlers' robots on their server. JSettlers' and StacSettlers' own bots have no adapter for other referees. The messages are in [Bridges/PROTOCOL.md](Bridges/PROTOCOL.md), the ruleset options in [Bridges/RULESET.md](Bridges/RULESET.md), the adapters in [Bridges](Bridges/README.md).
 
 ## Value Net
 The ML-based agents and the client's analysis use one ONNX network hosted at [Lahusa/lanzenbrecher-state-value-net](https://huggingface.co/Lahusa/lanzenbrecher-state-value-net). Despite its name, the deployed net gives three outputs for a state:

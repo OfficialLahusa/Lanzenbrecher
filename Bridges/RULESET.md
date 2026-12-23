@@ -105,3 +105,43 @@ How long an agent may think is no rule of the game: it is the game's budget in `
 | Catanatron's agent (`open_seat_agent.py`) | `standard`, `catanatron` | rebuilds its game from the referee's state at each decision |
 | JSettlers' server with our robot | `standard` | sends `player_trading` `first_accept` with `offer_limit` null (`none` with game option NT), `bank_shortage` `unlimited`, `bank_rates` `best_only`, `robber_victims` `with_cards`, `road_building` `forced` |
 | StacSettlers' simulation with our robot | `standard` | sends `player_trading` `first_accept` (Trades=true, its agents' trades as offers and accepts; with -Dosp.trade_in_chat also `offer_limit` 10) or `none`, `bank_shortage` `unlimited`, `robber_victims` `with_cards`, `road_building` `forced` |
+
+## Conditions of the games against other engines
+
+The win rates of Lanzenbrecher's nets against other engines (on the state value net's model card) come from 400 games per
+engine, one of Lanzenbrecher's agents against three of the other engine's bots.
+
+Lanzenbrecher's agent plays one seat with 5,000 new iterations per decision and no time limit, in batches of 256, with the
+net in FP32 and default search settings (c 1.414, pt 1, f 0.1). It only uses what its seat may know. The other engine is
+the referee, so its rules apply.
+
+| | Lanzenbrecher | Catanatron AlphaBeta | JSettlers | StacSettlers |
+|---|---|---|---|---|
+| Version | this repository | `ecf9311`, depth 2 | 2.6.10, smart robots | `8185c5e` |
+| Its bots see | set per match | every hand | their own hand | their own hand |
+| Trades between players | optional, answers in seat order, at most 10 offers per turn | none | yes, the first accept trades | yes, in chat, at most 10 offers per turn from our seat |
+| Bank runs short | nobody gets the resource, but a single player owed it gets the rest | nobody gets the resource | can't happen, unlimited | can't happen, unlimited |
+| Win by Largest Army | at once | at once | after the robber has moved | after the robber has moved |
+| Win on another player's turn | no | possible | no | no |
+| Longest Road up to another player's settlement | the last piece counts | doesn't count | counts | counts |
+| Robber can target | any player with a building there | only players with cards | only players with cards | only players with cards |
+| Bank trades | every rate | best rate only | best rate only | every rate |
+| Road Building card | roads can be given up | both must be built if possible | both must be built if possible | both must be built |
+| Game limit | 300 rounds in the Arena | 1,000 turns | none | none |
+| Games of aru1cjq2 in seats 1 to 4 | not applicable | 100 each | 111, 120, 81, 88 | 96, 97, 89, 118 |
+| Incidents with aru1cjq2 | not applicable | none | 28 trade answers came too late | 1 move stalled |
+
+Computing time is not equal in these games. Against JSettlers, Lanzenbrecher's agent used about 61 s of CPU time per game
+plus the GPU, and each robot about 0.3 s.
+
+The next table shows games with aru1cjq2 on one CPU core. Against Catanatron the time is about equal, which favors
+Lanzenbrecher, because Catanatron is written in Python and Lanzenbrecher in C#. Against JSettlers without trades only the
+search takes about as long as a robot. Once the robots trade, the agent needs clearly more time than they do.
+
+| Opponents | Lanzenbrecher's agent | Games | Win rate (95% interval) | Time per game, agent / each bot |
+|---|---|---|---|---|
+| 3 Catanatron AlphaBeta (depth 2) | hidden hands, 160 iterations | 400 | 73.2% (68.7 to 77.4) | 2.8 s / 2.5 s |
+| 3 Catanatron AlphaBeta (depth 2) | open hands, 160 iterations | 400 | 79.5% (75.3 to 83.2) | 2.7 s / 2.5 s |
+| 3 JSettlers smart robots, no trades | 2 iterations | 400 | 72.0% (67.4 to 76.2) | search 0.20 s, whole program 0.53 s / 0.16 s |
+| 3 JSettlers smart robots, the robots trade | 2 iterations, declines every offer | 400 | 63.8% (58.9 to 68.3) | whole program 1.3 s / 0.33 s |
+| 3 JSettlers smart robots, everyone trades | 1 iteration | 200 | 76.5% (70.2 to 81.8) | whole program 5.9 s / 0.32 s |
