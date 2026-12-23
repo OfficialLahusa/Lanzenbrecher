@@ -360,7 +360,9 @@ namespace Tests
                 GameState before = new(state);
                 SeatKind[] kinds = [.. Enumerable.Range(0, 4).Select(s => s == seat ? SeatKind.Human : SeatKind.Random)];
                 using Match match = new(state, kinds, valueNetAvailable: false);
-                match.Handle(Admin, new SetPlayback(new PlaybackState(false, false, 0)));
+                // Nobody moves until both calls are made: the others play at no pace, and on a busy machine the turn had come
+                // round to the seat by the second call
+                match.Handle(Admin, new SetPlayback(new PlaybackState(true, false, 0)));
                 // Each kind the seat shows, and the history's length when it is its player's again (read as it is published)
                 List<SeatKind> shown = [];
                 int back = -1;
@@ -375,6 +377,7 @@ namespace Tests
                 Assert.True(match.FinishTurn(seat, SeatKind.Random));
                 // A second call while the seat is out of time changes nothing
                 Assert.False(match.FinishTurn(seat, SeatKind.Random));
+                match.Handle(Admin, new SetPlayback(new PlaybackState(false, false, 0)));
                 Assert.True(WaitFor(() => Volatile.Read(ref back) >= 0, 20000), "the seat never was its player's again");
                 lock (shown)
                 {
