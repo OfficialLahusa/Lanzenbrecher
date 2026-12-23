@@ -7,9 +7,8 @@ Each collector worker appends to chunk files in the dataset's `vectors` director
 The C# StateVectorizer and state_to_vector.py produce the same vectors (checked by the parity fixtures),
 so these rows replace vectorizing the YAML files again.
 
-The row width is the collector's feature_dim from metadata.json (FEATURE_DIM without it). Chunks of the base
-encoding (BASE_FEATURE_DIM, written before the derived features existed) are extended with the derived features;
-chunks of any other width are ignored, so their samples get vectorized from the YAML files.
+The row width is the collector's feature_dim from metadata.json (FEATURE_DIM without it). Chunks of any other width
+(an older encoding) are ignored, so their samples get vectorized from the YAML files.
 """
 
 import glob
@@ -20,7 +19,7 @@ from typing import Dict
 
 import numpy as np
 
-from state_to_vector import BASE_FEATURE_DIM, FEATURE_DIM, derived_features
+from state_to_vector import FEATURE_DIM
 
 
 def chunk_feature_dim(dataset_dir: str) -> int:
@@ -36,7 +35,7 @@ def chunk_sample_names(dataset_dir: str) -> set:
     """The names of all samples in the dataset's chunk files, without reading the rows. For a dataset without its YAML
     samples the chunks have to be of a layout load_vector_chunks uses, and every name may appear only once."""
     width = chunk_feature_dim(dataset_dir)
-    if width not in (FEATURE_DIM, BASE_FEATURE_DIM):
+    if width != FEATURE_DIM:
         raise ValueError(f"The vector chunks of \"{dataset_dir}\" have {width} features, the current encoding {FEATURE_DIM}, "
                          "and without YAML samples there is nothing to vectorize instead.")
     names: set = set()
@@ -60,7 +59,7 @@ def load_vector_chunks(dataset_dir: str) -> Dict[str, np.ndarray]:
         return vectors
 
     width = chunk_feature_dim(dataset_dir)
-    if width not in (FEATURE_DIM, BASE_FEATURE_DIM):
+    if width != FEATURE_DIM:
         warnings.warn(f"The vector chunks of \"{dataset_dir}\" have {width} features, the current encoding {FEATURE_DIM}: "
                       "ignoring them, the samples are vectorized from their YAML files.")
         return vectors
@@ -82,10 +81,6 @@ def load_vector_chunks(dataset_dir: str) -> Dict[str, np.ndarray]:
         if len(rows) > len(names):
             warnings.warn(f"\"{data_path}\" holds {len(rows) - len(names)} row(s) without a sample name (interrupted run?), ignoring them.")
         rows = rows[: len(names)]
-
-        # Chunks of the base encoding get the derived features, computed from the base features like the vectorizers do
-        if width == BASE_FEATURE_DIM:
-            rows = np.concatenate([rows, derived_features(rows).astype(np.float16)], axis=1)
 
         for name, row in zip(names, rows):
             if name in vectors:

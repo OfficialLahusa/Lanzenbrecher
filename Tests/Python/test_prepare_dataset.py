@@ -1,5 +1,5 @@
 """The one-step dataset pipeline (DatasetProcessing/prepare_dataset.py): finding datasets at any depth, stopping on
-unmatched samples and labels, taking vectors from chunks (extending chunks of the base encoding), reading the labels
+unmatched samples and labels, taking vectors from chunks (not from chunks of an older encoding), reading the labels
 with a thread pool and splitting by group.
 
 Run from the repository root:  python -m unittest discover -s Tests/Python -v
@@ -79,7 +79,7 @@ class PrepareDatasetTest(unittest.TestCase):
         self.assertEqual((14, FEATURE_DIM), states.shape)
         self.assertEqual(7, np.unique(groups).size)  # one group per match, matches of different datasets apart
 
-        # Every row is the sample's vector, whether it came from an extended chunk or from the YAML file
+        # Every row is the sample's vector, also where a chunk of the base encoding lies beside the YAML files
         with open(os.path.join(output, "dataset_index.csv")) as file:
             rows = [line.strip().split(",") for line in file.readlines()[1:]]
         for entry_idx, _, subdir_name, entry_name in rows:
@@ -195,6 +195,13 @@ class WithoutYamlTest(unittest.TestCase):
     def test_chunks_of_another_layout_without_yaml_stop_the_index(self):
         with open(os.path.join(self.without_yaml, "metadata.json"), "w") as file:
             json.dump({"feature_dim": FEATURE_DIM + 7}, file)
+        with self.assertRaises(ValueError):
+            build_dataset_index(self.base)
+
+    def test_chunks_of_the_base_encoding_without_yaml_stop_the_index_too(self):
+        # The current encoding holds the ports, which the base features don't have
+        with open(os.path.join(self.without_yaml, "metadata.json"), "w") as file:
+            json.dump({"feature_dim": BASE_FEATURE_DIM}, file)
         with self.assertRaises(ValueError):
             build_dataset_index(self.base)
 

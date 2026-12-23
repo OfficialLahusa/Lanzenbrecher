@@ -4,6 +4,7 @@ and each generation's training data (a window of the newest generations, which p
 Run from the repository root:  python -m unittest discover -s Tests/Python -v
 """
 
+import importlib.util
 import os
 import sys
 import unittest
@@ -11,7 +12,7 @@ import unittest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "Agents", "Training"))
 
-from selfplay_loop import checkpoint_loss, clearly_worse, command_arguments, convert_command, gate, pending_evaluation, training_data  # noqa: E402
+from selfplay_loop import DEFAULT_TRAIN_ARGS, checkpoint_loss, clearly_worse, command_arguments, convert_command, gate, pending_evaluation, training_data  # noqa: E402
 
 TEMPLATE = ('"D:/Some Dir/Arena.exe" mirror --challenger "NEW={new}" --baseline "OLD={old}" --name {name} '
             '--iterations 5000 --sprt 0 40')
@@ -41,6 +42,21 @@ class ConvertCommandTest(unittest.TestCase):
                                        "--policy-target", "gumbel", "--c-scale", "0.05"])
         # Without options the loop converts as before: visit targets
         self.assertEqual(convert_command("python", "r", "p", 0.8, "")[2:], ["r", "--output", "p", "--target-lambda", "0.8"])
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "lightning")), "needs torch and lightning")
+class DefaultTrainArgsTest(unittest.TestCase):
+    def test_the_defaults_train_the_architecture_of_the_deployed_net(self):
+        # The loop goes on from a checkpoint, and train.py refuses one of another architecture (check_init_keys)
+        from train import build_parser
+        args = build_parser().parse_args(DEFAULT_TRAIN_ARGS.split())
+        self.assertTrue(args.structured)
+        self.assertTrue(args.absolute_seats)
+        self.assertEqual("32,16,8,128", args.blocks)
+        self.assertEqual("", args.encoder_extras)
+        self.assertTrue(args.normalize_inputs)
+        self.assertGreater(args.policy_weight, 0)
+        self.assertGreater(args.placement_weight, 0)
 
 
 def split(specs):

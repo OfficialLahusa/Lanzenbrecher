@@ -40,6 +40,11 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 COLLECTOR = os.path.join(REPO, "SelfPlayCollector", "bin", "Release", "net10.0",
                          "SelfPlayCollector.exe" if os.name == "nt" else "SelfPlayCollector")
 
+# How each generation is trained: the architecture of the deployed net (v2.1 with absolute seats), since a checkpoint only
+# loads into its own, with its loss weights and the board's symmetries
+DEFAULT_TRAIN_ARGS = ("--normalize-inputs --placement-weight 0.5 --vp-share-weight 0.5 --rounds-weight 0.2 --augment-rotation --augment-board "
+                      "--policy-weight 1.0 --structured --absolute-seats --blocks 32,16,8,128")
+
 
 def log(loop_dir, text):
     line = f"{time.strftime('%H:%M')} {text}"
@@ -162,8 +167,7 @@ def main(argv=None):
     parser.add_argument("--target-lambda", type=float, default=0.5)
     parser.add_argument("--policy-temperature", type=float, default=2.0, help="flattens the visit shares in training (not Gumbel targets)")
     parser.add_argument("--convert-args", default="", help="further selfplay_to_dataset.py options, e.g. \"--policy-target gumbel --c-scale 0.05\"")
-    parser.add_argument("--train-args", default="--normalize-inputs --placement-weight 0.5 --vp-share-weight 0.5 --rounds-weight 0.2 "
-                                                  "--augment-rotation --augment-board --policy-weight 1.0")
+    parser.add_argument("--train-args", default=DEFAULT_TRAIN_ARGS, help="train.py's options, with the architecture of the start checkpoint (default: %(default)s)")
     parser.add_argument("--eval-every", type=int, default=3)
     parser.add_argument("--anchor-every", type=int, default=9, help="generations between evaluations against the anchor, 0 for none")
     parser.add_argument("--anchor-model", default=None, help="the fixed net the anchor evaluations compare with (default: --start-model)")

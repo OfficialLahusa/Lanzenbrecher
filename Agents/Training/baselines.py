@@ -15,7 +15,7 @@ discussion) so the numbers here are directly comparable to your model's
 logged val_loss.
 
 Usage:
-    python baseline_losses.py --states states.npy --labels labels.npy --val-idx val_idx.npy
+    python baselines.py --states states.npy --labels labels.npy --val-idx val_idx.npy
 """
 import argparse
 import os
@@ -79,7 +79,7 @@ def main():
     assert states.shape[1] == EXPECTED_VECTOR_DIM, (
         f"states.npy has feature dim {states.shape[1]}, expected "
         f"{EXPECTED_VECTOR_DIM} for the current encoding. Vectorize or migrate "
-        "the dataset to the current encoding (DatasetProcessing/migrate_states_*.py) "
+        "the dataset to the current encoding (DatasetProcessing/migrate_states_1764_to_1965.py) "
         "first, the player block offsets would not match."
     )
 
