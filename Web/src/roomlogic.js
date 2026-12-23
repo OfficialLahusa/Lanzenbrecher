@@ -4,7 +4,6 @@
 
 export const CodeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const CodeLength = 5;
-export const SeatCount = 4;
 export const MaxNameLength = 24;
 
 // The rooms' art: the landing page's own board and emblem, which the server hands out under /img (Simulation.csproj). In

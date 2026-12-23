@@ -63,7 +63,7 @@ test("the network chip hides a room's code by the setting, never a public game's
   }
 });
 
-test("the game learns from every room view whether its room is public (main.js, which no test loads, reads it there)", async () => {
+test("the game learns from every room view whether its room is public (main.js reads it there)", async () => {
   const { readFileSync } = await import("node:fs");
   const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   const room = main.slice(main.indexOf("    room(view) {"), main.indexOf("    setActive(on) {"));

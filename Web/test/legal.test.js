@@ -55,6 +55,27 @@ test("each English page translates its German original: the same sections, detai
   }
 });
 
+test("the terms and the privacy notice name every way to play, in both languages: the browser, Discord and the desktop client", () => {
+  const client = { terms: "desktop client", privacy: "desktop client", nutzungsbedingungen: "Desktop-Client", datenschutz: "Desktop-Client" };
+  const numbered = (html, n) => html.slice(html.indexOf(`<h2>${n}. `), html.indexOf(`<h2>${n + 1}. `));
+  for (const name of ["terms", "nutzungsbedingungen"]) {
+    // The sentence before the first section says what the terms apply to
+    const scope = page(name).split("<h2>")[0];
+    for (const way of ["Browser", "Discord", client[name]]) assert.match(scope, new RegExp(way, "i"), `${name}: ${way}`);
+  }
+  for (const name of ["privacy", "datenschutz"]) {
+    // Both make an identifier (section 3) and keep it on the player's device (section 5, the client in its settings file)
+    for (const n of [3, 5]) for (const way of ["Browser", client[name]]) assert.match(numbered(page(name), n), new RegExp(way, "i"), `${name} ${n}: ${way}`);
+    assert.match(numbered(page(name), 5), /settings\.json/, name);
+  }
+});
+
+test("the privacy notice names every use of the IP address: connections and open games per address, and the block", () => {
+  // Rooms.MaxConnectionsPerAddress, Rooms.MaxRoomsPerAddress and LockoutSeconds (Simulation/ServerConfig.cs)
+  assert.match(page("privacy"), /your IP address, to limit the number of connections and open games per address and to block an address for 5 minutes/);
+  assert.match(page("datenschutz"), /Ihre IP-Adresse, um die Zahl der Verbindungen und offenen Spiele je Adresse zu begrenzen und Adressen [^<]* für 5 Minuten zu sperren/);
+});
+
 test("the footers link the legal pages of their own language and the start, the landing page the English ones", () => {
   const home = footer(page("index"));
   for (const path of ["impressum", ...English]) assert.ok(home.has(`/${path}`), `index to ${path}`);

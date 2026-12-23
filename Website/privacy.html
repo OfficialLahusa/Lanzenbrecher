@@ -45,10 +45,10 @@
   <p>As long as a game room exists, our server processes:</p>
   <ul>
     <li>the name you give for the game,</li>
-    <li>a random identifier your browser creates for your first game (the server keeps only a hash of it), so that you return to your seat after a reload,</li>
+    <li>a random identifier your browser or the desktop client creates for your first game (the server keeps only a hash of it), so that you return to your seat after a reload or a lost connection,</li>
     <li>your seat at the table and your moves,</li>
     <li>the messages you write in the room's chat,</li>
-    <li>your IP address, to limit the number of connections per address and to block an address for 5 minutes after repeated wrong game codes.</li>
+    <li>your IP address, to limit the number of connections and open games per address and to block an address for 5 minutes after repeated wrong game codes.</li>
   </ul>
   <p>This data is kept in the server's memory and not passed on. Chat messages go only to the people in the same room. The server keeps a room's last 50 messages so that people who join later can read them, but never writes chat messages to disk and does not log them. A room closes once nobody is connected any more: a lobby after 30 seconds, a running game after 5 minutes. A room without a running game also closes after 30 minutes in which nothing happens. All of a room's data in memory is deleted with it, the entries about IP addresses at the latest when a block ends. What of it goes into the record of the games is described in section 4.</p>
   <p>If the host makes a game public, the start pages list it while a seat in its lobby is free: its code, how many seats are taken and its settings, never names. Anyone can then join it with that code. A room we open ourselves (for example a public game, or one played by bots only) closes only after 30 minutes in which nothing happens, or when we close it.</p>
@@ -60,8 +60,8 @@
   <p>We delete the names and the room's code 30 days after the game ends. After that only the game itself remains, with no link to any person. We use the record to follow up on reports of rule violations, to find errors in the game, to improve the bots and to compile statistics about the games played.</p>
   <p>The legal basis is our legitimate interest in a fair game that works correctly (Art. 6(1)(f) GDPR).</p>
 
-  <h2>5. Storage in your browser</h2>
-  <p>The game stores the name you last used, the random identifier from section 3 and your settings for the game (such as sound and volume) in your browser's local storage (localStorage). Name and identifier leave your browser only together with the game you open, the settings not at all. They serve only to bring you back to your seat after a reload, to spare you typing your name again and to keep your settings. You can delete these entries at any time in your browser's settings.</p>
+  <h2>5. Storage on your device</h2>
+  <p>The game stores the name you last used, the random identifier from section 3 and your settings for the game (such as sound and volume) in your browser's local storage (localStorage). The desktop client keeps the same entries in a file on your computer (settings.json in the folder %AppData%\Lanzenbrecher). Name and identifier leave your device only together with the game you open, the settings not at all. They serve only to bring you back to your seat after a reload, to spare you typing your name again and to keep your settings. You can delete these entries at any time in your browser's settings, and those of the desktop client by deleting its file.</p>
 
   <h2>6. The game in Discord</h2>
   <p>If you start the game as an activity in Discord, <a href="https://discord.com/privacy">Discord's privacy policy</a> governs the processing by Discord (Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA). The game asks Discord only for the "identify" permission. With it, our server receives your Discord user ID, your username and your display name, and checks with Discord that you take part in the activity. It does not store the access token needed for this. Your user ID stays only in memory, as in section 3, as long as the room exists. Your name goes into the record from section 4 like any name and is deleted there after 30 days. The legal basis is Art. 6(1)(b) GDPR.</p>

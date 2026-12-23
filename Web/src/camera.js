@@ -37,7 +37,7 @@ export function createCamera() {
     get moved() {
       return state !== null;
     },
-    // Back to the fit (a window that changed its size)
+    // Back to the fit (a window that changed its size, Home, a phone's double tap)
     reset() {
       state = null;
     },

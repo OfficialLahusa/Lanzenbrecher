@@ -213,7 +213,7 @@ export function click(view) {
   }
 }
 
-// Space rolls or ends the turn, 1-3 pick a build mode, 4 buys a development card, T opens the bank trade, Esc clears the
+// Space rolls or ends the turn, 1-3 pick a build mode, 4 buys a development card, T opens the trades (openTrade), Esc clears the
 // input but the discard and the choice whom to rob, which the rules ask for (Window_KeyPressed). A held key repeats as more
 // presses, which play nothing: holding Space rolled and then ended the turn, holding 4 bought a card per repeat.
 export function key(view, event) {

@@ -864,11 +864,11 @@ function connect(canvas, login) {
   socket.addEventListener("close", () => game.closed());
 }
 
-// What the server tells the page in the page itself (WebPage): the build, whether there are rooms, the room of a link, the
-// Discord app. Empty for a page opened otherwise (the comparison's harness).
 // The page's switches for tests (debug.js): none until main has read the server's config
 let Switches = debugSwitches({ hostname: "", search: "" }, {});
 
+// What the server tells the page in the page itself (WebPage): the build, whether there are rooms, the room of a link, the
+// Discord app. Empty for a page opened otherwise (the comparison's harness)
 function pageConfig() {
   try {
     return JSON.parse(document.getElementById("lanzenbrecher-config")?.textContent ?? "{}");

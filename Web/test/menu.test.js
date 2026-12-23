@@ -79,6 +79,8 @@ test("Home centers the board, and the keys' page lists it with the phone's doubl
   const keys = Object.fromEntries(KeyRows);
   assert.equal(keys["Home"], "Center the board");
   assert.equal(keys["Double tap"], "Center the board on a phone");
+  // T opens the bank's trades, or without one the offer to the other players (openTrade)
+  assert.equal(keys["T"], "Trade with the bank or the players");
   // The page grows with its rows, down to its Back button
   assert.equal(Heights.keys, 96 + KeyRows.length * 32 + 14 + 46 + 26);
   // The main page has room for the emblem over its title and its four items

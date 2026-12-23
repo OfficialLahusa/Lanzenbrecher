@@ -17,8 +17,8 @@ export const MinBoardHeight = 260;
 export const WideMaxCssHeight = 500;
 const wide = wideRows({ x: 0, y: 0 });
 export const WideMinHeight = wide.seatsTop + wide.seatsHeight + 6 - wide.handTop, WideMinWidth = 8 + MinBoardWidth + 8 + WideColumn + 8;
-// The phone's dialogs, menu and end screen are laid out 640 units wide, the tallest (a counteroffer with three answers)
-// about 680 high
+// The frame around the phone's dialogs, menu and end screen is laid out 640 units wide, with room for the tallest dialog (a
+// counteroffer with three answers, about 680 high). Each of them then takes a scale of its own (fittedDialogScale)
 export const DialogWidth = 640, DialogMinHeight = 700;
 
 const quarter = (x) => Math.floor(x * 4) / 4;
@@ -41,8 +41,7 @@ export function chooseLayout(width, height, dpr = 1, insets = NoInsets) {
   return { layout: "mobile", uiScale: Math.min(innerWidth / MobileWidth, innerHeight / minHeight) };
 }
 
-// The scale of the phone's dialogs, menu and end screen: 640 units across the window, less where the window is too short
-// for the tallest of them
+// The scale of that frame: 640 units across the window, less where the window is too short for the tallest dialog
 export const dialogScaleFor = (width, height) => Math.min(width / DialogWidth, height / DialogMinHeight);
 
 // Whether a layout is one of the phone's (drawn by mobile.js, its dialogs fitted one by one). A view without a layout (the

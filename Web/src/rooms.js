@@ -1,6 +1,6 @@
 // The public rooms on the page: the start page (a new game, or a game's code), a room's link (/K7QX4), the Discord activity,
-// then the room's lobby and its game. The screens around the game are HTML in the client's colors and fonts (the client
-// has no lobby to match). The game is the canvas, shown while one runs. Every name comes from a visitor, so names are only
+// then the room's lobby and its game. The screens around the game are HTML in the client's colors and
+// fonts. The game is the canvas, shown while one runs. Every name comes from a visitor, so names are only
 // ever set as text, never as HTML.
 
 import { createGame, showMessage } from "./main.js";
@@ -247,7 +247,7 @@ export function startRooms(canvas, config, discord) {
   ctx.art = roomArt(Boolean(discord));
   // Whether the room's code is hidden (the game's setting, which its network chip and the lobby toggle), kept in the browser
   UIState.hideCode = loadSettings(browserStorage()).hideCode;
-  // The room's chat: a section of the lobby, a panel over the game; Enter opens it (unless something else takes the keys)
+  // The room's chat: a section of the lobby, a tab of the log window in the game; Enter opens it (unless something else takes the keys)
   ctx.chat = createChat((text) => send(ctx, { type: "chat", text }));
   // The map of a new game (a random seed at first), and the room's map in the lobby (the host's to change)
   ctx.newMap = { seed: randomSeed(), centerDesert: false };
@@ -273,11 +273,11 @@ export function startRooms(canvas, config, discord) {
   window.lanzenbrecher = { ...(window.lanzenbrecher ?? {}), rooms: ctx };
   const name = stored(NameKey);
   if (discord) startDiscord(ctx);
-  // A room's link with a name known from before goes straight in (a reload, or the next game with the same friends)
   // An admin's link to watch unseen (its ticket, good once) goes straight in, without a name
   else if (config.room && ctx.ticket) openRoom(ctx, { type: "hello", room: config.room, ticket: ctx.ticket }, (m) => showUnseenOver(ctx, config.room, m));
   // A page that watched unseen (reloaded, or its connection gone): a watch link works once, so it doesn't go in as anyone
   else if (config.room && query.has("unseen")) showUnseenOver(ctx, config.room);
+  // A room's link with a name known from before goes straight in (a reload, or the next game with the same friends)
   else if (config.room && name) openRoom(ctx, { type: "hello", room: config.room, name, secret: guestSecret(), watch: ctx.watch }, (m) => showJoin(ctx, config.room, m));
   else if (config.room) showJoin(ctx, config.room);
   else showStart(ctx);

@@ -1,5 +1,5 @@
-// The page's settings, kept in the browser as the client keeps its settings.json: sound effects, their volume and the
-// flying cards (ClientSettings: Sounds, Volume, Particles). A missing, broken or partial entry falls back to the defaults.
+// The page's settings, kept in the browser as the client keeps its settings.json: sound effects, their volume, the flying
+// cards and whether a room's code is hidden (ClientSettings: Sounds, Volume, Particles, HideCode). A missing, broken or partial entry falls back to the defaults.
 
 export const SettingsKey = "lanzenbrecher.settings";
 export const Defaults = Object.freeze({ sounds: true, volume: 1, flying: true, hideCode: false });

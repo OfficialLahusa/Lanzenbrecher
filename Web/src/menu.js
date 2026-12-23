@@ -16,7 +16,7 @@ export const KeyRows = [
   ["Space", "Roll the dice, or end the turn"],
   ["1, 2, 3", "Build a road, a settlement, a city"],
   ["4", "Buy a development card"],
-  ["T", "Trade with the bank"],
+  ["T", "Trade with the bank or the players"],
   ["Esc", "Cancel, or open this menu"],
   ["W, A, S, D", "Move the board"],
   ["Home", "Center the board"],
@@ -26,13 +26,13 @@ export const KeyRows = [
   ["Double tap", "Center the board on a phone"],
 ];
 
-// The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for), the
-// keys' page down to its Back button
 // The emblem over the main page's title (as the client's menu and the start screen), and the room it takes
 const EmblemSize = 72, EmblemSpace = 64;
 let emblem = null;
 export const MenuArt = { emblem: "/img/emblem.png" };
 
+// The pages' heights (the client's: main 140 and 56 an item, settings 356 less the bots' pace this page has no use for), the
+// keys' page down to its Back button
 export const Heights = { main: 140 + EmblemSpace + 4 * 56, settings: 340, keys: 96 + KeyRows.length * 32 + 14 + 46 + 26 };
 
 // Escape in the menu: the settings and the keys go back to the main page, which closes (MenuBack)
