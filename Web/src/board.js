@@ -3,7 +3,7 @@
 // screen as the client's SFML view does.
 
 import { Sprite, spriteRect, tinted, tintedAt } from "./atlas.js";
-import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor, roundEven } from "./theme.js";
+import { css, rgba, withAlpha, Palette, Theme, tileColor, tileIconColor, portIconColor, playerColor, roundEven, RobberColor, RobberGhost } from "./theme.js";
 
 const TokenFace = rgba(230, 230, 120), TokenRim = rgba(200, 196, 100);
 
@@ -128,8 +128,8 @@ function drawPiece(ctx, ghost, overlay, side, iconSize, opacity, scale, hovered)
     ring(ctx, c, side * 0.42 * scale, hovered ? 6 : 4, withAlpha(Theme.White, hovered ? 1 : opacity * 0.75));
     const offset = side / 2.5 + iconSize / 3.25, s = side * 0.5 * 0.93;
     const alpha = hovered ? 1 : opacity * 0.35;
-    sprite(ctx, Sprite.Robber, c.x - offset - s / 2, c.y - s / 2, s, withAlpha(rgba(25, 25, 25), alpha));
-    sprite(ctx, Sprite.Robber, c.x + offset - s / 2, c.y - s / 2, s, withAlpha(rgba(25, 25, 25), alpha));
+    sprite(ctx, Sprite.Robber, c.x - offset - s / 2, c.y - s / 2, s, withAlpha(RobberGhost, alpha));
+    sprite(ctx, Sprite.Robber, c.x + offset - s / 2, c.y - s / 2, s, withAlpha(RobberGhost, alpha));
     return;
   }
   const radius = side * 0.17;
@@ -321,8 +321,8 @@ export function drawBoardTop(ctx, view, overlay = null) {
   if (board.robber) {
     const c = pt(board.robber);
     const offset = side / 2.5 + iconSize / 3.25;
-    sprite(ctx, Sprite.Robber, c.x - offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
-    sprite(ctx, Sprite.Robber, c.x + offset - iconSize / 2, c.y - iconSize / 2, iconSize, rgba(0, 0, 0));
+    sprite(ctx, Sprite.Robber, c.x - offset - iconSize / 2, c.y - iconSize / 2, iconSize, RobberColor);
+    sprite(ctx, Sprite.Robber, c.x + offset - iconSize / 2, c.y - iconSize / 2, iconSize, RobberColor);
   }
   // The ratios in the numbers' text settings (no kerning, the alphabetic baseline), which this part used to inherit from them
   ctx.font = `${roundEven((side * 8) / 30)}px "OS Regular"`;

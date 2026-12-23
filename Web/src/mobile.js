@@ -13,7 +13,7 @@ import { Anchors } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
-  icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow, opticalBaseline, topForBaseline,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, costRow, opticalBaseline, topForBaseline, BuyIcon,
 } from "./theme.js";
 
 export const MobileWidth = 400;
@@ -264,7 +264,7 @@ function drawBuildRow(ctx, view, display, rows) {
     const fill = state.active ? Theme.PanelActive : hovered && state.available ? rgba(32, 52, 112) : Theme.PanelRaised;
     drawPanel(ctx, min, v2(min.x + w, min.y + h), state.active ? playerColor(actions.player) : alpha < 1 ? Theme.Border : Theme.BorderLight, 10,
       alpha < 1 ? lerp(fill, rgba(15, 33, 86), 0.6) : fill, state.active ? 2.5 : 1);
-    iconCentered(ctx, button.sprite, min.x + w / 2, min.y + 17, 24, withAlpha(i === 3 ? rgba(200, 160, 230) : playerColor(actions.player), alpha));
+    iconCentered(ctx, button.sprite, min.x + w / 2, min.y + 17, 24, withAlpha(i === 3 ? BuyIcon : playerColor(actions.player), alpha));
     textCentered(ctx, Fonts.Bold13, min.x + w / 2, min.y + 39, withAlpha(Theme.Text, alpha), button.label);
     costRow(ctx, button.cost, min.x + w / 2, min.y + 56, 9, alpha);
   });

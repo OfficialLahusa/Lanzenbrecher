@@ -158,8 +158,9 @@ const LargeWidth = 8192, LargeHeight = 1024, RefusedPause = 2000;
 // The canvases text is measured on and drawn on at the larger size, made once; the pixels of all cached bitmaps; when the
 // browser last refused a canvas
 let measuring = null, large = null, cachedPixels = 0, refusedAt = -Infinity;
-// How many new bitmaps the frame may still make, and whether it drew a text as plain text for want of one
-let newLeft = Infinity, behind = false;
+// How many new bitmaps the frame may still make and for how long (in ms), and whether it drew a text as plain text for want
+// of one
+let newLeft = Infinity, timeLeft = Infinity, behind = false;
 
 // A bitmap leaves the cache: its memory is given back at once, since a phone's browser counts a canvas until it is
 // collected otherwise
@@ -169,10 +170,12 @@ function release(canvas) {
   canvas.height = 0;
 }
 
-// A frame starts: it may make that many new bitmaps (making one costs a few hundred times drawing it, and a resized window
-// needs every text anew), the texts beyond are drawn as plain text and later frames make theirs
-export function beginTextFrame(newBitmaps = Infinity) {
+// A frame starts: it may make that many new bitmaps (making one costs a few hundred times drawing it, and a resized window or
+// a dialog that opens needs many) and begins none once they took that long, which a slow phone reaches first. The texts beyond
+// are drawn as plain text and later frames make theirs, at least one each
+export function beginTextFrame(newBitmaps = Infinity, ms = Infinity) {
   newLeft = newBitmaps;
+  timeLeft = ms;
   behind = false;
 }
 
@@ -203,10 +206,11 @@ function textBitmap(font, color, text, k, fx, fy) {
   }
   // After a refusal the browser is out of canvas memory: plain text a while, which no later frame waits for
   if (performance.now() - refusedAt < RefusedPause) return null;
-  if (newLeft <= 0) {
+  if (newLeft <= 0 || timeLeft <= 0) {
     behind = true;
     return null;
   }
+  const begun = performance.now();
   const refused = () => {
     refusedAt = performance.now();
     return null;
@@ -238,6 +242,7 @@ function textBitmap(font, color, text, k, fx, fy) {
   b.imageSmoothingQuality = "high";
   b.drawImage(large, 0, 0, width * s, height * s, 0, 0, width, height);
   newLeft--;
+  timeLeft -= performance.now() - begun;
   // Room for it: the least recently used go first, until the cache is within its count and its pixels
   const area = width * height;
   for (const [old, canvas] of textCache) {
@@ -424,6 +429,24 @@ export function icon(ctx, sprite, min, max, tint) {
   ctx.restore();
 }
 
+// The buy button's icon, and the robber on the board and where it could go
+export const BuyIcon = rgba(200, 160, 230), RobberColor = rgba(0, 0, 0), RobberGhost = rgba(25, 25, 25);
+
+// Every sprite and color a game shows. Tinting one takes a slow phone about 20 ms, which made the frame late that showed it
+// first (a dialog's took 60 ms together), so the page tints them ahead in its spare time
+export function gameIcons() {
+  const players = PlayerColors.flatMap((color) => [Sprite.Road, Sprite.Settlement, Sprite.City].map((sprite) => [sprite, color]));
+  const development = [false, true].flatMap((muted) => ["Unknown", ...DevelopmentTypes].map((type) => [developmentSprite(type), developmentIconColor(muted)]));
+  const dice = [Sprite.DiceOne, Sprite.DiceTwo, Sprite.DiceThree, Sprite.DiceFour, Sprite.DiceFive, Sprite.DiceSix].map((sprite) => [sprite, Theme.White]);
+  return [
+    ...ResourceTypes.map((type) => [resourceSprite(type), cardIconColor(type)]), [Sprite.Desert, tileIconColor("Desert")],
+    [Sprite.Port, Palette.PortBrown], [Sprite.QuestionMark, portIconColor("Generic")], [Sprite.Robber, RobberColor], [Sprite.Robber, RobberGhost],
+    [Sprite.Development, Palette.DevelopmentDarkPurple], [Sprite.Development, BuyIcon],
+    ...[Theme.TextSoft, Theme.Highlight].flatMap((color) => [[Sprite.Knight, color], [Sprite.Road, color]]),
+    ...dice, ...players, ...development,
+  ];
+}
+
 export function iconCentered(ctx, sprite, cx, cy, size, tint) {
   icon(ctx, sprite, { x: cx - size / 2, y: cy - size / 2 }, { x: cx + size / 2, y: cy + size / 2 }, tint);
 }
@@ -440,14 +463,12 @@ export function resourceCard(ctx, type, min, size, withIcon = true, alpha = 1) {
   card(ctx, cardColor(type), cardIconColor(type), resourceSprite(type), min, size, withIcon, alpha);
 }
 
+const developmentIconColor = (muted) => (muted ? lerp(Palette.DevelopmentDarkPurple, Theme.Panel, 0.2) : Palette.DevelopmentDarkPurple);
+
 // A development card; muted ones (not playable yet) faded toward the panel but opaque
 export function developmentCard(ctx, type, min, size, withIcon = true, alpha = 1, muted = false) {
-  let fill = Palette.DevelopmentPurple, iconColor = Palette.DevelopmentDarkPurple;
-  if (muted) {
-    fill = lerp(fill, Theme.Panel, 0.45);
-    iconColor = lerp(iconColor, Theme.Panel, 0.2);
-  }
-  card(ctx, fill, iconColor, developmentSprite(type), min, size, withIcon, alpha);
+  const fill = muted ? lerp(Palette.DevelopmentPurple, Theme.Panel, 0.45) : Palette.DevelopmentPurple;
+  card(ctx, fill, developmentIconColor(muted), developmentSprite(type), min, size, withIcon, alpha);
 }
 
 export function cardBack(ctx, min, size, alpha = 1) {

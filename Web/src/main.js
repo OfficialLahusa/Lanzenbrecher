@@ -9,8 +9,8 @@
 //    (#role=player&token=...; without a token a spectator, if the match lets anyone watch). It is cleared at once and kept
 //    in the tab's session storage, so a reload logs in again.
 
-import { loadAtlas } from "./atlas.js";
-import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind } from "./theme.js";
+import { loadAtlas, tinted } from "./atlas.js";
+import { loadFonts, UI, css, rgba, TextRender, beginTextFrame, textBehind, gameIcons } from "./theme.js";
 import { drawBoardBase, drawBoardTop, prewarmBoard } from "./board.js";
 import { drawHUD, drawDice, beginHUDFrame, setStackHover } from "./hud.js";
 import { drawMobileHUD, fitBoardIn, MobileWidth, NoInsets } from "./mobile.js";
@@ -27,13 +27,14 @@ import { drawMenu, Sliders, MenuWidth, Heights, MenuArt } from "./menu.js";
 import { loadSettings, saveSettings } from "./settings.js";
 import { hudAnimating } from "./hud.js";
 import { chooseLayout, uiScaleFor, dialogScaleFor, isPhoneLayout } from "./layout.js";
-import { renderDpr, frameWork, createBoardLayer, createFlightsLayer, createFrameStats } from "./frames.js";
+import { renderDpr, frameWork, keepBoard, effectStep, createBoardLayer, createFlightsLayer, createFrameStats, inSpareTime } from "./frames.js";
 
 const Background = rgba(8, 25, 75);
 const Margin = 20, ColumnWidth = 380;
 const ProtocolVersion = 4;
-// New text bitmaps a live frame makes at most (theme.js): a resized window needs all of them anew
-const NewTextsPerFrame = 24;
+// New text bitmaps a live frame makes at most, and the time (in ms) after which it begins none (theme.js): a resized window
+// needs all of them anew, and a dialog's took a slow phone 40 ms at once
+const NewTextsPerFrame = 24, NewTextsTime = 4;
 // Where the page's sounds lie: next to it, or under Discord's proxy (main)
 const Assets = { sounds: "sounds" };
 // The live page's canvas pixels per CSS pixel: the device's, at most 2 (frames.js)
@@ -257,7 +258,7 @@ function takeLogin() {
 // over it) it draws nothing and takes no keys.
 // roomCommand: a room's command (the way back to the lobby after a game), for a game in a room
 export function createGame(canvas, sendMove, roomCommand = null, requestSave = null) {
-  let latest = null, current = null, closed = false, closingReason = null, active = true;
+  let latest = null, current = null, closed = false, closingReason = null, active = true, shown = null;
   // Told when the end screen closes or opens again, for the room's button under the board
   let onEndScreen = null, shownDismissed = false;
   // Told after every frame with its layout, for what the page lays over the canvas (the room's chat)
@@ -298,8 +299,17 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   };
   // A click on the network chip hides or shows the room's code (hud.js)
   UIState.settingsChanged = () => changeSettings({ ...settings, hideCode: UIState.hideCode });
-  let seenHistory = null, effectsAt = performance.now();
+  let seenHistory = null, effectsAt = performance.now(), effectsNew = false;
   const place = (end, card) => (current ? endpoint(end, card, (at) => boardToHUD(current, at)) : null);
+  // The frame moves on what the moves do on screen (effectStep in frames.js). What began on a still screen begins with its
+  // first frame, however late that comes
+  const ageEffects = (now) => {
+    const step = effectStep((now - effectsAt) / 1000);
+    if (step == null) effects.clear();
+    else effects.update(effectsNew ? 0 : step, place);
+    effectsAt = now;
+    effectsNew = false;
+  };
   // The cards in flight on a canvas of their own over the game's (frames.js): while only they move, a frame redraws it alone
   const flightsCanvas = document.createElement("canvas");
   flightsCanvas.style.cssText = "position:fixed;left:0;top:0;pointer-events:none";
@@ -311,22 +321,30 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
   // The board's camera (camera.js) over the layout's fit of the last frame, and W, A, S and D while held
   const camera = createCamera(), held = new Set();
   let fit = null, movedAt = performance.now();
-  // A pinch, a drag or the wheel ask for the next frame instead of drawing at once: a phone's touch screen reports each finger
-  // at 120 times a second or more, which drew several whole frames per frame the screen shows. While the board moves (and a
-  // moment after) its sprites come from sizes near the screen's (board.js), and the frame after that draws them as at rest
+  // A pinch, a drag, the wheel or a message of the server ask for the next frame instead of drawing at once: a phone's touch
+  // screen reports each finger at 120 times a second or more, and a move comes as two or three messages, which drew several
+  // whole frames per frame the screen shows. While the board moves (and a moment after) its sprites come from sizes near the
+  // screen's (board.js), and the frame after that draws them as at rest
   let renderDue = false, cameraMovedAt = -Infinity, wasAmbient = false;
   const MovingFor = 150, SettledAfter = 300;
   const renderSoon = (camera = true) => {
     renderDue = true;
     if (camera) cameraMovedAt = performance.now();
+    // After the connection closed no frame comes by itself (loop)
+    if (closed) render();
   };
   // The safe area's insets in CSS pixels, read again on every resize (a phone turned) and once a second (Discord may set them
   // later)
   let insets = safeInsets(), insetsSecond = -1;
   const started = performance.now();
+  // The view and the mouse of the last whole frame, and whether a finger moved it
+  let drawnView = null, drawnMouse = null, drawnTouch = false;
   const render = () => {
     if (!latest || !active) return;
     renderDue = false;
+    drawnView = latest;
+    drawnMouse = UIState.mouse;
+    drawnTouch = UIState.touch;
     const begun = performance.now();
     const dpr = deviceScale();
     const width = Math.round(window.innerWidth * dpr), height = Math.round(window.innerHeight * dpr);
@@ -347,8 +365,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     const ghosts = ghostsOf(view);
     UIState.hovered = ghosts.length > 0 && !overHUD() ? hitTest(mapPoint(view), ghosts, view.board.sideLength, catchRadius(view, dpr, UIState.touch)) : null;
     const now = performance.now();
-    effects.update((now - effectsAt) / 1000, place);
-    effectsAt = now;
+    ageEffects(now);
     const overlay = { ghosts, hovered: UIState.hovered, color: [rgba(0, 0, 255), rgba(255, 0, 0), rgba(0, 255, 0), rgba(255, 165, 0)][view.actions.player], time: (now - started) / 1000,
       rings: effects.rings(view.board.sideLength), menu: { settings, change: changeSettings, center: () => camera.reset() },
       moving: now - cameraMovedAt < MovingFor };
@@ -379,7 +396,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     canvas.style.height = flightsCanvas.style.height = `${window.innerHeight}px`;
     // In a room the end screen's way on is the room's (the host's back to the lobby)
     view.roomEnd = room ? { ...endChoice(room), back: () => roomCommand?.("lobby"), save: requestSave } : null;
-    beginTextFrame(NewTextsPerFrame);
+    beginTextFrame(NewTextsPerFrame, NewTextsTime);
     UIState.chatRect = null;
     const dialog = UIState.dialog;
     drawFrame(canvas, view, overlay);
@@ -396,12 +413,18 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     }
     onFrame?.(view, dpr, { menu: Boolean(UIState.menu), dialog: Boolean(UIState.dialog), end: Boolean(view.end) && !UIState.endDismissed });
   };
+  // Before input: the frame it goes by, drawn now unless the screen shows the newest view with the mouse where it is (a tap
+  // moves it twice to the same point, and a finger catches a spot from further away) and its panels have settled
+  const catchUp = () => {
+    const mouse = UIState.mouse;
+    const moved = drawnMouse?.x !== mouse.x || drawnMouse?.y !== mouse.y || drawnTouch !== UIState.touch;
+    if (renderDue || moved || drawnView !== latest || !layoutSettled()) render();
+  };
   // A frame of the cards alone: they fly on over the board and the HUD as the last whole frame drew them
   const renderFlights = () => {
     if (!current || !active) return;
     const begun = performance.now();
-    effects.update((begun - effectsAt) / 1000, place);
-    effectsAt = begun;
+    ageEffects(begun);
     flightsLayer.paint(current, effects.frame(place));
     stats?.record("flights", performance.now() - begun, begun);
   };
@@ -571,7 +594,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       if (pan.moved && pan.touch) swallowClick = true;
       else if (pan.touch && current) {
         UIState.mouse = mouseAt(event);
-        render();
+        catchUp();
         const tap = { t: performance.now(), x: UIState.mouse.x, y: UIState.mouse.y, onSpot: UIState.hovered != null };
         if (isDoubleTap(lastTap, tap, deviceScale())) {
           camera.reset();
@@ -593,9 +616,9 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       return;
     }
     UIState.mouse = mouseAt(event);
-    render();
+    catchUp();
     click(current);
-    render();
+    renderSoon(false);
   });
   window.addEventListener("keydown", (event) => {
     if (!active) return;
@@ -614,8 +637,9 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       if (!held.has(lower)) movedAt = performance.now();
       held.add(lower);
     }
+    catchUp();
     key(current, event);
-    render();
+    renderSoon(false);
   });
   window.addEventListener("keyup", (event) => held.delete(event.key.length === 1 ? event.key.toLowerCase() : ""));
   window.addEventListener("blur", () => held.clear());
@@ -724,12 +748,15 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     view(view) {
       // The log grew: news for its tab while the chat shows (a new game's log starts over and marks nothing)
       if (UIState.tabs && latest && view.log && latest.log) UIState.tabs = Tabs.logLines(UIState.tabs, view.log.lines.length - latest.log.lines.length);
-      latest = view;
+      latest = { ...view, board: keepBoard(latest?.board, view.board) };
       // The moves since the last view: their cards, rings and sounds; an undo or a new game ends what still flies
       const { play, clear } = newEffects(seenHistory, view);
       if (clear) effects.clear();
-      // Time stood still since the last frame (nothing moved): the new cards start from now
-      if (play.length > 0 && !effects.busy) effectsAt = performance.now();
+      // Time stood still since the last frame (nothing moved): the new cards start with the next one
+      if (play.length > 0 && !effects.busy) {
+        effectsAt = performance.now();
+        effectsNew = true;
+      }
       for (const effect of play) {
         effects.play(effect);
         if (effect.sound) sounds.play(effect.sound);
@@ -745,7 +772,7 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       }
       if (!latest.end) UIState.endDismissed = false;
       showMessage("");
-      render();
+      renderSoon(false);
     },
     // A refused move or the match's error: a passing note
     refused(message) {
@@ -779,15 +806,17 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
       room = view;
       roomAt = performance.now();
       UIState.roomPublic = view.public === true;
-      render();
+      renderSoon(false);
     },
-    // Shown with the game, or hidden under a room's lobby
+    // Shown with the game, or hidden under a room's lobby. The room says so with every message, and only a change does
+    // something (the first one always: the start page hides the canvas)
     setActive(on) {
-      active = on;
+      if (on === shown) return;
+      shown = active = on;
       canvas.hidden = flightsCanvas.hidden = !on;
       // Under the lobby the board's kept bitmap only takes memory: the next frame paints it anew
       if (!on) boardLayer.clear();
-      if (on) render();
+      if (on) renderSoon(false);
     },
     get latest() {
       return latest;
@@ -802,9 +831,9 @@ export function createGame(canvas, sendMove, roomCommand = null, requestSave = n
     set onFrame(listener) {
       onFrame = listener;
     },
-    // A frame now, after something outside the game changed what it shows (the log window's tab)
+    // A frame soon, after something outside the game changed what it shows (the log window's tab)
     redraw() {
-      render();
+      renderSoon(false);
     },
   };
 }
@@ -863,8 +892,9 @@ async function main() {
   Assets.sounds = discord ? "/.proxy/sounds" : "sounds";
   MenuArt.emblem = discord ? "/.proxy/img/emblem.png" : "/img/emblem.png";
   await Promise.all([loadFonts(res), loadAtlas(res)]);
-  // What the game's first frame would measure, done while the page waits for a room or a view
-  (window.requestIdleCallback ?? ((work) => setTimeout(work, 200)))(() => prewarmBoard());
+  // What the game's first frame would measure and the icons it shows, done while the page waits (Safari has no idle callback)
+  const whenIdle = window.requestIdleCallback ? (work) => window.requestIdleCallback(work) : (work) => setTimeout(work, 50);
+  inSpareTime([prewarmBoard, ...gameIcons().map(([sprite, color]) => () => tinted(sprite, color))], whenIdle);
   const canvas = document.getElementById("screen");
   const viewUrl = Switches.view;
   // ?view=URL&live: an exported view through the game's own code, with the mouse, the wheel and the keys, for trying the

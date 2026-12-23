@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  renderDpr, MaxRenderDpr, frameWork, AmbientInterval, baseKey, sameKey, createBoardLayer, createFlightsLayer, createFrameStats,
+  renderDpr, MaxRenderDpr, frameWork, AmbientInterval, baseKey, sameKey, keepBoard, createBoardLayer, createFlightsLayer, createFrameStats,
+  effectStep, MaxEffectStep, inSpareTime,
 } from "../src/frames.js";
 
 test("the canvas takes the device's pixel ratio up to 2: a phone's 3 is drawn at 2, a desktop's as it is", () => {
@@ -63,6 +64,53 @@ test("the board's lower layer keeps its key while the board and its view stay th
   assert.ok(sameKey(baseKey(v), baseKey({ ...v, board: { ...v.board, rollAge: 4 } })));
   // What the frame draws over the layer is not part of it: buildings, the robber, the last roll
   assert.ok(sameKey(baseKey(v), baseKey({ ...v, board: { ...v.board, buildings: [], robber: [5, 5], rolled: [[1, 1]] } })));
+});
+
+test("a view with the same tiles, ports and roads keeps the board's arrays, and only what differs is new", () => {
+  const before = view().board, next = structuredClone(before);
+  next.robber = [7, 7];
+  next.buildings = [];
+  const kept = keepBoard(before, next);
+  assert.ok(kept.tiles === before.tiles && kept.ports === before.ports && kept.roads === before.roads);
+  // The rest is the new view's
+  assert.deepEqual([kept.robber, kept.buildings], [[7, 7], []]);
+  for (const name of ["tiles", "ports", "roads"]) {
+    const changed = structuredClone(before);
+    changed[name][0].owner = 3;
+    const mixed = keepBoard(before, changed);
+    for (const other of ["tiles", "ports", "roads"]) assert.equal(mixed[other], other === name ? changed[name] : before[other], `${other} with new ${name}`);
+  }
+  // The first view, and a view without a board
+  assert.equal(keepBoard(undefined, next), next);
+  assert.equal(keepBoard(before, undefined), undefined);
+});
+
+test("work for the page's spare time runs one piece per idle moment, in order, and asks for no more after the last", () => {
+  const done = [], asked = [];
+  inSpareTime([1, 2, 3].map((n) => () => done.push(n)), (work) => asked.push(work));
+  assert.deepEqual(done, []);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(asked.length, 1);
+    asked.shift()();
+    assert.equal(done.length, i);
+  }
+  assert.deepEqual([done, asked], [[1, 2, 3], []]);
+  // One piece that fails doesn't keep the others from running
+  inSpareTime([() => { throw new Error("no canvas"); }, () => done.push(4)], (work) => asked.push(work));
+  assert.throws(() => asked.shift()());
+  asked.shift()();
+  assert.equal(done.at(-1), 4);
+  inSpareTime([], (work) => asked.push(work));
+  assert.equal(asked.length, 0);
+});
+
+test("a frame moves the cards on by the time since the last one, by a short step after a stall, and not at all after a long gap", () => {
+  assert.equal(effectStep(1 / 60), 1 / 60);
+  assert.equal(effectStep(0.3), MaxEffectStep);
+  assert.equal(effectStep(1), MaxEffectStep);
+  assert.equal(effectStep(1.01), null);
+  assert.equal(effectStep(-0.1), 0);
+  assert.ok(MaxEffectStep >= 1 / 30 && MaxEffectStep < 0.1);
 });
 
 test("a new board, a moved or zoomed camera and a resized window each need the layer anew", () => {

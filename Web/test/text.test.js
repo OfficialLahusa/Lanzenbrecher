@@ -73,6 +73,31 @@ test("a frame makes at most its budget of new bitmaps, draws the rest as plain t
   assert.equal(textBehind(), false);
 });
 
+test("a frame stops making bitmaps once they took its time, makes at least one, and later frames make the rest", (t) => {
+  // Each bitmap takes 3 ms on this phone
+  let clock = 100;
+  t.mock.method(performance, "now", () => clock);
+  const texts = ["Blue", "Red", "Green", "Orange", "White"];
+  const slow = doc.createElement;
+  doc.createElement = (name) => ((clock += 3), slow(name));
+  // The canvases for measuring and drawing large are there already
+  drawText(screen, Fonts.Regular15, 10, 10, White, "warm");
+  const frame = (ms) => {
+    screen.calls.length = 0;
+    beginTextFrame(24, ms);
+    for (const text of texts) drawText(screen, Fonts.Regular15, 10, 10, White, text);
+    return screen.calls.filter((c) => c[0] === "fillText").map((c) => c[1]);
+  };
+  // 4 ms: the second one is still begun within them
+  assert.deepEqual(frame(4), ["Green", "Orange", "White"]);
+  assert.equal(textBehind(), true);
+  // Texts drawn from the cache take none of the time, and a frame that is late anyway still makes one
+  clock += 500;
+  assert.deepEqual(frame(1), ["Orange", "White"]);
+  assert.deepEqual(frame(4), []);
+  assert.equal(textBehind(), false);
+});
+
 test("texts already cached don't count against a frame's budget", () => {
   for (const text of ["Blue", "Red", "Green"]) drawText(screen, Fonts.Regular15, 10, 10, White, text);
   screen.calls.length = 0;

@@ -11,7 +11,7 @@ import { Anchors, boardToHUD } from "./effects.js";
 import {
   Theme, Fonts, UI, rgba, withAlpha, lerp, playerColor, textOnPlayer, Palette, ResourceTypes, DevelopmentTypes,
   drawPanel, glow, roundRectFilled, roundRect, circleFilled, circle, arc, line, drawText, textSize, textCentered, textRight,
-  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners, opticalBaseline, topForBaseline, roundEven,
+  icon, iconCentered, card, resourceCard, developmentCard, cardBack, unknownCard, costRow, pill, Corners, opticalBaseline, topForBaseline, roundEven, BuyIcon,
 } from "./theme.js";
 
 const Margin = 20, ColumnWidth = 380, SeatHeight = 112, SeatGap = 12, SeatTop = 92;
@@ -579,7 +579,7 @@ function drawActionPanel(ctx, view, display) {
     const fill = state.active ? Theme.PanelActive : hovered && state.available ? rgba(32, 52, 112) : Theme.PanelRaised;
     const dimmed = lerp(fill, rgba(15, 33, 86), 0.6);
     drawPanel(ctx, min, v2(min.x + size.x, min.y + size.y), state.active ? playerColor(actions.player) : alpha < 1 ? Theme.Border : Theme.BorderLight, 12, alpha < 1 ? dimmed : fill, state.active ? 3 : 1);
-    const iconColor = withAlpha(i === 3 ? rgba(200, 160, 230) : playerColor(actions.player), alpha);
+    const iconColor = withAlpha(i === 3 ? BuyIcon : playerColor(actions.player), alpha);
     iconCentered(ctx, button.sprite, min.x + w / 2, min.y + 34, 42, iconColor);
     textCentered(ctx, Fonts.Bold15, min.x + w / 2, min.y + 82, withAlpha(Theme.Text, alpha), button.label);
     costRow(ctx, button.cost, min.x + w / 2, min.y + 108, 15, alpha);

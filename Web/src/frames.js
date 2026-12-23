@@ -22,12 +22,20 @@ export function frameWork({ interactive = false, ambient = false, flights = fals
   return flights ? "flights" : null;
 }
 
-// What the board's lower layer depends on: the board's tiles, ports and roads (the server sends new arrays with every view,
-// a frame's copy of the board keeps them), its sizes, the window and the map view. Buildings, the robber, the last roll and
-// the ghosts are drawn over the layer each frame
+// What the board's lower layer depends on: the board's tiles, ports and roads (their arrays stay while they hold the same, see
+// keepBoard, and a frame's copy of the board keeps them), its sizes, the window and the map view. Buildings, the robber, the
+// last roll and the ghosts are drawn over the layer each frame
 export function baseKey(view) {
   const board = view.board;
   return [board.tiles, board.ports, board.roads, board.sideLength, board.borderWidth, ...view.display, ...view.mapView.center, ...view.mapView.size];
+}
+
+// A new view's board with the arrays of the last one's where they hold the same. The server sends new ones with every view,
+// also when nothing was built, and the lower layer would be painted anew for each
+export function keepBoard(last, next) {
+  if (!last || !next) return next;
+  const same = (name) => JSON.stringify(last[name]) === JSON.stringify(next[name]);
+  return { ...next, ...Object.fromEntries(["tiles", "ports", "roads"].filter(same).map((name) => [name, last[name]])) };
 }
 
 export const sameKey = (a, b) => a != null && b != null && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
@@ -72,6 +80,23 @@ export function createBoardLayer(makeCanvas) {
     },
   };
 }
+
+// Runs pieces of work one by one, each in an idle moment of the page (soon asks for one), so none of them holds up a frame
+export function inSpareTime(jobs, soon) {
+  const left = [...jobs];
+  const next = () => {
+    const job = left.shift();
+    if (left.length > 0) soon(next);
+    job();
+  };
+  if (left.length > 0) soon(next);
+}
+
+// How far a frame moves the cards in flight, the flashes and the rings on (in seconds) after the time since the last one: at
+// most a short step, so a late frame doesn't make a card jump, and null after a gap no stall explains (a hidden page gets no
+// frames), when all that moved is long over
+export const MaxEffectStep = 0.05;
+export const effectStep = (elapsed) => (elapsed > 1 ? null : Math.min(Math.max(elapsed, 0), MaxEffectStep));
 
 // The cards in flight on a canvas of their own over the game's: cleared and drawn while cards fly or flash, cleared once
 // after the last. draw(ctx, frame, view) draws a frame's cards in HUD units
