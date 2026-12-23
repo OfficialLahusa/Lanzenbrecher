@@ -48,8 +48,8 @@ With `Rooms` in its configuration the server also hosts public games in the brow
 ## Open Seat Protocol
 The Open Seat Protocol (OSP) lets a bot of any CATAN engine play a seat under the referee of any other: one JSON object per line over the bot's standard input and output, with the board in SGN coordinates and the rules as options of each game. Lanzenbrecher's agents play under Catanatron's referee, as a robot inside JSettlers' server and in StacSettlers' simulation. Catanatron's bots play in Lanzenbrecher's matches and duels, and against JSettlers' robots on their server, there without trades between players and with every hand open to Catanatron's bots. JSettlers' and StacSettlers' own bots have no adapter for other referees. The messages are in [Bridges/PROTOCOL.md](Bridges/PROTOCOL.md), the ruleset options in [Bridges/RULESET.md](Bridges/RULESET.md), the adapters in [Bridges](Bridges/README.md).
 
-## Value Net
-The ML-based agents and the client's analysis use one ONNX network hosted at [Lahusa/lanzenbrecher-state-value-net](https://huggingface.co/Lahusa/lanzenbrecher-state-value-net). Despite its name, the deployed net gives three outputs for a state:
+## Neural Network
+The ML-based agents and the client's analysis share one neural network, an ONNX file hosted at [Lahusa/lanzenbrecher-state-value-net](https://huggingface.co/Lahusa/lanzenbrecher-state-value-net). It gives three outputs for a state:
 - **Win chances:** one logit per player, whose softmax is each player's probability of winning. The search scores its leaves with them, and the client's eval bar shows them.
 - **Placements:** per player, the logits of finishing first to fourth. The search can add the expected placement to its value with a weight (`PlacementWeight`).
 - **Policy:** one query per move type. A move's logit is the query of its type times the embeddings of its tokens (its type and the places, player and resources it names), and the softmax over the legal moves gives the search its priors (PUCT) and the client's heat map the net's view when no search runs.
