@@ -107,6 +107,7 @@ Every message that is answered may also be answered with `failure`.
 - `decide_ms` (required): the time from sending `decide` until the referee reads the answer. Past it, the referee
   sends a `failure` (`timeout`). Agents keep their own margin for the transport.
 - `game_ms` (or null): a clock for the whole game; each `decide` then carries `clock_ms`, the time the agent has left.
+  No referee here sets one yet.
 - `threads` (or null for no limit): the CPU threads the agent may use, for equal compute. A referee that pins the agent
   to cores enforces it; the others state it.
 - `gpu` (true unless the game says otherwise): whether the agent may use a GPU.
@@ -176,7 +177,7 @@ without a game ends the connection. The referee records every failure in the gam
 | `version` | either | the other side's protocol or version isn't one it speaks |
 | `unsupported` | either | the referee can't serve the agent's `needs`, `observe` or `lean`; the agent can't play the game's preset or an option |
 | `illegal` | referee | an answer that isn't one of the listed legal moves, or has another `n` |
-| `malformed` | either | a line that isn't JSON, or a message without a field it needs |
+| `malformed` | either | a message without a field it needs or with one of the wrong type; from an agent also a line that isn't JSON (referees skip such lines of an agent, its logging) |
 | `timeout` | referee | no answer within the budget |
 | `ended` | referee (recorded only) | the agent's process ended or closed its output, so it can't be told |
 | `internal` | either | the side's own error, say an exception in the agent's search |

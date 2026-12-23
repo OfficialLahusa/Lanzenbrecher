@@ -102,7 +102,7 @@ How long an agent may think is no rule of the game: it is the game's budget in `
 | Lanzenbrecher as referee (client, server, Arena) | `standard` | sets `player_trading` (`rulebook`, `none`), `victory_points`, `discard_limit` and `offer_limit` (10 unless set otherwise); the rest at the default |
 | Lanzenbrecher's agent (`OpenSeat agent`) | `standard`, `catanatron` | follows `robber_victims`, `bank_rates` and `road_building` by narrowing its legal moves; takes the referee's bank, hands and Longest Road where its own rules would differ |
 | Catanatron's referee (`drive.py`) | `catanatron` | |
-| Catanatron's agent (`open_seat_agent.py`) | `standard`, `catanatron` | rebuilds its game from the referee's state at each decision |
+| Catanatron's agent (`open_seat_agent.py`) | `standard`, `catanatron` | rebuilds its game from the referee's state at each decision; takes every option but `player_trading` `first_accept` |
 | JSettlers' server with our robot | `standard` | sends `player_trading` `first_accept` with `offer_limit` null (`none` with game option NT), `bank_shortage` `unlimited`, `bank_rates` `best_only`, `robber_victims` `with_cards`, `road_building` `forced` |
 | StacSettlers' simulation with our robot | `standard` | sends `player_trading` `first_accept` (Trades=true, its agents' trades as offers and accepts; with -Dosp.trade_in_chat also `offer_limit` 10) or `none`, `bank_shortage` `unlimited`, `robber_victims` `with_cards`, `road_building` `forced` |
 
@@ -119,7 +119,7 @@ the referee, so its rules apply.
 |---|---|---|---|---|
 | Version | this repository | `ecf9311`, depth 2 | 2.6.10, smart robots | `8185c5e` |
 | Its bots see | set per match | every hand | their own hand | their own hand |
-| Trades between players | optional, answers in seat order, at most 10 offers per turn | none | yes, the first accept trades | yes, in chat, at most 10 offers per turn from our seat |
+| Trades between players | optional, answers in seat order, at most 10 offers per turn | none | yes, the first accept trades, at most 10 offers per turn from our seat | yes, in chat, at most 10 offers per turn from our seat |
 | Bank runs short | nobody gets the resource, but a single player owed it gets the rest | nobody gets the resource | can't happen, unlimited | can't happen, unlimited |
 | Win by Largest Army | at once | at once | after the robber has moved | after the robber has moved |
 | Win on another player's turn | no | possible | no | no |

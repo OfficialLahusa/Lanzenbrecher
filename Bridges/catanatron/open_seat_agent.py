@@ -293,7 +293,8 @@ class Agent:
         return legal[0]
 
 
-# Every option of RULESET.md with the values it takes (None: a number); the rebuild plays them with Catanatron's engine
+# The options of RULESET.md with the values this agent takes (None: a number): all but player_trading "first_accept". The
+# rebuild plays them with Catanatron's engine
 OPTIONS = {"victory_points": None, "discard_limit": None, "turn_limit": None, "offer_limit": None,
            "player_trading": ("rulebook", "none"), "counteroffers": (True, False), "bank_shortage": ("rulebook", "nobody", "unlimited"),
            "win_timing": ("own_turn", "any_time"), "robber_victims": ("adjacent", "with_cards"), "bank_rates": ("all", "best_only"),

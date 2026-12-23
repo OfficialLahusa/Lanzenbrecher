@@ -1,7 +1,8 @@
 # Bridges
 
 Adapters between Lanzenbrecher and other CATAN engines, which let their bots meet in one game. Lanzenbrecher's agents play
-under the referees of all three, and Catanatron's bots also under Lanzenbrecher's and JSettlers':
+under the referees of all three, and Catanatron's bots also under Lanzenbrecher's and, in games without trades between
+players, JSettlers':
 [Catanatron](https://github.com/bcollazo/catanatron), [JSettlers](https://github.com/jdmonin/JSettlers2) and
 [StacSettlers](https://github.com/sorinMD/StacSettlers).
 
@@ -15,7 +16,7 @@ build on those GPL-licensed engines; the rest of the repository is not (see `../
 
 Pinned versions:
 - Catanatron: commit `ecf9311` (2026-09-08), the first with its protocol for bots in other languages.
-- JSettlers: release 2.6.10 (its full jar, which JSETTLERS_JAR names; a JDK 8 or newer builds the adapter against it).
+- JSettlers: release 2.6.10 (its full jar, which JSETTLERS_JAR names; a JDK 11 or newer builds the adapter against it).
 - StacSettlers: commit `8185c5e` of sorinMD/StacSettlers (a fork of JSettlers 1.1.13 with the Stac, SmartSettlers and
   Dobre's MCTS agents), built with its dependencies into `STACSettlers-1.0-bin.jar`, which STACSETTLERS_JAR names. Its
   Maven build needs two changes that aren't the adapter's: the compiler at release 8 (for a JDK 21) and the DeepCatan
@@ -35,7 +36,9 @@ Contents:
   `.venv/Scripts/python -m unittest test_osp_board test_osp_game test_open_seat_agent test_drive test_challenger_player`.
   - `open_seat_agent.py --bot AB:2 [--needs world|truth]`: Catanatron's bots as an Open Seat Agent under another
     referee (e.g. Lanzenbrecher's Arena: `--baseline "AB2=command:python open_seat_agent.py --bot AB:2"`); each decision
-    rebuilds a Catanatron game from the referee's state, the bot picks among the referee's legal moves.
+    rebuilds a Catanatron game from the referee's state, the bot picks among the referee's legal moves. At JSettlers'
+    server it needs `--needs truth` (that referee draws no worlds) and the game option NT (it knows `player_trading`
+    `rulebook` and `none`, not `first_accept`).
   - `drive.py`: Lanzenbrecher (or any Open Seat Agent) under Catanatron's referee. It serves its seat's view or every hand
     (no worlds), steps and lean decisions, gives each decision `--decide-ms` (default 300 000), ends a game at a failure
     and records it in the game's result, which every result line carries; past `--max-failed` failed games (default 3,
@@ -53,7 +56,7 @@ Contents:
   - `OSPBoard`: its classic board in protocol keys, from its own adjacency; `OSPGame`: states, legal moves by its own
     rules and moves played through its game logic.
   - `Recorder --games N --out games.jsonl.gz [--ruleset jsettlers]`: random games by JSettlers' rules as referee
-    messages, for Lanzenbrecher's replay harness (the differences found are in PROTOCOL.md's ruleset table).
+    messages, for Lanzenbrecher's replay harness (the differences found are in RULESET.md).
   - `OSPServer` with `OSPRobotClient`: JSettlers' server whose robot seats include Open Seat Agents (-Dosp.agent=COMMAND,
     started through jsettlers.bots.start3p). The robot runs inside the server and reads the game under the server's
     locks; an agent gets the true state or its seat's view, as it asks, and if it observes, every move of the game as
